@@ -163,7 +163,7 @@ void RegisterWorld(http::Router& router, Services& services);
 // changesets/{id}/validate|submit|approve|reject|publish|abandon|revert.
 void RegisterChangeSets(http::Router& router, Services& services);
 
-// Content (slice M6): GET content/tables, GET content/{table} (search), GET content/{table}/row?key=, GET
+// Content (slice M6): GET content/tables, GET content/{table} (search, conditions JSON array), GET content/{table}/row?key=, GET
 // content/{table}/refs?key= (content.read). Slice M6b: GET policy?changeset= (content.read). After RegisterWorld (POST content/apply, content/published).
 void RegisterContent(http::Router& router, Services& services);
 

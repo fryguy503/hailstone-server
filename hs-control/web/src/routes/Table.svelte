@@ -9,6 +9,8 @@
 	import { botLists, botTypes } from '../lib/botSpells';
 	import { describeEntry, skills } from '../lib/recipes';
 	import { events, delivery } from '../lib/emotes';
+	import ContentSearchPanel from '../components/ContentSearchPanel.svelte';
+	import { buildConditions, searchValues, itemSlotNames, itemClassNames, spellClassLevels, spellEffectNames } from '../lib/contentSearch';
 	// One content table (slice M8): search, the descriptor's filters (zone, a column), the result list, a new row.
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { api, can, contentTables } from '../lib/state.svelte';
@@ -27,10 +29,12 @@
 	let disposed = false;
 	onDestroy(() => { disposed = true; });
 	// the page's first search comes from the URL; changed here after
+	const advanced = $derived(table === 'items' || table === 'spells_new');
+	let values = $state(untrack(() => searchValues(table, query.search)));
 	let q = $state(untrack(() => query.q ?? ''));
 	let zone = $state(untrack(() => query.zone ?? ''));
 	let filterColumn = $state(untrack(() => Object.keys(query).find((k) =>
-		k !== 'q' && k !== 'zone' && !(table === 'auras' && ['group', 'page'].includes(k))) ?? ''));
+		k !== 'q' && k !== 'zone' && !(advanced && k === 'search') && !(table === 'auras' && ['group', 'page'].includes(k))) ?? ''));
 	let filterValue = $state(untrack(() => (filterColumn ? query[filterColumn] : '')));
 
 	let paged = $state(false);
@@ -64,14 +68,16 @@
 		return result;
 	}
 
-	const criteria = $derived({ q, zone: t?.zone_column ? zone : undefined, filters: filters() });
-	const signature = $derived(JSON.stringify(criteria));
+	const typed = $derived(buildConditions(table, values));
+	const criteria = $derived({ q, zone: t?.zone_column ? zone : undefined, filters: filters(), conditions: typed.conditions });
+	const address = $derived(JSON.stringify(Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''))));
+	const signature = $derived(JSON.stringify([criteria, address, typed.error]));
 	let applied = $state('');
 	const pending = $derived(signature !== applied);
 	const selectedSpellList = $derived(table === 'npc_spells_entries' ? criteria.filters.npc_spells_id : undefined);
 
 	async function search(more = false) {
-		if (!t || disposed || loading || (more && (pending || !next))) return;
+		if (!t || disposed || loading || typed.error || (more && (pending || !next))) return;
 		loading = true;
 		const request = criteria;
 		const requested = signature;
@@ -82,7 +88,7 @@
 			next = page.next;
 			applied = requested;
 			error = '';
-			if (!more) replace('/content/' + t.name, { q: request.q, zone: request.zone, ...request.filters });
+			if (!more) replace('/content/' + t.name, { q: request.q, zone: request.zone, ...request.filters, search: advanced && address !== '{}' ? address : undefined });
 		} catch (e) {
 			if (!disposed && requested === signature) error = errorText(e);
 		} finally {
@@ -212,7 +218,14 @@
 			</select>
 			{#if filterColumn}<input placeholder="= value" bind:value={filterValue} aria-label="filter value" size="10" />{/if}
 		{/if}
-		<button type="submit" disabled={loading}>Search</button>
+		{#if advanced}
+			<ContentSearchPanel {table} bind:values />
+			{#if typed.error}<p class="error" role="alert">{typed.error}</p>{/if}
+		{/if}
+		<button type="submit" disabled={loading || !!typed.error}>Search</button>
+		{#if advanced}
+			<button type="button" disabled={loading} onclick={() => { values = {}; q = filterColumn = filterValue = ''; void search(); }}>Reset filters</button>
+		{/if}
 		{#if table === 'npc_emotes'}
 			<button type="button" disabled={loading} onclick={() => { q = group = event = type = ''; void search(); }}>Reset filters</button>
 		{/if}
@@ -226,7 +239,9 @@
 		<thead>
 			<tr>
 				<th>Key</th>
-				{#if evolving}<th>Evolution ID</th><th>Level</th><th>Item name</th><th>Type</th><th>Goal</th>
+				{#if table === 'items'}<th>Slots</th><th>Classes</th><th>AC</th><th>HP</th><th>Damage / delay</th><th>Required / recommended level</th>
+				{:else if table === 'spells_new'}<th>Classes and levels</th><th>Mana</th><th>Effects</th>
+				{:else if evolving}<th>Evolution ID</th><th>Level</th><th>Item name</th><th>Type</th><th>Goal</th>
 				{:else if bots}<th>List</th><th>Spell</th><th>Type</th><th>Levels</th><th>Priority</th>
 				{:else if table === 'npc_spells_entries'}<th>List</th><th>Spell</th><th>Levels</th>
 				{:else if table === 'auras'}<th>Behavior</th><th>Effect spell</th><th>NPC</th><th>Radius</th>
@@ -245,7 +260,12 @@
 						<a class="mono" href={rowHref(it)}>{keyText(it.key)}</a>
 						{#if table === 'auras' && it.casting_name}<div>{it.casting_name}</div>{/if}
 					</td>
-					{#if evolving}
+					{#if table === 'items'}
+						<td>{itemSlotNames(it)}</td><td>{itemClassNames(it)}</td><td>{it.ac ?? '—'}</td><td>{it.hp ?? '—'}</td>
+						<td>{it.damage ?? '—'} / {it.delay ?? '—'}</td><td>{it.reqlevel ?? '—'} / {it.reclevel ?? '—'}</td>
+					{:else if table === 'spells_new'}
+						<td>{spellClassLevels(it)}</td><td>{it.mana ?? '—'}</td><td>{spellEffectNames(it)}</td>
+					{:else if evolving}
 						<td><a href={href('/content/' + evolutionTable, { item_evo_id: it.item_evo_id ?? '' })}>{it.item_evo_id}</a></td>
 						<td>{it.item_evolve_level}</td><td>{it.item_name ?? 'Unknown item'}</td>
 						<td>{evolutionTypes[it.type ?? ''] ?? it.type}</td><td>{stageGoal(it)}</td>
@@ -280,7 +300,7 @@
 					{#if t.zone_column}<td class="mono">{it.zone ?? ''}</td>{/if}
 				</tr>
 			{:else}
-				<tr><td colspan={bots || evolving ? 7 : table === 'auras' ? 6 : table === 'npc_emotes' || table === 'tradeskill_recipe' ? 5 : table === 'tradeskill_recipe_entries' ? 4 : 3} class="muted">{loading ? 'Searching...' : 'No rows.'}</td></tr>
+				<tr><td colspan={table === 'items' ? 8 : table === 'spells_new' ? 5 : bots || evolving ? 7 : table === 'auras' ? 6 : table === 'npc_emotes' || table === 'tradeskill_recipe' ? 5 : table === 'tradeskill_recipe_entries' ? 4 : 3} class="muted">{loading ? 'Searching...' : 'No rows.'}</td></tr>
 			{/each}
 		</tbody>
 	</table>

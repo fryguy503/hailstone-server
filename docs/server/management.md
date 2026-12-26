@@ -376,7 +376,7 @@ the cost is that a new tab needs a new login, which is acceptable for an admin t
 | `GET client-files?type=` | `content.read` + `changes.publish` | [Client file](#client-files) attachment for `spells`, `skills`, `basedata` or `dbstring` |
 | `GET client-file-columns` | `content.read` + `changes.publish` + `changes.edit` | Spell and string column order for local review |
 | `GET content/tables` | `content.read` | The table descriptors (below) |
-| `GET content/{table}?q=&<column>=&zone=` | `content.read` | Search and filters from the descriptor |
+| `GET content/{table}?q=&<column>=&zone=&conditions=` | `content.read` | Search and filters from the descriptor |
 | `GET content/{table}/row?key=` | `content.read` | The row and its `base_hash` |
 | `GET content/{table}/refs?key=` | `content.read` | Rows that refer to this one (an item's loot drops and merchants, for example) |
 | `GET policy?changeset=` | `content.read` | The client policy as rows plus `RenderForClient` text, as it is or as it would be after the draft; and `hs::policy::Validate`'s result |
@@ -3102,6 +3102,14 @@ Abandon and Revert.
 Special editors (the loot tree, the spawn map, the task builder) are later. Step 4's forms edit every column of
 those tables.
 
+The item and spell lists also search published properties. Combine up to eight comparisons with the name or ID
+search and exact column filter. Each range uses two comparisons when both bounds are set. Item class and race
+filters test the selected bit (65535 allows all playable classes or races, zero allows none). The deity filter
+matches a selected restriction bit or explicitly unrestricted items (zero). Spell class levels exclude zero
+and 255; spell effects match any of the twelve effect slots. The polarity filter uses the stored flag.
+Applied search values are saved in the page address, and results include equipment and class masks decoded
+as names, item stats, or spell class levels, mana and effect names.
+
 The forms for `items`, `spells_new`, `aa_ability`, `aa_ranks`, `aa_rank_effects` and `aa_rank_prereqs` have named
 sections, plain labels, value lists and flag checkboxes. Columns a layout does not name are listed under
 **Other columns**, and a value outside a list stays as stored. The item form previews the item, the spell form
@@ -3916,7 +3924,14 @@ the text above:
   HASH]` for whole document rows; `hsctl content get` prints a document as it is.
 - **`GET content/{table}`**: `q` matches the search columns (text with LIKE, numbers with = when `q` is a whole
   number), `?<column>=` filters on descriptor columns, `zone` on the zone column; `next` is an offset (rows given),
-  not a keyset cursor. `GET content/{table}/refs` lists, per reference to the table, up to 100 rows and the count.
+  not a keyset cursor. The optional `conditions` parameter is a URL-encoded JSON array of at most eight
+  objects, for example `[{"column":"ac","op":"ge","value":"20"}]`. Conditions are ANDed with existing filters.
+  Operators are `eq`, `ne`, `ge`, `le`, `has_bits` (all mask bits), `any_bits` (at least one mask bit)
+  and `any_column` (only the `effectid` prefix on `spells_new`, matching any of slots 1–12).
+  Ordered comparisons require numeric descriptor columns, and masks require integer columns and unsigned
+  values. Numeric values use whole numbers or plain decimal notation as appropriate to the column.
+  The same parameter is available as `hsctl content find TABLE --conditions JSON`.
+  `GET content/{table}/refs` lists, per reference to the table, up to 100 rows and the count.
 
 **6b. Client policy.** The `hs_client_policy` descriptor, `GET policy`, `hs::policy::Validate` in the publish (its
 domain handler, through `RunApply`). Needs hailstone-native.md N8a (table, validator, feed domain 6) first.

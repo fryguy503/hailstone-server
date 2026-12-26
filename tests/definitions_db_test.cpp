@@ -2590,6 +2590,80 @@ void TestZoneMap(WorkerContext& ctx, bool split)
 	}
 }
 
+void TestContentConditions(WorkerContext& ctx)
+{
+	auto& db = ctx.Content();
+	auto sql = [&](const std::string& statement) {
+		if (!db.QueryDatabase(statement).Success()) throw std::runtime_error("content conditions fixture");
+	};
+	sql("ALTER TABLE items ADD classes INT UNSIGNED DEFAULT 0, ADD ac INT DEFAULT 0");
+	sql("INSERT INTO items(id,Name,classes,ac) VALUES"
+	    "(93001,'Condition fixture',65535,10),(93002,'Condition fixture',1,20),"
+	    "(93003,'Condition fixture',0,30),(93004,'Condition fixture',2,40)");
+	// The client file fixture stores spell fields as text; use numeric types for search.
+	if (ctx.content_own) sql("ALTER TABLE spells_new ADD classes1 INT");
+	else sql("ALTER TABLE spells_new MODIFY classes1 INT");
+	for (int i = 1; i <= 12; ++i) {
+		sql("ALTER TABLE spells_new MODIFY effectid" + std::to_string(i) + " INT");
+	}
+	sql("INSERT INTO spells_new(id,name,classes1,effectid1,effectid12) VALUES"
+	    "(93001,'Condition fixture',10,254,11),(93002,'Condition fixture',20,11,254),"
+	    "(93003,'Condition fixture',255,11,254),(93004,'Condition fixture',0,11,254)");
+	std::string error;
+	Check(hs::content::changes::LoadColumns(db,error), "condition catalog loaded");
+	const auto condition = [](const char* column, const char* op, const char* value) {
+		return json{{"column",column},{"op",op},{"value",value}};
+	};
+	content::SearchRequest req;
+	req.table = "items";
+	req.q = "Condition fixture";
+	req.conditions = json::array({condition("classes","has_bits","1"),condition("ac","ge","10"),
+		condition("ac","le","20")});
+	req.limit = 1;
+	auto page = content::Search(db,req);
+	Check(page.ok() && page.body.at("items").size() == 1 && page.body.at("next") == "1" &&
+	      page.body.at("items").front().at("classes") == "65535" &&
+	      page.body.at("items").front().at("ac") == "10" && !page.body.contains("total"),
+	      "typed item conditions and bounded paging");
+	req.after = 1;
+	Check(content::Search(db,req).body.at("items").front().at("key").at("id") == "93002",
+	      "class bit includes all-mask and excludes zero");
+	req.after = 0;
+	req.limit = 100;
+	req.conditions = json::array({condition("classes","has_bits","3")});
+	Check(content::Search(db,req).body.at("items").size() == 1, "has_bits requires all bits");
+	req.conditions = json::array({condition("classes","any_bits","3"),condition("ac","ne","40")});
+	Check(content::Search(db,req).body.at("items").size() == 2, "any_bits requires one bit and ne excludes rows");
+	req.filters = {{"ac","20"}};
+	Check(content::Search(db,req).body.at("items").size() == 1, "legacy exact filter combines with conditions");
+	req.filters.clear();
+	for (const auto& invalid : {
+		condition("missing","eq","1"), condition("ac","bad","1"), condition("ac","ge","abc"),
+		condition("ac","eq","0 OR 1=1"), condition("Name","ge","1"),
+		condition("effectid","any_column","11"), condition("classes","has_bits","-1"),
+		condition("ac` OR 1=1","eq","10")
+	}) {
+		req.conditions = json::array({invalid});
+		Check(content::Search(db,req).status == 400, "invalid content condition rejected");
+	}
+	req.conditions = json::array();
+	for (int i = 0; i < 9; ++i) req.conditions.push_back(condition("ac","ge","0"));
+	Check(content::Search(db,req).status == 400, "too many typed conditions rejected");
+	req.conditions = json::object();
+	Check(content::Search(db,req).status == 400, "condition list must be an array");
+	req.conditions = json::array({condition("Name","eq","' OR 1=1 --")});
+	Check(content::Search(db,req).body.at("items").empty(), "text condition injection is literal");
+	req.table = "spells_new";
+	req.conditions = json::array({condition("classes1","ge","1"),condition("classes1","le","10"),
+		condition("effectid","any_column","11")});
+	page = content::Search(db,req);
+	Check(page.ok() && page.body.at("items").size() == 1 &&
+	      page.body.at("items").front().at("effectid12") == "11" &&
+	      page.body.at("items").front().at("classes1") == "10", "spell bounds and last effect slot");
+	req.conditions = json::array({condition("classes","any_column","1")});
+	Check(content::Search(db,req).status == 400, "spell class prefix is forbidden");
+}
+
 void TestEmoteGroups(WorkerContext& ctx)
 {
 	// Reuse the currency NPCs and the zone map's multi-version spawn points.
@@ -4958,6 +5032,7 @@ int main(int argc, char** argv) try
 	TestRecipeReads(ctx);
 	TestBotSpellLists(ctx);
 	TestAuraDirectory(ctx);
+	TestContentConditions(ctx);
 	std::cout << "\nChecks passed " << passed << std::endl;
 	return 0;
 } catch (const std::exception& error) {

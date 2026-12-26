@@ -31,6 +31,9 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <regex>
 #include <set>
 #include <string_view>
 
@@ -75,6 +78,17 @@ bool WholeNumber(const std::string& s)
 // Additional fields displayed by specialized lists. These names are fixed, never request input.
 const std::vector<std::string>& ListDetails(const cc::TableInfo& t)
 {
+	static const std::vector<std::string> items{
+		"slots", "classes", "ac", "hp", "damage", "delay", "reqlevel", "reclevel"
+	};
+	if (t.name == "items") return items;
+	static const auto spells = [] {
+		std::vector<std::string> fields{"mana"};
+		for (int i = 1; i <= 16; ++i) fields.push_back("classes" + std::to_string(i));
+		for (int i = 1; i <= 12; ++i) fields.push_back("effectid" + std::to_string(i));
+		return fields;
+	}();
+	if (t.name == "spells_new") return spells;
 	static const std::vector<std::string> auras{
 		"npc_type", "spell_id", "distance", "aura_type", "spawn_type", "movement", "duration", "icon", "cast_time"
 	};
@@ -103,6 +117,86 @@ const std::vector<std::string>& ListDetails(const cc::TableInfo& t)
 	if (t.name == "tradeskill_recipe") return recipes;
 	if (t.name == "tradeskill_recipe_entries") return entries;
 	return none;
+}
+
+bool IntegerColumn(const cc::ColumnInfo& c)
+{
+	static const std::set<std::string> types{"tinyint", "smallint", "mediumint", "int", "bigint"};
+	return types.contains(c.data_type);
+}
+
+bool NumericColumn(const cc::ColumnInfo& c)
+{
+	return IntegerColumn(c) || c.data_type == "float" || c.data_type == "double" || c.data_type == "decimal";
+}
+
+bool SearchNumber(const std::string& value, bool integer, bool mask)
+{
+	static const std::regex decimal("-?(0|[1-9][0-9]*)(\\.[0-9]+)?");
+	if (value.size() > 80 || !std::regex_match(value, decimal)) return false;
+	const auto* end = value.data() + value.size();
+	if (integer || mask) {
+		if (value.front() == '-' && !mask) {
+			int64_t n;
+			const auto result = std::from_chars(value.data(), end, n);
+			return result.ec == std::errc{} && result.ptr == end;
+		}
+		uint64_t n;
+		const auto result = std::from_chars(value.data(), end, n);
+		return result.ec == std::errc{} && result.ptr == end;
+	}
+	double n;
+	const auto result = std::from_chars(value.data(), end, n);
+	return result.ec == std::errc{} && result.ptr == end && std::isfinite(n);
+}
+
+bool AppendConditions(Database& db, const cc::TableInfo& t, const json& conditions, std::string& where)
+{
+	if (!conditions.is_array() || conditions.size() > 8) return false;
+	for (const auto& condition : conditions) {
+		if (!condition.is_object() || condition.size() != 3 ||
+		    !condition.contains("column") || !condition["column"].is_string() ||
+		    !condition.contains("op") || !condition["op"].is_string() ||
+		    !condition.contains("value")) return false;
+		const auto column = condition["column"].get<std::string>();
+		const auto op = condition["op"].get<std::string>();
+		const auto& input = condition["value"];
+		if (!input.is_string() && !input.is_number()) return false;
+		const auto value = input.is_string() ? input.get<std::string>() : input.dump();
+		if (value.size() > 1024) return false;
+		const bool mask = op == "has_bits" || op == "any_bits";
+		if (op == "any_column") {
+			const auto prefix = t.search_prefixes.find(column);
+			if (prefix == t.search_prefixes.end() || !SearchNumber(value, true, false)) return false;
+			const int slots = prefix->second;
+			std::string any;
+			for (int i = 1; i <= slots; ++i) {
+				const auto* c = t.Column(column + std::to_string(i));
+				if (!c || !IntegerColumn(*c)) return false;
+				any += fmt::format("{}{} = {}", any.empty() ? "" : " OR ", Quoted(c->name), db.Escape(value));
+			}
+			where += " AND (" + any + ")";
+			continue;
+		}
+		const auto* c = t.Column(column);
+		if (!c || c->name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos) return false;
+		const bool numeric = NumericColumn(*c);
+		if (numeric && !SearchNumber(value, IntegerColumn(*c), mask)) return false;
+		if (!numeric && op != "eq" && op != "ne") return false;
+		const auto literal = numeric ? db.Escape(value) : "'" + db.Escape(value) + "'";
+		const auto name = Quoted(c->name);
+		if (mask) {
+			if (!IntegerColumn(*c)) return false;
+			where += fmt::format(" AND ({} & {}) {} {}", name, literal, op == "has_bits" ? "=" : "!=", op == "has_bits" ? literal : "0");
+		}
+		else {
+			static const std::map<std::string, std::string> comparisons{{"eq","="},{"ne","!="},{"ge",">="},{"le","<="}};
+			const auto it = comparisons.find(op);
+			if (it == comparisons.end()) return false;
+			where += fmt::format(" AND {} {} {}", name, it->second, literal);
+		}
+	}
+	return true;
 }
 
 std::vector<std::string> ListColumns(const cc::TableInfo& t)
@@ -1756,6 +1850,9 @@ Answer Search(Database& db, const SearchRequest& req)
 			return Answer::Error(400, "invalid", fmt::format("{} has no column {} to filter on", t->name, col));
 		}
 		where += fmt::format(" AND {} = '{}'", Quoted(col), db.Escape(value));
+	}
+	if (!AppendConditions(db, *t, req.conditions, where)) {
+		return Answer::Error(400, "invalid", "Check search conditions (up to eight valid column comparisons).");
 	}
 	if (!req.zone.empty()) {
 		if (t->zone_column.empty()) {

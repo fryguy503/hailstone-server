@@ -665,7 +665,23 @@ export interface TableDesc {
 	read_only_why?: string;
 }
 
+export type ContentCondition = {
+	column: string;
+	op: 'eq' | 'ne' | 'ge' | 'le' | 'has_bits' | 'any_bits' | 'any_column';
+	value: string | number;
+};
+
 export interface ContentItem {
+	slots?: string | null;
+	classes?: string | null;
+	ac?: string | null;
+	hp?: string | null;
+	damage?: string | null;
+	delay?: string | null;
+	reqlevel?: string | null;
+	reclevel?: string | null;
+	mana?: string | null;
+	[column: `classes${number}` | `effectid${number}`]: string | null | undefined;
 	item_evo_id?: string | null;
 	item_evolve_level?: string | null;
 	item_id?: string | null;

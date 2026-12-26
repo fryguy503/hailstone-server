@@ -16,6 +16,7 @@ import type {
 	RestartChange,
 	ChangeSet,
 	ContentPage,
+	ContentCondition,
 	ContentRow,
 	DefinitionChange,
 	DefinitionKind,
@@ -518,9 +519,9 @@ export class Api {
 	changeGrant(action: 'grant' | 'revoke', set: number, char_id: number, reason: string) {
 		return this.call<{ message: string }>('POST titles', { body: { action, set, char_id, reason } });
 	}
-	contentSearch(table: string, q: { q?: string; zone?: string; after?: string; limit?: number; filters?: Record<string, string> } = {}) {
-		const { filters, ...rest } = q;
-		return this.call<ContentPage>('GET content/{table}', { params: { table }, query: { ...(filters ?? {}), ...rest } });
+	contentSearch(table: string, q: { q?: string; zone?: string; after?: string; limit?: number; filters?: Record<string, string>; conditions?: ContentCondition[] } = {}) {
+		const { filters, conditions, ...rest } = q;
+		return this.call<ContentPage>('GET content/{table}', { params: { table }, query: { ...(filters ?? {}), ...rest, conditions: conditions?.length ? JSON.stringify(conditions) : undefined } });
 	}
 	contentRow(table: string, key: RowValues) {
 		return this.call<ContentRow>('GET content/{table}/row', { params: { table }, query: { key: JSON.stringify(key) } });

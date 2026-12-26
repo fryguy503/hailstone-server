@@ -115,7 +115,7 @@ int Usage()
 		"                                 no PATH tests every script it writes. Exit 0 when every script passes\n"
 		"  content tables [SECTION]       the tables change sets hold, how each goes live\n"
 		"  content get TABLE KEY | refs TABLE KEY   one row and its base_hash; the rows naming it\n"
-		"  content find TABLE [TEXT] [--zone Z] [--limit N] [col=value...]\n"
+		"  content find TABLE [TEXT] [--zone Z] [--limit N] [--conditions JSON] [col=value...]\n"
 		"        KEY is col=value[,col=value] (the table's key columns)\n"
 		"  policy [--changeset ID] [--keys]  the client policy as the table holds it (and after a change set's\n"
 		"                                 hs_client_policy rows): its client form, server form, errors and warnings;\n"
@@ -3203,7 +3203,7 @@ int ContentRead(Api& api, const Options& opt, const std::vector<std::string>& ar
 			query += fmt::format("{}{}={}", query.empty() ? "?" : "&", UrlEncode(k), UrlEncode(v));
 		};
 		for (size_t i = 2; i < args.size(); ++i) {
-			if ((args[i] == "--zone" || args[i] == "--limit" || args[i] == "--after") && i + 1 < args.size()) {
+			if ((args[i] == "--zone" || args[i] == "--limit" || args[i] == "--after" || args[i] == "--conditions") && i + 1 < args.size()) {
 				add(args[i].substr(2), args[i + 1]);
 				++i;
 			}

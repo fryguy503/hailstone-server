@@ -906,6 +906,7 @@ std::deque<TableInfo> Build()
 	// Spells, items: journaled (the feed, the registry's segments built by world's adopt)
 	auto spells           = Content("spells_new", "spells", "name", {"name", "id"}, 10, Live::Feed);
 	spells.journal_domain = kDomainSpells;
+	spells.search_prefixes = {{"effectid", 12}};
 	t.push_back(std::move(spells));
 	// Base data already has a client content-feed domain and a history key of level:class.
 	auto base_data = Content("base_data", "characters", "", {"level", "class"}, 5, Live::Feed);

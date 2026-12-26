@@ -440,11 +440,18 @@ void RegisterContent(http::Router& router, Services& s)
 		search.zone  = req.QueryParam("zone").value_or("");
 		search.limit = LimitOf(req);
 		search.after = Strings::ToUnsignedBigInt(req.QueryParam("after").value_or("0"));
+		if (auto raw = req.QueryParam("conditions")) {
+			if (raw->size() > 8192) {
+				reply(Response::Error(400, "invalid", "conditions is too large"));
+				return;
+			}
+			search.conditions = json::parse(*raw, nullptr, false);
+		}
 		const auto* t = cc::FindTable(search.table);
 		if (t) {
 			// column filters: ?<column>=<value>, descriptor columns only
 			for (const auto& c : t->columns) {
-				if (c == "q" || c == "zone" || c == "limit" || c == "after") {
+				if (c == "q" || c == "zone" || c == "limit" || c == "after" || c == "conditions") {
 					continue;
 				}
 				if (auto v = req.QueryParam(c)) {

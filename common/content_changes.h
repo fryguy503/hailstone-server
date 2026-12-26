@@ -168,6 +168,7 @@ struct TableInfo {
 	// slice M6
 	std::string              label;             // the column shown as the row's name ("" none)
 	std::vector<std::string> search;            // columns `q` matches: text ones with LIKE, number ones with =
+	std::map<std::string, int> search_prefixes; // any_column prefixes and their numbered slot counts (starting at 1)
 	std::vector<Reference>   refs;
 	Live                     live        = Live::Feed;
 	int                      reload_type = 0;   // Live::Reload
