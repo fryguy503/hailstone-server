@@ -35,6 +35,15 @@
 	let formSequence = $state(0);
 	let loadedDraft = $state<number | null>(null);
 	const descriptor = $derived(tables.find(t => t.name === table));
+	// The row form's order: named sections, then any column the layout does not name.
+	const fieldGroups = $derived.by(() => {
+		if (!descriptor) return [];
+		const columns = new Map(editableColumns(descriptor).map(c => [c.name, c]));
+		const groups = (layouts[table]?.sections ?? []).map(s => ({
+			title: s.title, columns: s.columns.flatMap(name => { const c = columns.get(name); columns.delete(name); return c ? [c] : []; }),
+		}));
+		return [...groups, { title: 'Other', columns: [...columns.values()] }].filter(g => g.columns.length);
+	});
 	const tableWritable = $derived(!!descriptor?.editable && can('changes.edit') && (!app.draft || can('changes.read')));
 	const writable = $derived(current?.editable !== false && tableWritable);
 	const points = $derived(rows.map(r => ({ ...placementPoint(table, r.row), id: placementKey(r.key) })));
@@ -242,9 +251,11 @@
 			{#if writable}<button onclick={() => placing = true} disabled={busy}>Pick position on map</button>{/if}
 			<form onsubmit={e => { e.preventDefault(); void save(); }}>
 				<fieldset disabled={!writable || busy}>
-					{#each editableColumns(descriptor) as col}
+					{#each fieldGroups as group (group.title)}
+					<fieldset><legend>{group.title}</legend>
+					{#each group.columns as col (col.name)}
 						{@const f = layouts[table]?.fields[col.name]}
-						<label>{f?.label ?? (col.name === 'id' ? 'Unused database ID' : col.name)}
+						<label>{f?.label ?? (col.name === 'id' ? (current ? 'Database ID' : 'Unused database ID') : col.name)}
 							{#if f?.widget?.kind === 'select'}
 								<select value={values[col.name] ?? ''} disabled={(!!current && descriptor.key.includes(col.name)) || col.name === placements[table].zone || col.name === 'version'} onchange={e => values[col.name] = e.currentTarget.value}>
 									{#if !(String(values[col.name]) in f.widget.options)}<option value={values[col.name] ?? ''}>{values[col.name] ?? 'Choose…'}</option>{/if}
@@ -257,6 +268,8 @@
 							{/if}
 							{#if f?.hint}<small>{f.hint}</small>{/if}
 						</label>
+					{/each}
+					</fieldset>
 					{/each}
 					<button>Stage placement</button>
 					{#if current}<button type="button" onclick={() => save(true)}>Delete placement</button>{/if}
@@ -273,5 +286,7 @@
 	svg { display: block; width: 100%; background: #152e43; cursor: crosshair; }
 	circle { cursor: pointer; }
 	fieldset { display: flex; flex-wrap: wrap; gap: .5rem; border: 0; padding: .5rem 0; }
+	fieldset fieldset { width: 100%; }
+	legend { font-weight: 600; }
 	fieldset label { display: flex; flex-direction: column; max-width: 15rem; }
 </style>

@@ -23,7 +23,7 @@ function layout(groups: Record<string, string>, fields: Record<string, Field> = 
 
 // zone/doors.cpp, zone/zone.cpp, zone/object.cpp: these tables load version -1 as well as the current version.
 const allVersions = field('Version', '−1 applies to all versions.');
-const keepCoordinate = '999999 keeps the player’s coordinate (zone/zoning.cpp).';
+const keepCoordinate = '999999 keeps the player’s coordinate.';
 
 export const placementLayouts: Record<string, Layout> = {
 	doors: layout({
@@ -35,7 +35,7 @@ export const placementLayouts: Record<string, Layout> = {
 		'Availability': 'client_version_mask ' + flags,
 	}, {
 		version: allVersions,
-		doorid: field('Door number', '0–255, unique within the zone version, including shared doors (zone/doors.h).'),
+		doorid: field('Door number', '0–255, unique within the zone version, including shared doors.'),
 		triggerdoor: field('Triggered door number', 'Refers to doorid, not the database ID. 0 means none.'),
 		// zone/doors.cpp: server-handled open types; other client animation types retain their stored values.
 		opentype: select('Open type', {
@@ -61,23 +61,23 @@ export const placementLayouts: Record<string, Layout> = {
 		effectvalue2: field('Second effect value', 'Alarm radius, number of NPCs or maximum damage, depending on effect.'),
 		version: field('Version', 'Traps require an exact version match.'),
 		despawn_when_triggered: toggle('Despawn when triggered'), undetectable: toggle('Undetectable'),
-		respawn_time: field('Respawn time', 'Seconds before the trap respawns.'), respawn_var: field('Respawn variance', 'Random extra seconds before respawn (zone/trap.cpp).'),
+		respawn_time: field('Respawn time', 'Seconds before the trap respawns.'), respawn_var: field('Respawn variance', 'Random extra seconds before respawn.'),
 	}),
 	zone_points: layout({
 		'Source': 'zone version number x y z heading buffer is_virtual height width',
 		'Destination': 'target_zone_id target_instance zoneinst target_x target_y target_z target_heading',
 		'Availability': 'client_version_mask ' + flags,
 	}, {
-		version: allVersions, x: field('Source X', '±999999 matches any X (zone/zone.cpp).'), y: field('Source Y', '±999999 matches any Y (zone/zone.cpp).'), is_virtual: toggle('Virtual zone line'),
+		version: allVersions, x: field('Source X', '±999999 matches any X.'), y: field('Source Y', '±999999 matches any Y.'), is_virtual: toggle('Virtual zone line'),
 		target_x: field('Destination X', keepCoordinate), target_y: field('Destination Y', keepCoordinate),
-		target_z: field('Destination Z', keepCoordinate), target_heading: field('Destination heading', '999 keeps the player’s heading (zone/zoning.cpp).'), target_zone_id: field('Destination zone', 'Zone number, not the zone row ID.'), target_instance: field('Destination instance', '0 is the base zone (zone/zoning.cpp).'),
+		target_z: field('Destination Z', keepCoordinate), target_heading: field('Destination heading', '999 keeps the player’s heading.'), target_zone_id: field('Destination zone', 'Zone number, not the zone row ID.'), target_instance: field('Destination instance', '0 is the base zone.'),
 	}),
 	ground_spawns: layout({
 		'Item': 'zoneid version name item comment max_allowed respawn_timer',
 		'Area': 'min_x max_x min_y max_y max_z heading fix_z',
 		'Availability': flags,
 	}, { version: allVersions, fix_z: toggle('Snap to floor'), max_z: field('Z', 'Spawn height before floor correction.'),
-		respawn_timer: field('Respawn timer', 'Seconds (zone/object.cpp).') }),
+		respawn_timer: field('Respawn timer', 'Seconds.') }),
 	object: layout({
 		'Object': 'zoneid version objectname display_name type itemid charges icon',
 		'Position': 'xpos ypos zpos heading size size_percentage solid_type incline tilt_x tilt_y',
@@ -97,7 +97,7 @@ export const placementLayouts: Record<string, Layout> = {
 		temp: toggle('Temporary pet'), monsterflag: toggle('Monster appearance'), equipmentset: field('Equipment set', 'Negative values mean no equipment set.'),
 	}),
 	pets_equipmentset: layout({ 'Equipment set': 'setname nested_set' }, {
-		nested_set: field('Included set', 'Negative means no included set. Up to five sets are loaded, with this set overriding inherited slots (zone/pets.cpp).'),
+		nested_set: field('Included set', 'Negative means no included set. Up to five sets are loaded, with this set overriding inherited slots.'),
 	}),
 	pets_equipmentset_entries: layout({ 'Equipment': 'set_id slot item_id' }, {
 		// common/patches/rof2_limits.h InventorySlots, used by zone/pets.cpp GetBasePetItems.
@@ -133,7 +133,7 @@ export const placementLayouts: Record<string, Layout> = {
 		'Compass': 'compass_zone_id compass_x compass_y compass_z',
 		'Return': 'return_zone_id return_x return_y return_z return_h',
 		'Zone in': 'override_zone_in zone_in_x zone_in_y zone_in_z zone_in_h',
-	}, { override_zone_in: toggle('Override zone-in coordinates', 'Use the specified XYZ and heading (common/dynamic_zone_base.cpp).'), duration_seconds: field('Duration', 'Instance duration in seconds (common/dynamic_zone_base.cpp).') }),
+	}, { override_zone_in: toggle('Override zone-in coordinates', 'Use the specified XYZ and heading.'), duration_seconds: field('Duration', 'Instance duration in seconds.') }),
 };
 
 export const placementPublishNote = 'Publishing reloads doors, zone lines, traps, ground spawns and objects immediately in their own zones. All doors, objects and ground spawns in those zones respawn.';

@@ -120,5 +120,9 @@ export function playerEventDetails(type: string, payload: unknown): DetailLine[]
 			add('Completed count', p.done_count);
 			break;
 	}
+	// Other events, and layouts written by an older server: show each plain field under its own name.
+	if (!lines.length) {
+		for (const [key, value] of Object.entries(p)) add(key.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()), value);
+	}
 	return lines;
 }

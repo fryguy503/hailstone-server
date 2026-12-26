@@ -47,7 +47,7 @@ it('maps handed-in and returned items for JSON and ETL', () => {
 	expect(json).toContainEqual(expect.objectContaining({ label: 'Returned item', text: '#4' }));
 });
 
-it('leaves other payloads to the raw JSON toggle', () => {
-	expect(playerEventDetails('54', { message: '<script>' })).toEqual([]);
-	expect(playerEventDetails('14', null)).toEqual([]);
+it('shows the plain fields of an event without its own layout', () => {
+	expect(playerEventDetails('43', { message: 'late packets', nested: { a: 1 } })).toEqual([{ label: 'Message', text: 'late packets' }]);
+	expect(playerEventDetails('47', { to_slot: 33 })).toEqual([{ label: 'To slot', text: '33' }]);
 });

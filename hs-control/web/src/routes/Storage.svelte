@@ -82,7 +82,7 @@
 {#if !read}
 	<p>Player and log access required.</p>
 {:else}
-	<p>Read-only records. Mail and parcels show metadata only. Private messages are excluded.</p>
+	<p>Saved records. The panels below the table change them. Mail and parcels show metadata only, without private messages.</p>
 	<form class="row panel" onsubmit={(e) => { e.preventDefault(); void inspect(); }}>
 		<label>Character name or ID
 			<input type="search" autocomplete="off" bind:value={input} oninput={clearSelection} placeholder="Exact name or ID" />
