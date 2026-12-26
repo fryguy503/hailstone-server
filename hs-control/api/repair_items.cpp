@@ -901,7 +901,8 @@ http::Response RepairItemEdit(WorkerContext& ctx, const json& input, hs::audit::
 		if (!updated.Success() || updated.RowsAffected() != 1) return ItemsUnavailable();
 		entry.before = Dump(*found);
 		entry.after = Dump(after);
-		return Ok({{"message", "Inventory item updated. Removed or replaced augments were destroyed."}});
+		return Ok({{"message", set_augments ? "Inventory item updated. Removed or replaced augments were destroyed." :
+			"Inventory item updated."}});
 	};
 	Response response = ItemsUnavailable();
 	try { response = change(); } catch (...) {}

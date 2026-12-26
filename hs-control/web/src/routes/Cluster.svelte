@@ -1,5 +1,6 @@
 <script lang="ts">
 	import HostRoll from '../components/HostRoll.svelte';
+	import ProcessControls from '../components/ProcessControls.svelte';
 	import WorldHandover from '../components/WorldHandover.svelte';
 	import ClusterIncidents from '../components/ClusterIncidents.svelte';
 	import ZoneMoveDialog from '../components/ZoneMoveDialog.svelte';
@@ -468,7 +469,7 @@
 	{/if}
 {/if}
 
-{#if manage}<WorldHandover />{/if}
+{#if manage}<ProcessControls /><WorldHandover />{/if}
 {#if can('cluster.read')}
 	<HostRoll />
 	<ClusterIncidents />

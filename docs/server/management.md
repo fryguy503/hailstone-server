@@ -3391,8 +3391,8 @@ beta live-position-stream Play renewals and the confirmation-gated zone
 restart are implemented in the source (renewal acceptance is complete;
 disposable end-to-end restart acceptance remains open).
 
-With `cluster.manage`, **Status → Show processes** provides start, stop and restart
-for supervised entries on connected compatible nodes. Stop and restart of World,
+With `cluster.manage`, **Cluster → Server processes** and **Status → Show processes**
+provide start, stop and restart for supervised entries on connected compatible nodes. Stop and restart of World,
 loginserver and HS Control require typing the process name. Stopping the serving
 controller can interrupt dashboard access and require the hs-node CLI to start it
 again. A self-restart is accepted before the controller goes down. Zone host
