@@ -194,7 +194,22 @@ if(HAILSTORM_BUILD_ADMIN_GUI)
 			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_items_repository.h"
 			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_spells_new_repository.h"
 			"${PROJECT_SOURCE_DIR}/common/spdat.h"
-			"${PROJECT_SOURCE_DIR}/zone/aa.h")
+			"${PROJECT_SOURCE_DIR}/zone/aa.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_doors_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_traps_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_zone_points_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_ground_spawns_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_object_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_pets_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_pets_equipmentset_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_pets_equipmentset_entries_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_spawn_conditions_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_spawn_events_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_npc_scale_global_base_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_dynamic_zone_templates_repository.h"
+			"${PROJECT_SOURCE_DIR}/zone/trap.h"
+			"${PROJECT_SOURCE_DIR}/zone/spawn2.h"
+			"${PROJECT_SOURCE_DIR}/zone/object.h")
 		set(HS_WEB_INPUTS ${HS_WEB_HEADERS} ${HS_WEB_SOURCES} ${HS_WEB_TOP} ${HS_LUA_BINDINGS} "${PROJECT_SOURCE_DIR}/docs/server/management.md" "${PROJECT_SOURCE_DIR}/docs/server/control-reference.md")
 		add_custom_command(
 			OUTPUT "${HS_WEB_WORK}/built.stamp"

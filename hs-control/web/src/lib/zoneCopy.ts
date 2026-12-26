@@ -1,8 +1,9 @@
 import type { Api } from './api';
-import type { PutRow, RowValues, ZoneDetail } from './api-types';
+import type { PutRow, RowValues, ZoneDetail, TableDesc } from './api-types';
 import { paceBatch } from './drafts';
 import { href } from './router';
 import { keyParam } from './rowform';
+import { copyPlacement, placements, type PlacementTable, MAX_PLACEMENTS } from './placementDraft';
 import { spawnId } from './spawnEditor';
 
 export type ZoneCopyPlan = { title: string; rows: PutRow[] };
@@ -14,6 +15,7 @@ export interface ZoneCopyOptions {
 	firstSpawnId?: string;
 	spawns?: RowValues[];
 	truncated?: boolean;
+	placements?: { table: PlacementTable; descriptor: TableDesc; firstId: string; rows: RowValues[] }[];
 }
 
 const MAX_VERSION = 32767;
@@ -87,6 +89,23 @@ export function zoneCopyPlan(sourceZone: RowValues, opts: ZoneCopyOptions): Zone
 		}
 	}
 
+	for (const copy of opts.placements ?? []) {
+		const { table, descriptor, firstId } = copy;
+		if (table !== descriptor.name || !descriptor.editable) throw new Error('Placement table cannot be copied.');
+		const matching = copy.rows.filter(row => row.version === sourceVersion);
+		if (!matching.length) continue;
+		if (!spawnId(firstId) || Number(firstId) + matching.length - 1 > MAX_INT32) {
+			throw new Error('Enter a valid first unused ID for ' + placements[table].label + '.');
+		}
+		const zoneColumn = placements[table].zone;
+		const zoneValue = zoneColumn === 'zone' ? shortName : sourceZone.zoneidnumber;
+		for (const [i, row] of matching.entries()) {
+			if (row[zoneColumn]?.toLowerCase() !== zoneValue?.toLowerCase()) throw new Error('Placement belongs to another zone.');
+			rows.push(copyPlacement(descriptor, row, String(Number(firstId) + i), opts.newVersion));
+		}
+	}
+	if (rows.length > MAX_PLACEMENTS) throw new Error('Copy exceeds ' + MAX_PLACEMENTS + ' draft rows.');
+
 	return {
 		title: `Copy zone ${shortName} v${sourceVersion} to v${opts.newVersion} (#${opts.newId})`,
 		rows,
@@ -102,6 +121,7 @@ export async function loadZoneCopySource(
 		throw new Error('The zone point list is truncated; cannot copy all spawn points safely.');
 	}
 	const zoneRes = await api.contentRow('zone', { id: detail.zone.id });
+	if (!zoneRes.editable) throw new Error('Zone table is read-only.');
 	if (
 		zoneRes.row.id !== detail.zone.id ||
 		(zoneRes.row.short_name ?? '').toLowerCase() !== detail.zone.short.toLowerCase() ||
@@ -118,6 +138,7 @@ export async function loadZoneCopySource(
 		for (let i = 0; i < ids.length; i++) {
 			await paceBatch(i);
 			const res = await api.contentRow('spawn2', { id: ids[i] });
+			if (!res.editable) throw new Error('Spawn point table is read-only.');
 			if (
 				res.row.id !== ids[i] ||
 				(res.row.zone ?? '').toLowerCase() !== detail.zone.short.toLowerCase() ||

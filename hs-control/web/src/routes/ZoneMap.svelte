@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { api, can, socket } from '../lib/state.svelte';
-	import type { LiveLootSnapshot, ZoneDetail, ZonePage, ZoneSummary, ZonePaths } from '../lib/api-types';
+	import type { TableDesc, LiveLootSnapshot, ZoneDetail, ZonePage, ZoneSummary, ZonePaths } from '../lib/api-types';
 	import { errorText } from '../lib/format';
 	import { zoneNpcs } from '../lib/npcSearch';
 	import { liveLootChargeEdit } from '../lib/liveLoot';
 	import { applyLiveFrame, npcActionRequest } from '../lib/liveMap';
 	import LiveTerrain from '../lib/LiveTerrain.svelte';
+	import PlacementEditor from '../components/PlacementEditor.svelte';
 	import PathEditor from '../components/PathEditor.svelte';
 	import ZoneCopy from '../components/ZoneCopy.svelte';
 	import { zoneRowLink } from '../lib/zoneCopy';
@@ -24,6 +25,10 @@
 	let offset = $state(0);
 	let page = $state.raw<ZonePage | null>(null);
 	let detail = $state.raw<ZoneDetail | null>(null);
+	let tables = $state.raw<TableDesc[]>([]);
+	let placementTerrain = $state(false);
+	let terrainTarget = $state('');
+	let terrainPick = $state.raw<{ x: number; y: number; z: number } | null>(null);
 	let busy = $state(false);
 	let error = $state('');
 	const problem = $derived(zoneProblem(filters.q, filters.expansion, filters.min_level, filters.zone_type));
@@ -468,6 +473,10 @@
 			const result = await api.call<ZoneDetail>('GET zone-map', { query: { id: zone.id } });
 			if (!zoneMatches(zone, result.zone)) throw new Error('Zone selection changed. Refresh the list.');
 			detail = result;
+			terrainPick = null;
+			terrainTarget = '';
+			placementTerrain = false;
+			try { tables = (await api.contentTables()).tables; } catch { tables = []; }
 			if (spawn) {
 				const point = result.points.find(p => p.kind === 'spawn' && p.id === spawn);
 				if (point) pick(point);
@@ -615,7 +624,7 @@
 	</div>
 	{#if editable}
 		{#key detail.zone.id}
-			<ZoneCopy {detail} />
+			<ZoneCopy {detail} {tables} />
 		{/key}
 	{/if}
 	{#if can('live.positions.read') && can('cluster.read')}
@@ -634,11 +643,13 @@
 		{#if liveError}<p role="alert" class="error">{liveError}</p>{/if}
 		{#if liveUnsubscribe && play && can('live.positions.read') && liveHost}
 			{#key `${liveHost}/${detail.zone.short}/0`}
+				<label><input type="checkbox" bind:checked={placementTerrain} /> Pick placement height on terrain</label>
 				<LiveTerrain host={liveHost} zone={detail.zone.short}
-					canPlace={!!selected && selected.version === 'Live' && (selected.live?.rawKind === 3 || (selected.live?.rawKind === 1 && selected.live.engaged === false)) && can('live.actions.manage')}
+					canPlace={placementTerrain ? !!terrainTarget && editable : !!selected && selected.version === 'Live' && (selected.live?.rawKind === 3 || (selected.live?.rawKind === 1 && selected.live.engaged === false)) && can('live.actions.manage')}
+					placementMode={placementTerrain}
 					actionBusy={npcActionBusy}
-					placeKey={selected?.version === 'Live' ? `${selected.id}/${selected.live?.token ?? 0}` : ''}
-					onPlace={position => actOnSelectedNpc('move', position)} />
+					placeKey={placementTerrain ? terrainTarget : selected?.version === 'Live' ? `${selected.id}/${selected.live?.token ?? 0}` : ''}
+					onPlace={position => { if (placementTerrain) terrainPick = position; else void actOnSelectedNpc('move', position); }} />
 			{/key}
 		{/if}
 		{#if liveUnsubscribe && !can('cluster.manage')}<p class="muted">Play lease requires cluster management permission.</p>{/if}
@@ -671,6 +682,9 @@
 	</div>
 	{#if pathError}<p class="error" role="alert">{pathError}</p>{/if}
 	{#if paths?.more}<p class="notice">{paths.paths.length} waypoints loaded. Some paths may be incomplete.</p>{/if}
+	{#key detail.zone.id}
+		<PlacementEditor zone={detail.zone} {tables} frame={mapFrame} {selected} {terrainPick} bind:terrainTarget />
+	{/key}
 	{#if editable}
 		{#key detail.zone.id}
 			<PathEditor zone={detail.zone} {grids} selectedSpawnId={selected?.kind === 'spawn' ? selected.id : ''} />
@@ -825,7 +839,7 @@
 			{#if info.table}
 				<a href={pointLink(selected)}>Open {info.table}</a>
 				{#if selected.kind === 'spawn'}<a href={'#/spawn-editor?group=' + encodeURIComponent(selected.label)}>Inspect spawn group</a>{/if}
-				{#if selected.kind !== 'spawn'}<span class="muted"> (read-only)</span>{/if}
+				{#if !tables.find(t => t.name === info.table)?.editable}<span class="muted"> (read-only)</span>{/if}
 			{/if}
 		</section>
 	{/if}

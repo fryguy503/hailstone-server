@@ -5,8 +5,8 @@
 	import { errorText } from './format';
 	import { terrainPickRay } from './liveTerrain';
 
-	let { host, zone, instance = 0, canPlace = false, actionBusy = false, placeKey = '', onPlace }: {
-		host: string; zone: string; instance?: number; canPlace?: boolean; actionBusy?: boolean; placeKey?: string;
+	let { host, zone, instance = 0, canPlace = false, actionBusy = false, placeKey = '', placementMode = false, onPlace }: {
+		host: string; zone: string; instance?: number; canPlace?: boolean; actionBusy?: boolean; placeKey?: string; placementMode?: boolean;
 		onPlace?: (position: {x: number; y: number; z: number}) => void | Promise<void>;
 	} = $props();
 	let canvas: HTMLCanvasElement;
@@ -231,7 +231,7 @@
 
 <section class="terrain" aria-label="Live 3D collision terrain">
 	<div class="tools"><button onclick={load} disabled={busy || loaded}>{busy ? 'Working…' : loaded ? 'Terrain loaded' : 'Load 3D collision terrain'}</button><span role="status">{status}</span></div>
-	{#if loaded && canPlace}<p class="hint">Click the terrain to move the selected live NPC. Drag to orbit.</p>{/if}
+	{#if loaded && canPlace}<p class="hint">{placementMode ? 'Click the terrain to set the draft placement coordinates.' : 'Click the terrain to move the selected live NPC.'} Drag to orbit.</p>{/if}
 	<canvas bind:this={canvas} aria-label="3D zone collision terrain" onpointerdown={pointerDown} onpointermove={pointerMove} onpointerup={pointerUp} onpointercancel={() => { dragging = false; dragPointerId = null; }} onwheel={wheel}></canvas>
 </section>
 

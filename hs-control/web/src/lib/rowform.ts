@@ -14,6 +14,7 @@ import { lootProblems, lootTables } from './loot';
 import type { ColumnDesc, PutRow, RowValues, TableDesc, TableRef } from './api-types';
 import { checkValue } from './columns';
 import { layouts } from './layouts';
+import { placementPublishNote } from './layouts/placement';
 
 export type Mode = 'insert' | 'update';
 
@@ -228,6 +229,7 @@ export function parseKeyParam(t: TableDesc | null, s: string | undefined): RowVa
 
 /** What a table's publish does in game, for the page's note. */
 export function liveText(t: TableDesc): string {
+	if (['doors', 'zone_points', 'traps', 'ground_spawns', 'object'].includes(t.name)) return placementPublishNote;
 	switch (t.live) {
 		case 'zone_boot':
 			return 'Zones load published evolution stages on their next boot.';

@@ -123,3 +123,18 @@ it('stages zone copy rows in a new draft and stops on row problems', async () =>
 it('builds the generic content row editor link for a zone row', () => {
 	expect(zoneRowLink('100')).toBe('#/content/zone/row?key=' + encodeURIComponent('{"id":"100"}'));
 });
+
+it('copies exact-version placement rows with new IDs and keeps door numbers', () => {
+	const row = { id: '900', zone: 'freportw', version: '0', doorid: '4', triggerdoor: '5' };
+	const descriptor = {
+		name: 'doors', key: ['id'], editable: true,
+		columns: Object.keys(row).map(name => ({ name, hashed: true, writable: true })),
+	} as import('./api-types').TableDesc;
+	const plan = zoneCopyPlan(sourceZone, {
+		newId: '200', newVersion: '2', placements: [{
+			table: 'doors', descriptor, firstId: '901', rows: [row, { ...row, version: '-1' }],
+		}],
+	});
+	expect(plan.rows).toHaveLength(2);
+	expect(plan.rows[1]).toMatchObject({ table: 'doors', key: { id: '901' }, row: { ...row, id: '901', version: '2' } });
+});

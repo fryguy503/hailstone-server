@@ -1560,7 +1560,7 @@ and hotzone. The list shows the same capability flags exposed by the beta.
 Select the zone version by its row ID
 (`zone.id`). Pan, zoom or tilt the map to inspect stored coordinates.
 Follow a point to its content row. Spawn points and the zone row itself
-support draft edits, as do doors, traps and zone lines.
+support draft edits. **Placement editor** uses editable tables advertised by the server for doors, zone lines, traps, ground spawns and world objects. Select a marker or row, enter coordinates or pick a point, and set the height and heading where supported. When connected to live terrain, enable **Pick placement height on terrain** to use its collision surface. Otherwise enter the floor Z after a map click. Ground spawns show their XY bounds. Zone lines show destination coordinates and zone name. The selected draft in the header receives inserts, updates and confirmed deletes. Draft placements appear in gold. Reload a stale row before retrying. Publishing reloads these definitions immediately in their own zones and respawns all doors, objects and ground spawns in those zones.
 
 The map includes matching versions and version -1 for spawns, doors and
 exits. Traps require an exact match. The definitions include records that
@@ -1635,7 +1635,7 @@ warning, because clients need its files.
 
 **Copy zone to a new version** stages a copy of the row, and optionally of the
 spawn points stored for that version. Points with version −1 already apply to
-every version. Doors, traps and zone lines are not copied.
+every version. Editable placement tables are selected by default for copying, with a count and first unused ID for each table. Door numbers, linked door numbers and zone-line numbers are preserved. The preview shows the total number of rows staged in the new draft, up to 5,000. IDs are allocated from the first unused ID entered for each copied table.
 
 ### NPC paths
 
