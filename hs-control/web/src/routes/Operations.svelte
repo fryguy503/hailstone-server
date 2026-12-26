@@ -2,9 +2,14 @@
 	import LogCategories from '../components/LogCategories.svelte';
 	import Motd from '../components/Motd.svelte';
 	import StoredRules from '../components/StoredRules.svelte';
+	import CharacterGuildLink from '../components/CharacterGuildLink.svelte';
+	import RepairZoneAccess from '../components/RepairZoneAccess.svelte';
+	import RepairCharacter from '../components/RepairCharacter.svelte';
+	import { positiveId } from '../lib/playerSupport';
 	import RuleFilters from '../components/RuleFilters.svelte';
 	import { onMount } from 'svelte';
 	import { api, app, can } from '../lib/state.svelte';
+	import { href } from '../lib/router';
 	import { when, errorText } from '../lib/format';
 	import { expectedMoveItemId, generalBagChildIndex, generalBagChildSlot, generalBagParentSlot, playerInventoryEditSlot, playerInventoryItemEditable, PLAYER_CURSOR_SLOT } from '../lib/liveInventory';
 
@@ -24,7 +29,8 @@
 	import { editableType, ruleChange, ruleFilters, ruleNames, ruleProblem } from '../lib/runtimeRules';
 	let { page }: {page: Section} = $props();
 	const titles = { players: 'Online players', rules: 'Runtime rules', logs: 'Process logs', accounts: 'Game accounts' };
-	let filter = $state('');
+	let filter = $state(app.route.query.q || '');
+	const selectedCharacter = $derived(page === 'players' ? positiveId(app.route.query.character) : 0);
 	let hours = $state(24);
 	let offset = $state(0);
 	let more = $state(false);
@@ -390,6 +396,14 @@
 </script>
 
 <h1>{titles[page]}</h1>
+{#if selectedCharacter}
+	{#key selectedCharacter}
+		<CharacterGuildLink character={selectedCharacter} />
+		<RepairCharacter character={selectedCharacter} />
+		<RepairZoneAccess character={selectedCharacter} />
+		{#if can('logs.read')}<p><a href={href('/storage', {character: selectedCharacter})}>Player storage and repairs</a></p>{/if}
+	{/key}
+{/if}
 {#if page === 'logs' && can('logs.read') && can('players.read')}<p><a href="#/player-events">Player event logs</a></p>{/if}
 {#if page === 'logs' && can('logs.read')}<p><a href="#/local-logs">Review local logs</a></p><LogCategories />{/if}
 {#if page === 'rules' && can('rules.read')}<Motd /><StoredRules active={rules?.id} />{/if}
@@ -417,7 +431,7 @@
 	<tbody>{#each players as p}
 		<tr><td>{p.name} (#{p.id})</td><td>{p.level}</td>
 			<td>{p.class_name || p.class_id || '—'}</td><td>{p.race_name || p.race || '—'}</td>
-			<td>{p.guild_id === 0 ? 'Unguilded' : p.guild_name || p.guild_id || '—'}</td>
+			<td>{#if p.guild_id && p.guild_id !== 4294967295}<a href={href('/guilds', {id: p.guild_id})}>{p.guild_name || p.guild_id}</a>{:else}Unguilded{/if}</td>
 			<td>{p.client_name || p.client_version || '—'}</td><td>{p.zone}</td><td>{p.instance}</td><td>{p.state}</td>
 			<td>{#if can('players.inspect') && p.selection}
 				<button disabled={busy} onclick={() => inspect(p)}>Inspect</button>

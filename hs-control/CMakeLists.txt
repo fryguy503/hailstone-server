@@ -40,6 +40,7 @@ set(hs_control_sources
 	api/repair_character.cpp
 	api/repair_delivery.cpp
 	api/repair_items.cpp
+	api/guilds.cpp
 	api/repair_petitions.cpp
 	api/restarts.cpp
 	restart_calendar.cpp

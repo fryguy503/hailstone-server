@@ -19,6 +19,7 @@
 // test, tests/hs_control_routes_test.h).
 
 #include "hs-control/api/repair.h"
+#include "hs-control/api/guilds.h"
 #include "hs-control/api/common.h"
 #include "hs-control/api/definitions.h"
 #include "hs-control/api/live_inspect.h"
@@ -59,6 +60,7 @@ void RegisterAll(http::Router& router, Services& services, const EQEmuConfig* co
 	RegisterRepairCharacter(router, services, config);
 	RegisterRepairDelivery(router, services, config);
 	RegisterRepairItems(router, services, config);
+	RegisterGuilds(router, services);
 	RegisterRepairPetitions(router, services, config);
 	RegisterRuleWrites(router, services);
 	RegisterPlayerEvents(router, services);

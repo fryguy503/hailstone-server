@@ -1917,6 +1917,19 @@ Use the parcel ID to match a container to its contents. A missing item name
 leaves the item ID visible. Mail text, correspondents, parcel notes and
 custom inventory data are excluded. These views perform no repairs or sends.
 
+**Zone access.** The Zone access panel lists saved character flags and zone definitions
+(`GET repair/zone-flags?character=<id>`, `players.read`). Operators with `players.manage`
+may grant or revoke up to 100 zone numbers per request (`POST repair/zone-flags`), with a reason.
+The character must be offline, and both world and the online lease are checked. Since zones cache flags
+on login, changes apply at the next login. Repeated grants and revokes are safe. Unknown zones are refused;
+granting a zone that does not require a flag produces a warning. Each successful request commits with
+an audit entry containing the before and after zone numbers.
+
+**Guilds.** Open Guilds with `players.read` to search by name and inspect a guild's leader, public MOTD,
+ranks and permission names, saved tribute benefits, favor, and bank row count. Members are paged 100 at a time and include
+their character ID, level, class, rank and saved last login. Member links open the character's player view.
+Guild data is read-only; member notes and individual bank contents are excluded.
+
 **Parcel and mail repairs.** The delivery panels for the inspected character send a parcel or a mail message
 (`POST repair/parcel`, `POST repair/mail`, each with a required reason) as saved rows, so the
 character may be online; a parcel is collected at a parcel merchant and mail is seen when the mailbox is next

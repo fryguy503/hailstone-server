@@ -22,6 +22,7 @@
 	import QuestDataEdit from './routes/QuestDataEdit.svelte';
 	import Tools from './routes/Tools.svelte';
 	import Chat from './routes/Chat.svelte';
+	import Guilds from './routes/Guilds.svelte';
 	import Storage from './routes/Storage.svelte';
 	import QuestState from './routes/QuestState.svelte';
 	import Configuration from './routes/Configuration.svelte';
@@ -134,6 +135,7 @@
 			{ path: '/quest-state', label: 'Quest state', show: can('players.read') && can('logs.read') && can('quests.edit'), names: ['quest-state'] },
 			{ path: '/support', label: 'Support', show: can('players.read') && can('logs.read'), names: ['support'] },
 			{ path: '/players', label: 'Players', show: can('players.read'), names: ['players'] },
+			{ path: '/guilds', label: 'Guilds', show: can('players.read'), names: ['guilds'] },
 			{ path: '/rules', label: 'Rules', show: can('rules.read'), names: ['rules'] },
 			{ path: '/crashes', label: 'Crashes', show: can('logs.read') && can('cluster.read'), names: ['crashes'] },
 			{ path: '/logs', label: 'Logs', show: can('logs.read'), names: ['logs', 'local-logs', 'player-events'] },
@@ -419,6 +421,8 @@
 		{:else}
 			<p class="error">This page requires logs.read and players.read.</p>
 		{/if}
+	{:else if app.route.name === 'guilds'}
+		{#if can('players.read')}<Guilds />{:else}<p class="error">This page requires players.read.</p>{/if}
 	{:else if app.route.name === 'players' || app.route.name === 'accounts' || app.route.name === 'rules' || app.route.name === 'logs'}
 		{#if can(app.route.name + '.read')}
 			{#key app.route.name}

@@ -38,6 +38,9 @@ describe('router.ts', () => {
 		expect(h).toBe('#/quests/edit?path=a%2Fb+c.lua&changeset=5');
 		expect(parseHash(h).query).toEqual({ path: 'a/b c.lua', changeset: '5' });
 	});
+	it('parses guild links', () => {
+		expect(parseHash(href('/guilds', {id: 42}))).toEqual({name: 'guilds', params: {}, query: {id: '42'}});
+	});
 	it('parses the cluster page', () => {
 		expect(parseHash('#/cluster').name).toBe('cluster');
 		expect(parseHash('#/cluster/x').name).toBe('notfound');

@@ -4886,6 +4886,7 @@ void TestAudit(WorkerContext& ctx)
 #include "tests/repair_achievements_db_test.h"
 #include "tests/zone_rows_db_test.h"
 #include "tests/repair_character_db_test.h"
+#include "tests/repair_zone_flags_db_test.h"
 #include "tests/repair_delivery_db_test.h"
 #include "tests/repair_items_db_test.h"
 #include "tests/repair_petitions_db_test.h"
@@ -4912,6 +4913,8 @@ int main(int argc, char** argv) try
 	TestRepairAchievements(ctx);
 	TestZoneRows(ctx.db);
 	TestRepairCharacter(ctx);
+	TestRepairZoneFlags(ctx);
+	TestGuildView(ctx);
 	TestRepairDelivery(ctx);
 	TestRepairItems(ctx);
 	TestRepairPetitions(ctx);

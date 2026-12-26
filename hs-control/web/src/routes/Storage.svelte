@@ -10,6 +10,8 @@
 
 	import MercenaryDirectory from '../components/MercenaryDirectory.svelte';
 	import RepairAchievements from '../components/RepairAchievements.svelte';
+	import CharacterGuildLink from '../components/CharacterGuildLink.svelte';
+	import RepairZoneAccess from '../components/RepairZoneAccess.svelte';
 	import RepairCharacter from '../components/RepairCharacter.svelte';
 	import RepairDelivery from '../components/RepairDelivery.svelte';
 	import RepairItems from '../components/RepairItems.svelte';
@@ -44,9 +46,9 @@
 		untrack(() => {
 			clearSelection();
 			input = '';
-			if (mode === 'currency' && character && validId(character)) {
+			if (character && validId(character)) {
 				input = character;
-				void inspect(undefined, 0, currencyTab);
+				void inspect(undefined, 0, mode === 'currency' ? currencyTab : storageTabs[0]);
 			}
 		});
 	});
@@ -111,6 +113,7 @@
 		<p role="status">Loading records…</p>
 	{:else if page}
 		<h2>{page.name} (#{page.id}) · {tab.label}</h2>
+		{#key page.id}<CharacterGuildLink character={Number(page.id)} />{/key}
 		{#if tab.keys.some(key => key === 'achievement')}
 			<p class="muted">Names come from current definitions. Recorded IDs and versions are preserved. A dash means no timestamp was recorded.</p>
 		{:else if tab.mode === 'merc-buffs'}
@@ -151,6 +154,9 @@
 			Page {offset / 50 + 1}
 			<button disabled={!page.more} onclick={() => inspect(tab, offset + 50)}>Next</button>
 		</div>
+	{/if}
+	{#if page}
+		{#key page.id}<RepairZoneAccess character={Number(page.id)} />{/key}
 	{/if}
 	{#if page && can('players.manage')}
 		{#key page.id}

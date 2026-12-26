@@ -15,8 +15,8 @@
 	You should have received a copy of the GNU General Public License
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
-// Player support repairs: Keyring entries and offline inventory repairs.
-// A zone holds a logged-in character's inventory and keyring in memory and saves over them, so every write here
+// Player support repairs: Keyring, zone flags and offline inventory repairs.
+// A zone holds a logged-in character's inventory, keyring and zone flags in memory and saves over them, so every write here
 // checks world (AskWorldOnline) and locks the character_data and online-lease rows (RefuseOnline) before writing.
 #include "hs-control/api/repair.h"
 #include "hs-control/api/transactional.h"
@@ -26,6 +26,7 @@
 #include "common/hs_audit.h"
 #include "common/hs_live_ops.h"
 #include "common/item_data.h"
+#include "common/strings.h"
 #include "fmt/format.h"
 
 #include <algorithm>
@@ -660,9 +661,183 @@ http::Response RepairItemAdd(WorkerContext& ctx, const json& input, hs::audit::E
 	return response;
 }
 
+namespace {
+Response FlagsUnavailable() { return Response::Error(503, "unavailable", "Zone access unavailable."); }
+
+std::optional<std::map<int64_t, json>> ReadZones(WorkerContext& ctx)
+{
+	if (!ctx.ContentReady()) return std::nullopt;
+	auto rows = ctx.Content().QueryDatabase(
+		std::string("SELECT zoneidnumber,short_name,long_name,flag_needed FROM zone ORDER BY zoneidnumber,version,id"), false);
+	if (!rows.Success()) return std::nullopt;
+	std::map<int64_t, json> zones;
+	for (auto row = rows.begin(); row != rows.end(); ++row) {
+		int64_t id = 0;
+		if (!DbInt(row[0], id) || id <= 0 || id > INT32_MAX) continue;
+		const std::string flag = row[3] ? row[3] : "";
+		const bool required = !flag.empty() && Strings::IsNumber(flag) && Strings::ToBool(flag);
+		auto [it, inserted] = zones.try_emplace(id, json{
+			{"id", id}, {"short_name", row[1] ? row[1] : ""}, {"long_name", row[2] ? row[2] : ""},
+			{"flag_needed", flag}, {"required", required}, {"granted", false}});
+		// Flags are keyed by zone number, shared across versions.
+		if (!inserted && required) {
+			it->second["required"] = true;
+			it->second["flag_needed"] = flag;
+		}
+	}
+	return zones;
+}
+
+std::optional<std::multiset<int64_t>> ReadFlags(WorkerContext& ctx, uint32_t character, bool lock)
+{
+	auto rows = ctx.db.QueryDatabase(fmt::format(
+		"SELECT zoneID FROM zone_flags WHERE charID={} ORDER BY zoneID{}", character, lock ? " FOR UPDATE" : ""), false);
+	if (!rows.Success()) return std::nullopt;
+	std::multiset<int64_t> flags;
+	for (auto row = rows.begin(); row != rows.end(); ++row) {
+		int64_t id = 0;
+		if (!DbInt(row[0], id)) return std::nullopt;
+		flags.insert(id);
+	}
+	return flags;
+}
+}
+
+Response RepairZoneFlagsRead(WorkerContext& ctx, uint32_t character)
+{
+	if (!character || character > INT32_MAX) return Invalid("Check the character.");
+	if (!ctx.connected) return FlagsUnavailable();
+	auto owner = ctx.db.QueryDatabase(fmt::format(
+		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL", character), false);
+	if (!owner.Success()) return FlagsUnavailable();
+	if (!owner.RowCount()) return NotFound("Character not found.");
+	auto flags = ReadFlags(ctx, character, false);
+	auto zones = ReadZones(ctx);
+	if (!flags || !zones) return FlagsUnavailable();
+	for (auto id : *flags) {
+		auto [it, inserted] = zones->try_emplace(id, json{
+			{"id", id}, {"short_name", ""}, {"long_name", ""}, {"flag_needed", ""},
+			{"required", false}});
+		it->second["granted"] = true;
+	}
+	json list = json::array();
+	for (auto& [id, zone] : *zones) list.push_back(std::move(zone));
+	return Ok({{"character", character}, {"zones", list}});
+}
+
+Response RepairZoneFlags(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	uint32_t holder_dead_s, bool online_in_world)
+{
+	if (!ctx.connected || !ctx.store) return FlagsUnavailable();
+	int64_t character = 0;
+	const auto reason = StringField(input, "reason").value_or("");
+	const auto ids = input.find("zones");
+	const auto grant = input.find("grant");
+	bool parsed = input.is_object() && input.size() == 4 &&
+		ReadInt(input, "character", 1, INT32_MAX, character) && ReasonText(reason) &&
+		ids != input.end() && ids->is_array() && !ids->empty() && ids->size() <= 100 &&
+		grant != input.end() && grant->is_boolean();
+	std::set<int64_t> requested;
+	if (parsed) {
+		for (const auto& id : *ids) {
+			int64_t value = 0;
+			if (!ReadInt(json{{"id", id}}, "id", 1, INT32_MAX, value)) {
+				parsed = false;
+				break;
+			}
+			requested.insert(value);
+		}
+	}
+	auto zones = parsed ? ReadZones(ctx) : std::nullopt;
+	if (parsed) {
+		entry.target_key = std::to_string(character);
+		entry.action = grant->get<bool>() ? "repair.zone_flags.grant" : "repair.zone_flags.revoke";
+		entry.message = reason;
+	}
+	if (!ctx.db.TransactionBeginStrict().Success()) return FlagsUnavailable();
+	const auto change = [&]() -> Response {
+		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "zone_flags"))
+			return FlagsUnavailable();
+		if (!parsed) return Invalid("Check the character, reason and list of 1 to 100 zones.");
+		if (!zones) return FlagsUnavailable();
+		json warnings = json::array();
+		for (auto id : requested) {
+			const auto it = zones->find(id);
+			if (it == zones->end()) return NotFound(fmt::format("Unknown zone #{}.", id));
+			if (grant->get<bool>() && !it->second.at("required").get<bool>())
+				warnings.push_back(fmt::format("Zone #{} does not require a flag.", id));
+		}
+		if (auto refused = LockCharacter(ctx, static_cast<uint32_t>(character), FlagsUnavailable())) return *refused;
+		if (auto refused = RefuseOnline(ctx, static_cast<uint32_t>(character), holder_dead_s, online_in_world,
+			"changing zone access")) return *refused;
+		auto before = ReadFlags(ctx, static_cast<uint32_t>(character), true);
+		if (!before) return FlagsUnavailable();
+		auto after = *before;
+		for (auto id : requested) {
+			if (grant->get<bool>()) {
+				if (after.contains(id)) continue;
+				after.insert(id);
+				auto inserted = ctx.db.QueryDatabase(fmt::format(
+					"INSERT INTO zone_flags(charID,zoneID) VALUES ({},{})", character, id), false);
+				if (!inserted.Success() || inserted.RowsAffected() != 1) return FlagsUnavailable();
+			} else {
+				const auto existing = after.erase(id);
+				if (!existing) continue;
+				auto removed = ctx.db.QueryDatabase(fmt::format(
+					"DELETE FROM zone_flags WHERE charID={} AND zoneID={}", character, id), false);
+				if (!removed.Success() || removed.RowsAffected() != existing) return FlagsUnavailable();
+			}
+		}
+		entry.before = Dump({{"zones", *before}, {"requested", requested}});
+		entry.after = Dump({{"zones", after}, {"requested", requested}});
+		return Ok({{"message", "Zone access saved. Changes apply at next login."}, {"warnings", warnings}});
+	};
+	auto response = change();
+	if (response.status != 200) {
+		ctx.db.TransactionRollbackStrict();
+		entry.result = response.status >= 500 ? "failed" : "denied";
+		entry.before.reset();
+		entry.after.reset();
+		if (!ctx.store->WriteAudit(entry)) return FlagsUnavailable();
+		return response;
+	}
+	if (!ctx.store->WriteAudit(entry)) {
+		ctx.db.TransactionRollbackStrict();
+		return FlagsUnavailable();
+	}
+	if (!ctx.db.TransactionCommitStrict().Success()) return FlagsUnavailable();
+	return response;
+}
+
 void RegisterRepairItems(http::Router& router, Services& s, const EQEmuConfig* config)
 {
 	const uint32_t holder_dead_s = config ? config->ClusterLease.holder_dead_s : 15;
+	router.AddSession("GET", "repair/zone-flags", auth::kPlayersRead,
+		[&s](http::Request& req, http::Reply reply) {
+			const auto raw = req.QueryParam("character");
+			int64_t character = 0;
+			if (!raw || !DbInt(raw->c_str(), character) || character < 1 || character > INT32_MAX)
+				return reply(Invalid("Check the character."));
+			s.workers.Then<Response>(s.loop, [character](WorkerContext& ctx) {
+				return RepairZoneFlagsRead(ctx, static_cast<uint32_t>(character));
+			}, reply);
+		});
+	router.AddSession("POST", "repair/zone-flags", auth::kPlayersRead | auth::kPlayersManage,
+		[&s, holder_dead_s](http::Request& req, http::Reply reply) {
+			const auto body = BodyObject(req, reply);
+			if (!body) return;
+			int64_t character = 0;
+			const auto reason = StringField(*body, "reason").value_or("");
+			if (!ReadInt(*body, "character", 1, INT32_MAX, character) || !ReasonText(reason))
+				return reply(Invalid("Check the character and reason."));
+			auto entry = Actor(req, "repair.zone_flags", "zone_flags", reason);
+			AskWorldOnline(s, static_cast<uint32_t>(character), reply,
+				[&s, input = std::move(*body), entry, holder_dead_s, reply](bool online) {
+					s.workers.Then<Response>(s.loop, [input, entry, holder_dead_s, online](WorkerContext& ctx) {
+						return RepairZoneFlags(ctx, input, entry, holder_dead_s, online);
+					}, reply);
+				});
+		});
 	router.AddSession("GET", "repair/keys", auth::kPlayersRead,
 		[&s](http::Request& req, http::Reply reply) {
 			const auto raw = req.QueryParam("character");

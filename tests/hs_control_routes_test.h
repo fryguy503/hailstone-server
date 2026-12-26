@@ -25,6 +25,7 @@
 
 #include "cppunit/cpptest.h"
 
+#include <algorithm>
 #include <fstream>
 #include <regex>
 #include <set>
@@ -81,6 +82,17 @@ private:
 		for (const auto& r : table) {
 			const auto key = r["method"].get<std::string>() + " " + r["path"].get<std::string>();
 			TEST_ASSERT(seen.insert(key).second); // no route registered twice
+			if (key == "GET guilds" || key == "GET guilds/detail" || key == "GET guilds/character" ||
+			    key == "GET repair/zone-flags") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"] == nlohmann::json::array({"players.read"}));
+			}
+			if (key == "POST repair/zone-flags") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 2);
+				TEST_ASSERT(std::find(r["permissions"].begin(), r["permissions"].end(), "players.read") != r["permissions"].end());
+				TEST_ASSERT(std::find(r["permissions"].begin(), r["permissions"].end(), "players.manage") != r["permissions"].end());
+			}
 			if (key == "GET health") {
 				health = r["access"] == "open";
 			}
