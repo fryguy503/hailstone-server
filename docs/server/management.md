@@ -3185,9 +3185,11 @@ as names, item stats, or spell class levels, mana and effect names.
 The forms for `items`, `spells_new`, `aa_ability`, `aa_ranks`, `aa_rank_effects` and `aa_rank_prereqs` have named
 sections, plain labels, value lists and flag checkboxes. Columns a layout does not name are listed under
 **Other columns**, and a value outside a list stays as stored. The item form previews the item, the spell form
-summarizes the used effect slots, and an ability shows its rank chain with each rank's effects and prerequisites.
-The layouts live in `hs-control/web/src/lib/layouts`; names that come from server enumerations must be kept in step
-with them.
+describes active effect slots, beneficiality and duration in plain words at both the minimum class level and a
+selectable caster level (default 60, 1–125) above the raw slot table as an advisory summary (server scripts, rules,
+focuses and resists can change actual results), and an ability shows its rank chain with each rank's effects and
+prerequisites. The layouts live in `hs-control/web/src/lib/layouts`; names that come from server enumerations must
+be kept in step with them.
 
 ### Client policy
 
