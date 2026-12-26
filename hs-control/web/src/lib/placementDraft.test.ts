@@ -52,11 +52,14 @@ describe('placement editing', () => {
 	});
 	it('reads generic filtered rows and excludes other versions', async () => {
 		const api = {
-			contentSearch: vi.fn().mockResolvedValue({ items: [{ key: stored.key }], next: null }),
-			contentRow: vi.fn().mockResolvedValue(stored),
+			contentSearch: vi.fn()
+				.mockResolvedValueOnce({ items: [{ ...stored, row: { ...door, version: '3' } }], next: '1' })
+				.mockResolvedValueOnce({ items: [stored], next: null }),
 		};
 		expect(await loadPlacements(api, 'doors', zone)).toEqual([stored]);
-		expect(api.contentSearch).toHaveBeenCalledWith('doors', expect.objectContaining({ filters: { zone: 'test' } }));
+		expect(api.contentSearch).toHaveBeenCalledTimes(2);
+		expect(api.contentSearch).toHaveBeenLastCalledWith('doors', expect.objectContaining({ after: '1' }));
+		expect(api.contentSearch).toHaveBeenCalledWith('doors', expect.objectContaining({ filters: { zone: 'test' }, full: true }));
 	});
 });
 

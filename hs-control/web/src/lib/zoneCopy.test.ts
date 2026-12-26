@@ -88,20 +88,35 @@ it('refuses invalid IDs, out-of-range versions, truncated lists, missing spawns 
 	})).toThrow(/does not belong/);
 });
 
-it('loads full zone and source-version spawn2 rows via contentRow and refuses truncated point lists', async () => {
+it('loads full zone and source-version spawn2 rows via paged content search and refuses truncated point lists', async () => {
 	const api = {
-		contentRow: vi.fn()
-			.mockResolvedValueOnce({ row: sourceZone, base_hash: 'z', editable: true })
-			.mockResolvedValueOnce({ row: spawnV0b, base_hash: 's1', editable: true })
-			.mockResolvedValueOnce({ row: spawnV0a, base_hash: 's2', editable: true }),
+		contentRow: vi.fn().mockResolvedValue({ row: sourceZone, base_hash: 'z', editable: true }),
+		contentSearch: vi.fn()
+			.mockResolvedValueOnce({ items: [{ key: { id: '501' }, row: spawnV0b, base_hash: 's1', editable: true }], next: '1' })
+			.mockResolvedValueOnce({ items: [{ key: { id: '502' }, row: spawnV0a, base_hash: 's2', editable: true }], next: null }),
 	};
 	const loaded = await loadZoneCopySource(api as unknown as Api, detail, true);
 	expect(loaded.sourceZone).toEqual(sourceZone);
 	expect(loaded.spawns).toEqual([spawnV0b, spawnV0a]);
-	expect(api.contentRow).toHaveBeenCalledTimes(3);
+	expect(api.contentSearch).toHaveBeenCalledTimes(2);
+	expect(api.contentSearch).toHaveBeenLastCalledWith('spawn2', {
+		full: true, zone: 'freportw', filters: { version: '0' }, after: '1', limit: 200,
+	});
+	expect(api.contentRow).toHaveBeenCalledTimes(1);
 
 	await expect(loadZoneCopySource(api as unknown as Api, { ...detail, more: true }, true)).rejects.toThrow(/truncated/);
-	expect(api.contentRow).toHaveBeenCalledTimes(3);
+	expect(api.contentRow).toHaveBeenCalledTimes(1);
+});
+
+it('refuses missing or read-only source spawn points', async () => {
+	const api = {
+		contentRow: vi.fn().mockResolvedValue({ row: sourceZone, editable: true }),
+		contentSearch: vi.fn()
+			.mockResolvedValueOnce({ items: [], next: null })
+			.mockResolvedValueOnce({ items: [{ key: { id: '501' }, row: spawnV0b, editable: false }], next: null }),
+	};
+	await expect(loadZoneCopySource(api, detail, true)).rejects.toThrow(/changed/);
+	await expect(loadZoneCopySource(api, detail, true)).rejects.toThrow(/read-only/);
 });
 
 it('stages zone copy rows in a new draft and stops on row problems', async () => {

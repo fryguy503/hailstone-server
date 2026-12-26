@@ -686,6 +686,9 @@ export type ContentCondition = {
 };
 
 export interface ContentItem {
+	row?: RowValues;
+	base_hash?: string;
+	editable?: boolean;
 	slots?: string | null;
 	classes?: string | null;
 	ac?: string | null;

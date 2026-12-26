@@ -246,6 +246,8 @@ bool RowFromRequest(const TableInfo& t, const RowValues& key, const RowValues& g
 
 using Escape = std::function<std::string(const std::string&)>;
 
+// Column expressions shared by single-row and paged reads.
+std::string SelectColumns(const TableInfo& t);
 // SELECT of the descriptor's hashed columns (binary ones as `c`, LENGTH(`c`)) for one key; FOR UPDATE when asked.
 std::string SelectSql(const TableInfo& t, const RowValues& key, const Escape& esc, bool for_update);
 // The row from a SelectSql result row, its fields in SelectSql's order (a binary column's LENGTH() text before its
@@ -267,6 +269,8 @@ struct Current {
 	std::optional<std::string> canonical;
 	std::optional<std::string> hash;
 };
+// Canonical form and hash of a plain row, including rows from a page.
+Current CurrentFromRow(const TableInfo& t, std::optional<RowValues> row);
 // `ok` false on a read error, with `error`.
 Current ReadCurrent(DBcore& db, const TableInfo& t, const RowValues& key, bool for_update, bool& ok, std::string& error);
 

@@ -390,7 +390,7 @@ the cost is that a new tab needs a new login, which is acceptable for an admin t
 | `GET client-files?type=` | `content.read` + `changes.publish` | [Client file](#client-files) attachment for `spells`, `skills`, `basedata` or `dbstring` |
 | `GET client-file-columns` | `content.read` + `changes.publish` + `changes.edit` | Spell and string column order for local review |
 | `GET content/tables` | `content.read` | The table descriptors (below) |
-| `GET content/{table}?q=&<column>=&zone=&conditions=` | `content.read` | Search and filters from the descriptor |
+| `GET content/{table}?q=&<column>=&zone=&conditions=&full=1` | `content.read` | Search and filters from the descriptor |
 | `GET content/{table}/row?key=` | `content.read` | The row and its `base_hash` |
 | `GET content/{table}/refs?key=` | `content.read` | Rows that refer to this one (an item's loot drops and merchants, for example) |
 | `GET policy?changeset=` | `content.read` | The client policy as rows plus `RenderForClient` text, as it is or as it would be after the draft; and `hs::policy::Validate`'s result |
@@ -4011,6 +4011,11 @@ the text above:
   Ordered comparisons require numeric descriptor columns, and masks require integer columns and unsigned
   values. Numeric values use whole numbers or plain decimal notation as appropriate to the column.
   The same parameter is available as `hsctl content find TABLE --conditions JSON`.
+  With `full=1`, each item contains its key, label, whole row, base hash and editable flag, as in the
+  single-row read. Full pages allow at most 200 items and approximately 2 MiB of serialized items.
+  A shorter page can have a continuation offset pointing to the first omitted row. A single row too
+  large for that budget must be read by key. Scripts, documents, merchants, loot and faction tables
+  require individual reads. The map placement editor and zone copy use full pages to load stored rows.
   `GET content/{table}/refs` lists, per reference to the table, up to 100 rows and the count.
 
 **6b. Client policy.** The `hs_client_policy` descriptor, `GET policy`, `hs::policy::Validate` in the publish (its

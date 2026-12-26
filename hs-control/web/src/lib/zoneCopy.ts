@@ -113,7 +113,7 @@ export function zoneCopyPlan(sourceZone: RowValues, opts: ZoneCopyOptions): Zone
 }
 
 export async function loadZoneCopySource(
-	api: Pick<Api, 'contentRow'>,
+	api: Pick<Api, 'contentRow' | 'contentSearch'>,
 	detail: ZoneDetail,
 	copySpawns: boolean,
 ): Promise<{ sourceZone: RowValues; spawns: RowValues[] }> {
@@ -135,18 +135,32 @@ export async function loadZoneCopySource(
 			.filter(p => p.kind === 'spawn' && p.version === detail.zone.version)
 			.sort((a, b) => Number(a.id) - Number(b.id))
 			.map(p => p.id);
-		for (let i = 0; i < ids.length; i++) {
-			await paceBatch(i);
-			const res = await api.contentRow('spawn2', { id: ids[i] });
-			if (!res.editable) throw new Error('Spawn point table is read-only.');
-			if (
-				res.row.id !== ids[i] ||
-				(res.row.zone ?? '').toLowerCase() !== detail.zone.short.toLowerCase() ||
-				res.row.version !== detail.zone.version
-			) {
-				throw new Error(`Spawn point #${ids[i]} changed. Refresh before copying.`);
+		const expected = new Set(ids);
+		const found = new Map<string, RowValues>();
+		let after = '';
+		let pages = 0;
+		do {
+			await paceBatch(pages++);
+			const page = await api.contentSearch('spawn2', {
+				full: true, zone: detail.zone.short, filters: { version: detail.zone.version }, after, limit: 200,
+			});
+			for (const res of page.items) {
+				if (!res.editable) throw new Error('Spawn point table is read-only.');
+				const id = res.key.id ?? '';
+				if (!res.row || !expected.has(id) || found.has(id) || res.row.id !== id ||
+					(res.row.zone ?? '').toLowerCase() !== detail.zone.short.toLowerCase() ||
+					res.row.version !== detail.zone.version) {
+					throw new Error(`Spawn point #${id} changed. Refresh before copying.`);
+				}
+				found.set(id, res.row);
 			}
-			spawns.push(res.row);
+			if (page.next === after) throw new Error('Spawn point list did not advance.');
+			after = page.next ?? '';
+		} while (after);
+		for (const id of ids) {
+			const row = found.get(id);
+			if (!row) throw new Error(`Spawn point #${id} changed. Refresh before copying.`);
+			spawns.push(row);
 		}
 	}
 	return { sourceZone: zoneRes.row, spawns };

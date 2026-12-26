@@ -405,10 +405,11 @@ describe('api.ts', () => {
 		const f = fakeFetch([{ status: 200, body: { table: 'items', items: [], next: null } }]);
 		const api = new Api({ session: logged(), fetch: f.fetch });
 		const conditions = [{ column: 'classes', op: 'has_bits' as const, value: '1' }];
-		await api.contentSearch('items', { q: 'blade', filters: { itemtype: '0' }, conditions });
+		await api.contentSearch('items', { q: 'blade', filters: { itemtype: '0' }, conditions, full: true });
 		const query = new URL(f.calls[0].url, 'https://example.test').searchParams;
 		expect(query.get('q')).toBe('blade');
 		expect(query.get('itemtype')).toBe('0');
+		expect(query.get('full')).toBe('1');
 		expect(JSON.parse(query.get('conditions')!)).toEqual(conditions);
 	});
 	it('calls the content, policy and admins routes (slice M8)', async () => {

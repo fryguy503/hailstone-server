@@ -832,6 +832,13 @@ void TestStrings(WorkerContext& ctx)
 	Check(pair.ok() && pair.body.at("total")==2 && pair.body.at("next")=="1" &&
 	      beyond.ok() && beyond.body.at("total")==2 && beyond.body.at("items").empty() &&
 	      beyond.body.at("next").is_null(), "string counts survive exact filters and empty pages");
+	auto full_pair = content::Search(ctx.db, {.table="db_str", .filters={{"id","100"}}, .limit=1, .full=true});
+	Check(full_pair.ok() && full_pair.body.at("total") == 2 && full_pair.body.at("next") == "1",
+	      "full string page preserves composite-key counts");
+	const auto& item = full_pair.body.at("items").front();
+	const auto current = content::Row(ctx.db, "db_str", item.at("key"));
+	Check(current.ok() && item.at("row") == current.body.at("row") &&
+	      item.at("base_hash") == current.body.at("base_hash"), "full composite row matches row read");
 	cc::RowChange selection;
 	selection.table = "db_str";
 	selection.key = cc::CanonicalJson({{"type","6"},{"id","100"}});
@@ -2737,7 +2744,7 @@ void TestContentConditions(WorkerContext& ctx)
 	auto sql = [&](const std::string& statement) {
 		if (!db.QueryDatabase(statement).Success()) throw std::runtime_error("content conditions fixture");
 	};
-	sql("ALTER TABLE items ADD classes INT UNSIGNED DEFAULT 0, ADD ac INT DEFAULT 0");
+	sql("ALTER TABLE items ADD classes INT UNSIGNED DEFAULT 0, ADD ac INT DEFAULT 0, ADD full_payload MEDIUMTEXT");
 	sql("INSERT INTO items(id,Name,classes,ac) VALUES"
 	    "(93001,'Condition fixture',65535,10),(93002,'Condition fixture',1,20),"
 	    "(93003,'Condition fixture',0,30),(93004,'Condition fixture',2,40)");
@@ -2803,6 +2810,49 @@ void TestContentConditions(WorkerContext& ctx)
 	      page.body.at("items").front().at("classes1") == "10", "spell bounds and last effect slot");
 	req.conditions = json::array({condition("classes","any_column","1")});
 	Check(content::Search(db,req).status == 400, "spell class prefix is forbidden");
+
+	req = {};
+	req.table = "items";
+	req.q = "Condition fixture";
+	req.full = true;
+	req.limit = 201;
+	Check(content::Search(db,req).status == 400, "full search refuses oversized page limit");
+	req.limit = 2;
+	std::vector<std::string> ids;
+	const auto read_pages = [&]() {
+		ids.clear();
+		req.after = 0;
+		do {
+			const auto full = content::Search(db,req);
+			Check(full.ok() && !full.body.at("items").empty(), "full search page available");
+			for (const auto& item : full.body.at("items")) {
+				const auto row = content::Row(db,req.table,item.at("key"));
+				Check(row.ok() && item.at("row") == row.body.at("row") &&
+				      item.at("base_hash") == row.body.at("base_hash") &&
+				      item.at("editable") == row.body.at("editable"), "full item matches row read");
+				ids.push_back(item.at("key").at("id").get<std::string>());
+			}
+			const auto next = full.body.at("next");
+			if (next.is_null()) break;
+			Check(next == std::to_string(ids.size()) && ids.size() < 4, "full cursor counts returned rows");
+			req.after = ids.size();
+		} while (true);
+		Check(ids == std::vector<std::string>{"93001","93002","93003","93004"}, "full paging visits every row once");
+	};
+	read_pages();
+	sql("UPDATE items SET full_payload=REPEAT('x',800000) WHERE id BETWEEN 93001 AND 93004");
+	req.limit = 200;
+	req.after = 0;
+	page = content::Search(db, req);
+	Check(page.ok() && page.body.at("items").size() == 2 && page.body.at("next") == "2",
+	      "full search stops at byte budget");
+	read_pages();
+	sql("UPDATE items SET full_payload=REPEAT('x',2200000) WHERE id=93001");
+	req.after = 0;
+	Check(content::Search(db,req).status == 400, "single oversized row must be read by key");
+	sql("UPDATE items SET full_payload=NULL WHERE id BETWEEN 93001 AND 93004");
+	Check(content::Search(db, {.table="quest_scripts", .full=true}).status == 400,
+	      "full search refuses scripts");
 }
 
 void TestEmoteGroups(WorkerContext& ctx)

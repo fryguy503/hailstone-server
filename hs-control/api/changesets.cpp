@@ -439,6 +439,17 @@ void RegisterContent(http::Router& router, Services& s)
 		search.q     = req.QueryParam("q").value_or("");
 		search.zone  = req.QueryParam("zone").value_or("");
 		search.limit = LimitOf(req);
+		search.full  = req.QueryParam("full").value_or("") == "1";
+		if (search.full) {
+			if (const auto raw = req.QueryParam("limit")) {
+				const auto end = raw->data() + raw->size();
+				const auto [ptr, error] = std::from_chars(raw->data(), end, search.limit);
+				if (error != std::errc{} || ptr != end || search.limit > 200) {
+					reply(Response::Error(400, "invalid", "Full row pages allow at most 200 items."));
+					return;
+				}
+			}
+		}
 		search.after = Strings::ToUnsignedBigInt(req.QueryParam("after").value_or("0"));
 		if (auto raw = req.QueryParam("conditions")) {
 			if (raw->size() > 8192) {
@@ -451,7 +462,7 @@ void RegisterContent(http::Router& router, Services& s)
 		if (t) {
 			// column filters: ?<column>=<value>, descriptor columns only
 			for (const auto& c : t->columns) {
-				if (c == "q" || c == "zone" || c == "limit" || c == "after" || c == "conditions") {
+				if (c == "q" || c == "zone" || c == "limit" || c == "after" || c == "conditions" || c == "full") {
 					continue;
 				}
 				if (auto v = req.QueryParam(c)) {

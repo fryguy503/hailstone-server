@@ -69,6 +69,7 @@ struct SearchRequest {
 	uint32_t                           limit = 100; // 1-500
 	uint64_t                           after = 0;   // the cursor: rows already given
 	json                               conditions = json::array(); // typed comparisons, at most eight
+	bool                               full = false; // whole plain rows, at most 200
 };
 // GET content/{table}: keys and labels, in key order.
 Answer Search(Database& db, const SearchRequest& req);

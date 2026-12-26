@@ -1799,6 +1799,18 @@ Answer TablesJson()
 	return a;
 }
 
+static json RowBody(Database& db, const cc::TableInfo& t, const cc::RowValues& key, const cc::Current& cur)
+{
+	return {
+		{"key", changesets::RowValuesJson(key)},
+		{"row", changesets::RowValuesJson(*cur.row)},
+		{"base_hash", cc::HexOf(*cur.hash)},
+		{"editable", t.editable && (t.name != "merchantlist" || changesets::MerchantRestorable(db, t, *cur.row, false)) &&
+		             (t.section != "loot" || changesets::LootRestorable(db, t, *cur.row, false)) &&
+		             (t.section != "factions" || cc::CheckRow(t, *cur.row).empty())},
+	};
+}
+
 Answer Search(Database& db, const SearchRequest& req)
 {
 	Answer refused;
@@ -1808,6 +1820,12 @@ Answer Search(Database& db, const SearchRequest& req)
 	}
 	if (t->IsDocument()) {
 		return Answer::Error(400, "invalid", fmt::format("{} holds documents: read them by key", t->name));
+	}
+	if (req.full && (t->scripts || t->name == "merchantlist" || t->section == "loot" || t->section == "factions")) {
+		return Answer::Error(400, "invalid", "This table must be read by key.");
+	}
+	if (req.full && req.limit > 200) {
+		return Answer::Error(400, "invalid", "Full row pages allow at most 200 items.");
 	}
 	// Only fixed descriptor names enter these expressions. Reuse the same
 	// links for searching and displaying a page without per-row requests.
@@ -1871,7 +1889,12 @@ Answer Search(Database& db, const SearchRequest& req)
 	for (const auto& c : cols) {
 		select += (select.empty() ? "" : ", ") + Quoted(c);
 	}
-	for (const auto& [field, expression] : labels) select += ", " + expression;
+	if (req.full) {
+		select = cc::SelectColumns(*t);
+		if (!t->label.empty()) select += ", " + Quoted(t->label) + " AS full_label";
+	} else {
+		for (const auto& [field, expression] : labels) select += ", " + expression;
+	}
 	for (const auto& k : t->key) {
 		order += (order.empty() ? "" : ", ") + Quoted(k);
 	}
@@ -1891,22 +1914,40 @@ Answer Search(Database& db, const SearchRequest& req)
 	json items = json::array();
 	bool more  = false;
 	uint64_t total = 0;
+	size_t bytes = 0;
+	constexpr size_t max_bytes = 2 * 1024 * 1024;
 	for (auto row = r.begin(); row != r.end(); ++row) {
 		if (strings) {
-			total = std::strtoull(row[cols.size()], nullptr, 10);
-			if (!row[0]) continue; // No matching non-null composite key.
+			total = std::strtoull(row[r.ColumnCount() - 1], nullptr, 10);
+			if (req.after >= total) continue; // No matching composite key.
 		}
 		if (items.size() == limit) {
 			more = true;
 			break;
 		}
+		json item;
 		std::vector<const char*> fields;
-		for (size_t i = 0; i < cols.size(); ++i) {
-			fields.push_back(row[i]);
-		}
-		auto item = ListItem(*t, cols, fields);
-		for (size_t i = 0; i < labels.size(); ++i) {
-			if (const auto* value = row[cols.size() + i]) item[labels[i].first] = value;
+		if (req.full) {
+			const size_t count = r.ColumnCount() - (strings ? 1 : 0) - (t->label.empty() ? 0 : 1);
+			for (size_t i = 0; i < count; ++i) fields.push_back(row[i]);
+			auto cur = cc::CurrentFromRow(*t, cc::RowFromSelect(*t, fields));
+			cc::RowValues key;
+			for (const auto& k : t->key) key[k] = cur.row->at(k);
+			item = RowBody(db, *t, key, cur);
+			item["label"] = !t->label.empty() && row[count] ? json(row[count]) : json(nullptr);
+			const auto size = item.dump(-1, ' ', false, json::error_handler_t::replace).size() + 1;
+			if (bytes + size > max_bytes) {
+				if (items.empty()) return Answer::Error(400, "invalid", "This row is too large for a full row page. Read it by key.");
+				more = true;
+				break;
+			}
+			bytes += size;
+		} else {
+			for (size_t i = 0; i < cols.size(); ++i) fields.push_back(row[i]);
+			item = ListItem(*t, cols, fields);
+			for (size_t i = 0; i < labels.size(); ++i) {
+				if (const auto* value = row[cols.size() + i]) item[labels[i].first] = value;
+			}
 		}
 		items.push_back(std::move(item));
 	}
@@ -1914,7 +1955,7 @@ Answer Search(Database& db, const SearchRequest& req)
 	a.body = json{
 		{"table", t->name},
 		{"items", items},
-		{"next", more ? json(std::to_string(req.after + limit)) : json(nullptr)},
+		{"next", more ? json(std::to_string(req.after + items.size())) : json(nullptr)},
 	};
 	if (strings) a.body["total"] = total;
 	return a;
@@ -1941,15 +1982,8 @@ Answer Row(Database& db, const std::string& table, const json& key_json)
 		return Answer::Error(404, "not_found", fmt::format("no {} {}", t->name, cc::KeyJson(key)));
 	}
 	Answer a;
-	a.body = json{
-		{"table", t->name},
-		{"key", changesets::RowValuesJson(key)},
-		{"row", changesets::RowValuesJson(*cur.row)},
-		{"base_hash", cc::HexOf(*cur.hash)},
-		{"editable", t->editable && (table != "merchantlist" || changesets::MerchantRestorable(db, *t, *cur.row, false)) &&
-		             (t->section != "loot" || changesets::LootRestorable(db, *t, *cur.row, false)) &&
-		             (t->section != "factions" || cc::CheckRow(*t, *cur.row).empty())},
-	};
+	a.body = RowBody(db, *t, key, cur);
+	a.body["table"] = t->name;
 	return a;
 }
 

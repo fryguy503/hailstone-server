@@ -99,17 +99,17 @@ export function overlayPlacements(table: PlacementTable, zone: ZoneSummary, publ
 	return [...rows.values()];
 }
 
-export async function loadPlacements(api: Pick<Api, 'contentSearch' | 'contentRow'>, table: PlacementTable, zone: ZoneSummary): Promise<ContentRow[]> {
+export async function loadPlacements(api: Pick<Api, 'contentSearch'>, table: PlacementTable, zone: ZoneSummary): Promise<ContentRow[]> {
 	const rows: ContentRow[] = [];
 	let after = '';
 	let read = 0;
 	do {
 		await paceBatch(read++);
-		const page = await api.contentSearch(table, { filters: { [placements[table].zone]: placementZone(table, zone) }, after, limit: 100 });
+		const page = await api.contentSearch(table, { filters: { [placements[table].zone]: placementZone(table, zone) }, after, limit: 200, full: true });
 		for (const item of page.items) {
-			await paceBatch(read++);
-			const row = await api.contentRow(table, item.key);
-			if (belongs(table, row.row, zone)) rows.push(row);
+			const { key, row, base_hash, editable } = item;
+			if (!row || typeof base_hash !== 'string' || typeof editable !== 'boolean') throw new Error('Placement row could not be read.');
+			if (belongs(table, row, zone)) rows.push({ table, key, row, base_hash, editable });
 		}
 		if (rows.length > MAX_PLACEMENTS || (page.next && Number(page.next) >= MAX_PLACEMENTS)) throw new Error('Too many placement rows. Narrow the zone selection.');
 		if (page.next === after) throw new Error('Placement list did not advance.');

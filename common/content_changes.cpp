@@ -344,7 +344,7 @@ bool RowFromRequest(const TableInfo& t, const RowValues& key, const RowValues& g
 
 // ---- SQL from descriptors ----
 
-std::string SelectSql(const TableInfo& t, const RowValues& key, const Escape& esc, bool for_update)
+std::string SelectColumns(const TableInfo& t)
 {
 	std::string cols;
 	for (const auto& c : t.columns) {
@@ -358,8 +358,13 @@ std::string SelectSql(const TableInfo& t, const RowValues& key, const Escape& es
 			cols += Quoted(c);
 		}
 	}
+	return cols;
+}
+
+std::string SelectSql(const TableInfo& t, const RowValues& key, const Escape& esc, bool for_update)
+{
 	return fmt::format(
-		"SELECT {} FROM {} WHERE {}{}", cols, Quoted(t.name), WhereKey(t, key, esc), for_update ? " FOR UPDATE" : ""
+		"SELECT {} FROM {} WHERE {}{}", SelectColumns(t), Quoted(t.name), WhereKey(t, key, esc), for_update ? " FOR UPDATE" : ""
 	);
 }
 
@@ -459,6 +464,17 @@ std::optional<RowValues> ReadRow(DBcore& db, const TableInfo& t, const RowValues
 	return RowFromSelect(t, fields);
 }
 
+Current CurrentFromRow(const TableInfo& t, std::optional<RowValues> row)
+{
+	Current c;
+	c.row = std::move(row);
+	if (c.row) {
+		c.canonical = CanonicalJson(*c.row, t.server_maintained);
+		c.hash      = CanonicalHash(*c.canonical);
+	}
+	return c;
+}
+
 Current ReadCurrent(DBcore& db, const TableInfo& t, const RowValues& key, bool for_update, bool& ok, std::string& error)
 {
 	Current c;
@@ -479,11 +495,7 @@ Current ReadCurrent(DBcore& db, const TableInfo& t, const RowValues& key, bool f
 		error = fmt::format("{} could not be read", t.name);
 		return c;
 	}
-	if (c.row) {
-		c.canonical = CanonicalJson(*c.row, t.server_maintained);
-		c.hash      = CanonicalHash(*c.canonical);
-	}
-	return c;
+	return CurrentFromRow(t, std::move(c.row));
 }
 
 // ---- Row changes ----

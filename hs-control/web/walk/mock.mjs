@@ -1994,6 +1994,18 @@ function route(m, p, q, body, auth, res) {
 	if ((mm = /^content\/([a-z_0-9]+)$/.exec(p)) && m === 'GET') {
 		const t = TABLES.find((x) => x.name === mm[1]);
 		const qq = q.get('q') ?? '';
+		if (q.get('full') === '1') {
+			const rows = Object.values(ROWS[t.name] ?? {})
+				.filter(row => ['zone', 'zoneid', 'version'].every(key => !q.has(key) || q.get(key) === row[key]))
+				.sort((a, b) => Number(a.id) - Number(b.id));
+			const start = Number(q.get('after') || 0);
+			const end = start + Number(q.get('limit') || 100);
+			const items = rows.slice(start, end).map(row => ({
+				key: Object.fromEntries(t.key.map(k => [k, row[k]])), label: t.label ? row[t.label] : null,
+				row, base_hash: hashOf(row), editable: t.editable,
+			}));
+			return json(res, 200, { table: t.name, items, next: end < rows.length ? String(end) : null });
+		}
 		if (t?.name === 'db_str') {
 			const rows = ROWS.db_str.filter(row => (!q.has('type') || row.type === q.get('type')) &&
 				(!q.has('id') || row.id === q.get('id')) && (!qq || row.id === qq || row.value.toLowerCase().includes(qq.toLowerCase())));
