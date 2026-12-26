@@ -10,7 +10,7 @@ export function filterEventSettings(rows: EventSetting[], text: string) {
 }
 
 export const eventIds = { character_id: 'Character ID', event_type_id: 'Event type ID', zone_id: 'Zone ID' };
-export const emptyFilters = { q: '', character_id: '', event_type_id: '', zone_id: '', from: '', to: '' };
+export const emptyFilters = { q: '', character_name: '', character_id: '', event_type_id: '', zone_id: '', from: '', to: '' };
 export const refreshIntervals = [1000, 5000, 10000, 60000];
 
 export function eventRefreshPause(filters: typeof emptyFilters, applied: typeof emptyFilters, offset: number, error: string) {
@@ -40,10 +40,11 @@ export function eventQuery(filters: typeof emptyFilters, offset: number) {
 		if (filters[key] && (!/^\d+$/.test(filters[key]) || Number(filters[key]) > 4294967295))
 			throw new Error(eventIds[key] + ' must be a nonnegative 32-bit integer.');
 	}
+	if (utf8Bytes(filters.character_name.trim()) > 64) throw new Error('Character name exceeds 64 UTF-8 bytes.');
 	const from = seconds(filters.from);
 	const to = seconds(filters.to);
 	if (from !== undefined && to !== undefined && to < from) throw new Error('End time precedes start time.');
-	return { ...filters, q: filters.q.trim(), action: 'events', from, to, offset };
+	return { ...filters, q: filters.q.trim(), character_name: filters.character_name.trim(), action: 'events', from, to, offset };
 }
 
 export function validRetention(days: number | undefined): days is number {

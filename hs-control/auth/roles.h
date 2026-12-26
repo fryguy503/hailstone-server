@@ -40,7 +40,7 @@ enum class Role : uint8_t { ReadOnly = 0, ContentDeveloper = 1, Gm = 2, Admin = 
 const char*         RoleName(Role role); // "owner", "admin", "gm", "content_developer", "read_only"
 std::optional<Role> ParseRole(std::string_view name);
 
-using Permissions = uint32_t;
+using Permissions = uint64_t;
 
 enum Perm : Permissions {
 	kStatusRead     = 1u << 0,
@@ -77,11 +77,12 @@ enum Perm : Permissions {
 	kLiveActionsManage = 1u << 29,
 	kPlayersInspect = 1u << 30,
 	kLiveInspectRead = 1u << 31,
+	kEventsInspect = Permissions{1} << 32,
 
 };
 
-constexpr int         kPermissionCount = 32;
-constexpr Permissions kAllPermissions  = ~Permissions{0};
+constexpr int         kPermissionCount = 33;
+constexpr Permissions kAllPermissions  = (Permissions{1} << kPermissionCount) - 1;
 
 // The names as the API shows them ("quests.edit", ...), in bit order.
 std::vector<std::string> PermissionNames(Permissions p);

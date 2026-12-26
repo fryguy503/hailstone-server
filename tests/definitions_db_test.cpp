@@ -93,7 +93,7 @@ void Fixture(WorkerContext& ctx, bool split)
 		"rule_values(ruleset_id INT,rule_name VARCHAR(100),rule_value TEXT,notes TEXT,PRIMARY KEY(ruleset_id,rule_name))",
 		"hs_content_holds(name VARCHAR(32) PRIMARY KEY,reason VARCHAR(255) NOT NULL DEFAULT '',deploy_id BIGINT UNSIGNED NOT NULL DEFAULT 0,since DATETIME(3) NOT NULL)",
 		"player_event_log_settings(id BIGINT PRIMARY KEY,event_name VARCHAR(64),event_enabled TINYINT,retention_days INT,etl_enabled TINYINT,discord_webhook_id INT)",
-		"player_event_logs(id BIGINT PRIMARY KEY,account_id BIGINT,character_id BIGINT,zone_id INT,instance_id INT,event_type_id INT,event_type_name VARCHAR(64),created_at DATETIME,event_data TEXT)",
+		"player_event_logs(id BIGINT PRIMARY KEY,account_id BIGINT,character_id BIGINT,zone_id INT,instance_id INT,event_type_id INT,event_type_name VARCHAR(64),created_at DATETIME,event_data TEXT,x FLOAT DEFAULT 0,y FLOAT DEFAULT 0,z FLOAT DEFAULT 0,heading FLOAT DEFAULT 0,etl_table_id BIGINT DEFAULT 0)",
 		"fixture_refs(id INT PRIMARY KEY, content_flags VARCHAR(100), content_flags_disabled VARCHAR(100))",
 		"hs_character_online(character_id INT UNSIGNED PRIMARY KEY, account_id INT UNSIGNED NOT NULL, "
 		"state TINYINT UNSIGNED NOT NULL, holder_id VARCHAR(64) NOT NULL, holder_epoch BIGINT UNSIGNED NOT NULL, "
@@ -481,13 +481,53 @@ void TestRuntime(WorkerContext& ctx)
 	Check(saved_string.Success() && saved_string.RowCount() == 1 && saved_string.begin()[0] &&
 		std::string(saved_string.begin()[0]) == "Updated text", "inactive string value saved");
 	Check(ctx.db.QueryDatabase("INSERT INTO player_event_log_settings VALUES(1,'Trade',1,10,0,77)").Success() &&
-	      ctx.db.QueryDatabase("INSERT INTO player_event_logs VALUES(1,99,3,4,5,1,'Trade',FROM_UNIXTIME(1700000000),'omit')").Success(),
+	      ctx.db.QueryDatabase("INSERT INTO player_event_logs(id,account_id,character_id,zone_id,instance_id,event_type_id,event_type_name,created_at,event_data) VALUES(1,99,3,4,5,1,'Trade',FROM_UNIXTIME(1700000000),'omit')").Success(),
 	      "event fixture");
 	auto events = [&](json input) { return api::PlayerEvents(ctx, input, {}); };
 	json search = {{"q","rad"},{"character_id","3"},{"from",1700000000},{"to",1700000000}};
 	auto page = json::parse(events(search).body);
 	Check(page.at("rows").size() == 1 && !page.at("rows").at(0).contains("account_id") &&
 	      !page.at("rows").at(0).contains("event_data"), "inclusive event filters and redaction");
+	// Inspect both stored payload forms using synthetic records and verify the read audit.
+	Check(ctx.db.QueryDatabase("INSERT INTO player_event_logs(id,account_id,character_id,zone_id,instance_id,event_type_id,event_type_name,created_at,event_data,x,y,z,heading,etl_table_id) "
+		"VALUES(2,99,1,4,5,14,'Loot Item',FROM_UNIXTIME(1700000000),'{\"item_id\":3,\"item_name\":\"Fixture item\"}',1,2,3,4,0),"
+		"(3,99,1,4,5,27,'Trade',FROM_UNIXTIME(1700000000),'{}',0,0,0,0,900)").Success(), "inspection fixtures");
+	Check(ctx.db.QueryDatabase("CREATE TABLE player_event_trade(id BIGINT PRIMARY KEY,char1_id INT,char2_id INT,"
+		"char1_copper INT,char1_silver INT,char1_gold INT,char1_platinum INT,char2_copper INT,char2_silver INT,char2_gold INT,char2_platinum INT,created_at DATETIME)").Success() &&
+		ctx.db.QueryDatabase("CREATE TABLE player_event_trade_entries(id BIGINT PRIMARY KEY,player_event_trade_id BIGINT,char_id INT,"
+		"slot INT,item_id INT,charges INT,augment_1_id INT,augment_2_id INT,augment_3_id INT,augment_4_id INT,augment_5_id INT,augment_6_id INT,in_bag INT,created_at DATETIME)").Success() &&
+		ctx.db.QueryDatabase("INSERT INTO player_event_trade VALUES(900,1,2,1,2,3,4,5,6,7,8,NOW())").Success() &&
+		ctx.db.QueryDatabase("INSERT INTO player_event_trade_entries VALUES(1,900,1,0,3,1,0,0,0,0,0,0,0,NOW()),(2,900,2,0,4,2,0,0,0,0,0,0,0,NOW()),(3,901,2,0,5,1,0,0,0,0,0,0,0,NOW())").Success(), "ETL trade fixture");
+	auto inspect = [&](const char* id) { return events({{"action","inspect"},{"id",id}}); };
+	auto detail = json::parse(inspect("2").body);
+	Check(detail.at("account_id") == "99" && detail.at("x") == "1" &&
+	      detail.at("payload").at("item_id") == 3 && detail.at("payload_source") == "json", "inspect JSON event");
+	detail = json::parse(inspect("3").body);
+	Check(detail.at("payload_source") == "etl" && detail.at("payload").at("entries").size() == 2 &&
+	      detail.at("payload").at("entries").at(1).at("item_id") == "4", "inspect linked trade entries");
+	detail = json::parse(inspect("1").body);
+	Check(detail.at("payload_error") == "payload unreadable" && detail.at("payload").is_null() &&
+	      detail.at("id") == "1", "malformed payload retains metadata");
+	Check(inspect("999999").status == 404, "missing event");
+	Check(json::parse(events({{"character_name","Fixture"}}).body).at("rows").size() == 2 &&
+	      json::parse(events({{"character_name","Fixt"}}).body).at("rows").empty(), "exact character name filter");
+	auto audit = ctx.db.QueryDatabase("SELECT target_key FROM hs_audit_log WHERE action='player_events.inspect' "
+		"AND target_type='player_event_logs' AND `before` IS NULL AND `after` IS NULL AND target_key IN ('1','2','3')");
+	Check(audit.Success() && audit.RowCount() == 3, "inspect audit contains only event identity");
+	const std::string trigger = std::string(hs::db::Split() ? "fixture_logs." : "") + "reject_inspect_audit";
+	Check(ctx.db.QueryDatabase("CREATE TRIGGER " + trigger + " BEFORE INSERT ON hs_audit_log FOR EACH ROW "
+		"SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic inspection audit failure'").Success(), "reject inspection audit writes");
+	Check(inspect("2").status == 503, "inspect refuses failed audit write");
+	Check(ctx.db.QueryDatabase("DROP TRIGGER " + trigger).Success(), "remove inspection audit trigger");
+	json oversized = {{"message", std::string(4097, 'x')}, {"items", std::vector<int>(201, 7)}};
+	Check(ctx.db.QueryDatabase(fmt::format("UPDATE player_event_logs SET event_data='{}' WHERE id=2",
+		ctx.db.Escape(oversized.dump()))).Success(), "oversized event fixture");
+	detail = json::parse(inspect("2").body);
+	Check(detail.at("truncated") == true && detail.at("payload").at("message").get<std::string>().size() == 4096 &&
+	      detail.at("payload").at("items").size() == 200, "bound text and entries");
+	Check(ctx.db.QueryDatabase("DELETE FROM player_event_logs WHERE id IN (2,3)").Success() &&
+	      ctx.db.QueryDatabase("DROP TABLE player_event_trade_entries").Success() &&
+	      ctx.db.QueryDatabase("DROP TABLE player_event_trade").Success(), "remove inspection fixtures");
 	search["zone_id"] = "2";
 	Check(json::parse(events(search).body).at("rows").empty(), "event zone filter");
 	search["to"] = 1;

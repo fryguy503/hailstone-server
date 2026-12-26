@@ -527,6 +527,7 @@ are audited with source `cli-local`.
 | `deploy.read` (step 5) | yes | yes | yes | yes | yes |
 | `deploy.run`, `deploy.rollback` (step 5) | yes | yes | no | no | no |
 | `backups.read`, `backups.run` (step 5) | yes | yes | no | no | no |
+| `events.inspect` | yes | yes | no | no | no |
 
 The table is code (`hs-control/auth/roles.cpp`), tested as a whole. The step 5 rows are step5-plan.md 1.10's, added
 by slice C5-1 for every step 5 path that needs them. The owner answered (step4-plan.md section 5,
@@ -2357,13 +2358,23 @@ Verify the effective output after the reload.
 ### Player events
 
 `logs.read` and `players.read` allow browsing event metadata by name, event
-type, character ID, zone ID and inclusive time range. Pages contain up to 50
-rows. The API omits account IDs, coordinates and raw payloads. Choose
+type, character ID, exact character name, zone ID and inclusive time range. Pages contain up to 50
+rows. The list API omits account IDs, coordinates and raw payloads. Choose
 **Load event types** for name suggestions or enter the numeric type directly.
 **Auto refresh** starts off. It can check the newest page every 1, 5, 10 or
 60 seconds. It pauses while filters are pending, the tab is hidden, settings
 are open or you are viewing older pages. Run a successful search after a
 read error to resume.
+
+Owner and admin sessions with both read permissions and `events.inspect` can
+expand a record using **View**. `GET player-events/{id}` returns the event metadata,
+account ID, position and recorded payload, including speech and commands.
+Linked ETL records use their stored detail ID and include trade and hand-in
+entries. Text is limited to 4 KiB and entries to 200. Oversized JSON above 1 MiB,
+missing detail data and unreadable payloads may show metadata only. Truncation
+is indicated. Each inspection writes a `player_events.inspect` audit entry
+with the event ID and no payload. Inspection fails if the audit cannot be written.
+The same permissions apply to API tokens.
 
 Settings edits
 require `logs.read` and `cluster.manage`. Enable or disable collection and set

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { playerEventDetails } from '../lib/playerEventDetails';
 	import { onMount } from 'svelte';
 	import { api, can } from '../lib/state.svelte';
 	import { errorText } from '../lib/format';
@@ -9,6 +10,33 @@
 	import { webhookLabel, validDestination } from '../lib/logSettings';
 	import { etlDestination, eventRefreshPause, refreshIntervals, type EtlRoutes } from '../lib/playerEvents';
 
+	type EventDetail = PlayerEvent & { account_id: string; x: string; y: string; z: string; heading: string;
+		payload: unknown; payload_error?: string; truncated: boolean };
+	const inspect = $derived(can('events.inspect'));
+	let expanded = $state('');
+	let detail = $state<EventDetail | null>(null);
+	let detailError = $state('');
+	let raw = $state(false);
+	let detailRequest = 0;
+	function closeDetail() {
+		++detailRequest;
+		expanded = detailError = '';
+		detail = null;
+		raw = false;
+	}
+	async function openDetail(id: string) {
+		const wasOpen = expanded === id;
+		closeDetail();
+		if (wasOpen || !inspect) return;
+		expanded = id;
+		const request = detailRequest;
+		try {
+			const result = await api.call<EventDetail>('GET player-events/{id}', { params: { id } });
+			if (request === detailRequest && !disposed && inspect) detail = result;
+		} catch (e) {
+			if (request === detailRequest && !disposed) detailError = errorText(e);
+		}
+	}
 	const manage = $derived(can('cluster.manage') && can('logs.read'));
 	let settingsFilter = $state('');
 	let settings = $state(false);
@@ -63,6 +91,7 @@
 
 	async function load(showSettings: boolean, start = 0, criteria = applied) {
 		if (busy || disposed) return;
+		closeDetail();
 		settings = showSettings;
 		busy = true;
 		error = typeError = '';
@@ -112,7 +141,7 @@
 	// Let a manual search or navigation supersede a pending background read.
 	// A slow response must never push an old page back into view.
 	$effect(() => {
-		if (!auto || settings || busy || !visible || pause) return;
+		if (!auto || settings || busy || !visible || pause || expanded) return;
 		const delay = interval;
 		const criteria = { ...applied };
 		let current = true;
@@ -251,6 +280,7 @@
 	{/if}
 {:else}
 	<form class="row panel" onsubmit={(e) => { e.preventDefault(); void load(false, 0, { ...filters }); }}>
+		<label>Character name <input id="event-character-name" type="search" bind:value={filters.character_name} disabled={busy} /></label>
 		<label>Event name <input id="event-q" type="search" bind:value={filters.q} disabled={busy} /></label>
 		{#each Object.entries(eventIds) as [key, label]}
 			<label>{label} <input id={'event-' + key} size="10" inputmode="numeric" pattern="[0-9]+" list={key === 'event_type_id' ? 'event-types' : undefined} bind:value={filters[key as keyof typeof eventIds]} disabled={busy} /></label>
@@ -283,17 +313,36 @@
 		</label>
 		{#if auto && pause}<span role="status">Auto refresh paused. {pause}</span>{/if}
 	</div>
-	<p>Newest first. Only event metadata is shown.</p>
+	<p>Newest first. {#if inspect}Open details to inspect an event. Reads are audited.{:else}Only event metadata is shown.{/if}</p>
 	<table>
-		<thead><tr><th>ID</th><th>Time (UTC)</th><th>Character ID</th><th>Event</th><th>Zone ID</th><th>Instance ID</th></tr></thead>
+		<thead><tr><th>ID</th><th>Time (UTC)</th><th>Character ID</th><th>Event</th><th>Zone ID</th><th>Instance ID</th>{#if inspect}<th>Details</th>{/if}</tr></thead>
 		<tbody>
 			{#each events.rows as e (e.id)}
 				<tr>
 					<td>{e.id}</td><td>{eventTime(e.created_at)}</td>
 					<td>{e.character_id}</td><td>{e.event_type_name} (#{e.event_type_id})</td><td>{e.zone_id}</td><td>{e.instance_id}</td>
+					{#if inspect}<td><button aria-expanded={expanded === e.id} aria-label={'Details for event ' + e.id} onclick={() => openDetail(e.id)}>{expanded === e.id ? 'Close' : 'View'}</button></td>{/if}
 				</tr>
+				{#if inspect && expanded === e.id}
+					<tr><td colspan="7">
+						{#if detailError}<p class="error" role="alert">{detailError}</p>
+						{:else if detail}
+							<p>Account #{detail.account_id}. Position {detail.x}, {detail.y}, {detail.z}. Heading {detail.heading}.</p>
+							{#if detail.truncated}<p role="status">Payload was truncated.</p>{/if}
+							{#if detail.payload_error}<p>{detail.payload_error}</p>{:else}
+								<dl>
+									{#each playerEventDetails(detail.event_type_id, detail.payload) as line}
+										<dt>{line.label}</dt><dd>{#if line.link}<a href={line.link}>{line.text}</a>{:else}{line.text}{/if}</dd>
+									{/each}
+								</dl>
+								<button aria-expanded={raw} onclick={() => raw = !raw}>{raw ? 'Hide' : 'Show'} raw JSON</button>
+								{#if raw}<pre style="white-space: pre-wrap; overflow-wrap: anywhere">{JSON.stringify(detail.payload, null, 2)}</pre>{/if}
+							{/if}
+						{:else}<p role="status">Loading details…</p>{/if}
+					</td></tr>
+				{/if}
 			{:else}
-				<tr><td colspan="6">{busy ? 'Loading…' : 'No matching events.'}</td></tr>
+				<tr><td colspan={6 + Number(inspect)}>{busy ? 'Loading…' : 'No matching events.'}</td></tr>
 			{/each}
 		</tbody>
 	</table>

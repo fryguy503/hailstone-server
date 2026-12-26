@@ -299,18 +299,22 @@ private:
 	void RoleMatrixTest()
 	{
 		using namespace hs::control::auth;
+		TEST_ASSERT(kEventsInspect == (uint64_t{1} << 32));
+		TEST_ASSERT(kLiveInspectRead == (uint64_t{1} << 31));
+		TEST_ASSERT((TokenPermissions(Role::Admin, Role::Owner, 0) & kEventsInspect) != 0);
+		TEST_ASSERT((TokenPermissions(Role::Admin, Role::Gm, 0) & kEventsInspect) == 0);
 		// The whole table (management.md "Roles", with the review rule of step4-plan.md section 5).
 		const std::map<Role, std::string> want = {
 			{Role::Owner,
 			 "status.read quests.read content.read changes.read quests.test quests.reload changes.edit changes.submit "
 			 "changes.publish changes.approve quests.edit content.apply audit.read audit.verify admins.manage "
 			 "cluster.read cluster.manage deploy.read deploy.run deploy.rollback backups.read backups.run "
-				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read"},
+				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read events.inspect"},
 			{Role::Admin,
 			 "status.read quests.read content.read changes.read quests.test quests.reload changes.edit changes.submit "
 			 "changes.publish changes.approve quests.edit content.apply audit.read admins.manage "
 			 "cluster.read cluster.manage deploy.read deploy.run deploy.rollback backups.read backups.run "
-				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read"},
+				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read events.inspect"},
 			{Role::Gm,
 			 "status.read quests.read content.read changes.read quests.test quests.reload audit.read cluster.read "
 				 "deploy.read players.read live.positions.read live.actions.manage players.inspect live.inspect.read"},

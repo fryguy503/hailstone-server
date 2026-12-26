@@ -188,6 +188,7 @@ export const ROUTES = [
 	'GET log-settings',
 	'POST log-settings',
 	'GET player-events',
+	'GET player-events/{id}',
 	'POST player-events',
 	'GET accounts',
 	'POST accounts/moderate',
@@ -286,7 +287,8 @@ export type Permission =
 	| 'live.positions.read'
 	| 'live.actions.manage'
 	| 'players.inspect'
-	| 'live.inspect.read';
+	| 'live.inspect.read'
+	| 'events.inspect';
 
 /** {"error": {"code", "message", "details"?}} */
 export interface ErrorBody {

@@ -93,6 +93,8 @@ int main() try
 		caller.perms = auth::RolePermissions(caller.role);
 		if (token == "chat-manager") caller.perms = auth::kPlayersRead | auth::kLogsRead | auth::kAdminsManage;
 		if (token == "triage-reader") caller.perms = auth::kPlayersRead | auth::kLogsRead;
+		if (token == "inspect-no-logs") caller.perms = auth::kPlayersRead | auth::kEventsInspect;
+		if (token == "inspect-no-players") caller.perms = auth::kLogsRead | auth::kEventsInspect;
 		if (token == "players-content") caller.perms = auth::kPlayersRead | auth::kContentRead;
 		if (token == "logs-content") caller.perms = auth::kLogsRead | auth::kContentRead;
 		if (token == "currency-reader") caller.perms = auth::kPlayersRead | auth::kLogsRead | auth::kContentRead;
@@ -345,6 +347,11 @@ int main() try
 	call("reader", "spawn-npcs", nullptr, 400, "zones=%GG");
 	call("reader", "spawn-groups", nullptr, 400, "npc=1&npc=2");
 	call("reader", "player-events", nullptr, 403);
+	call("triage-reader", "player-events/1", nullptr, 403);
+	call("logs", "player-events/1", nullptr, 403);
+	call("inspect-no-logs", "player-events/1", nullptr, 403);
+	call("inspect-no-players", "player-events/1", nullptr, 403);
+	call("writer", "player-events/1", nullptr, 503);
 	const json event_before = {{"id","1"},{"event_name","Trade"},{"event_enabled","1"},
 		{"retention_days","7"},{"etl_enabled","0"},{"discord_webhook_id","0"}};
 	auto event_route = event_before;

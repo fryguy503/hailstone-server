@@ -30,7 +30,7 @@ constexpr const char* kPermNames[] = {
 	"cluster.read",   "cluster.manage",  "deploy.read",     "deploy.run",   "deploy.rollback",
 	"backups.read",   "backups.run",
 	"players.read", "players.manage", "rules.read", "logs.read", "accounts.read", "accounts.manage",
-	"live.positions.read", "live.actions.manage", "players.inspect", "live.inspect.read",
+	"live.positions.read", "live.actions.manage", "players.inspect", "live.inspect.read", "events.inspect",
 };
 static_assert(sizeof(kPermNames) / sizeof(kPermNames[0]) == kPermissionCount);
 
@@ -66,7 +66,7 @@ std::optional<Role> ParseRole(std::string_view name)
 const char* PermissionName(Perm p)
 {
 	for (int i = 0; i < kPermissionCount; ++i) {
-		if (p == (1u << i)) {
+		if (p == (Permissions{1} << i)) {
 			return kPermNames[i];
 		}
 	}
@@ -77,7 +77,7 @@ std::vector<std::string> PermissionNames(Permissions p)
 {
 	std::vector<std::string> out;
 	for (int i = 0; i < kPermissionCount; ++i) {
-		if (p & (1u << i)) {
+		if (p & (Permissions{1} << i)) {
 			out.emplace_back(kPermNames[i]);
 		}
 	}

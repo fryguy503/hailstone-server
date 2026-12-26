@@ -20,6 +20,8 @@ it('filters player events by UTC bounds and keeps zero-valued IDs', () => {
 	expect(eventTime('')).toBe('Unknown');
 	expect(parseHash('#/player-events').name).toBe('player-events');
 	const filters = { ...emptyFilters, q: ' Loot ', zone_id: '0', from: '2026-10-05T12:30', to: '2026-10-05T12:40' };
+	expect(eventQuery({ ...filters, character_name: ' Fixture ' }, 50).character_name).toBe('Fixture');
+	expect(() => eventQuery({ ...filters, character_name: 'é'.repeat(33) }, 0)).toThrow('64');
 	expect(eventQuery(filters, 50)).toMatchObject({ q: 'Loot', zone_id: '0', offset: 50, from: 1791203400, to: 1791204000 });
 	expect(() => eventQuery({ ...filters, to: '2026-10-04T12:30' }, 0)).toThrow('precedes');
 	expect(() => eventQuery({ ...filters, character_id: '-1' }, 0)).toThrow('Character ID');
