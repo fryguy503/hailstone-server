@@ -2287,19 +2287,38 @@ not return free-form string values, so the active rules view labels string
 values as unreported and shows stored overrides separately. World and
 individual zones may use different sets.
 
-Operators with `cluster.manage` can edit visible values in inactive
-rulesets. The editor requires a reason, a confirmation, and the original
-stored value; a concurrent change returns a conflict for review. It cannot
-add a missing override. These edits do not change the running world or
-zone rules. Reload the intended ruleset separately and verify each runtime
-consumer before relying on the change.
+The **Rulesets** picker shows named rulesets, their configured active status,
+and the currently running World ruleset. Select any set to see effective
+stored values from its overrides, the named `default` ruleset, or built-in
+defaults. Empty stored string values are ignored by the rule loader. Zones
+can also inherit the global process ruleset and overlay their assigned set.
 
-Writing requires `cluster.manage` too. A connected world must confirm the
-active ruleset and rule name. Only compiled integer, real, boolean and string
-rules are editable. Check the rule description and its
-gameplay limits. Type checks alone cannot establish a safe value for every
-rule. Save, request Rules under Cluster → Server reloads and compare the
-runtime value again. Restart to apply startup-only settings.
+Operators with `rules.read` and `cluster.manage` can add, edit, or reset
+overrides in any set, create empty sets, copy all stored rows, rename and
+delete inactive sets. Reset deletes the stored row; it reveals the default
+ruleset value or built-in default on reload. The default set must retain
+at least one stored row for the loader to accept it. The default and both
+configured and running World sets are protected from rename and deletion.
+Deletion is also refused if any zone version references the set. Every
+write requires a reason and is audited. Stored override saves compare the
+original value (including absence) to prevent stale edits. Hidden overrides
+can be reset using a server-provided value digest.
+
+Select **Preview switch** to compare global stored effective values before
+switching the configured active set. Review the differences and type the
+target name. The server checks the preview again before updating
+`variables.RuleSet`. World currently reloads its running set, so restart
+World to switch it. Restart UCS and QueryServ, which load rules at startup.
+Restart zone hosts to cover all zone threads, or for running zones refresh
+Variables and then request Rules under Cluster → Server reloads. Zones
+retain their assigned overlays. Restarts
+can disconnect players. Verify the runtime values and zone reports.
+The two World expansion rules require restart even for ordinary edits.
+
+Type checks alone cannot establish safe gameplay limits. For ordinary
+rule edits, request Rules under Cluster → Server reloads for World and
+zones and verify the runtime result. UCS and QueryServ need restart to
+read changed rule values.
 
 The Rules page also lists the active ruleset ID reported by each zone. This
 read-only view uses the zone's periodic `resume.metrics` report; the ID refreshes

@@ -10,6 +10,8 @@ void RegisterPlayerEvents(http::Router& router, Services& services);
 http::Response LogSettings(WorkerContext& ctx, const json& input, hs::audit::Entry entry);
 http::Response PlayerEvents(WorkerContext& ctx, const json& input, hs::audit::Entry entry);
 void RegisterRuleWrites(http::Router& router, Services& services);
+http::Response ReadRuleSets(WorkerContext& ctx, int id);
+http::Response ManageRuleSets(WorkerContext& ctx, const json& body, int runtime_id, hs::audit::Entry entry);
 http::Response RuleCatalog(WorkerContext& ctx, const json& input);
 void DescribeRules(json& body);
 http::Response SaveRule(WorkerContext& ctx, const json& body, const std::string& active, int active_id, hs::audit::Entry entry);

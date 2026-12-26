@@ -359,6 +359,12 @@ int main() try
 	call("logs", "player-events", {{"before",event_before},{"row",event_route},{"reason","route fixture"}}, 403);
 	call("writer", "player-events", nullptr, 400, "action=save");
 	call("gm", "rules", json::object(), 403);
+	call("", "rule-sets", nullptr, 401);
+	call("logs", "rule-sets", nullptr, 403);
+	call("rule-reader", "rule-sets", nullptr, 400, "id=256");
+	call("rule-reader", "rule-sets", {{"action","delete"},{"id",7},{"reason","fixture"}}, 403);
+	call("rule-reader", "rule-sets", {{"action","switch"},{"id",7},{"reason","fixture"}}, 403);
+	call("writer", "rule-sets", {{"action","preview"},{"id",7}}, 503);
 	call("", "rule-catalog", nullptr, 401);
 	call("logs", "rule-catalog", nullptr, 403);
 	call("", "rule-zones", nullptr, 401);

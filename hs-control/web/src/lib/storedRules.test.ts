@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { catalogPageSize, catalogProblem, catalogRows, worldStatus, type RuleCatalog } from './storedRules';
+import { catalogPageSize, catalogProblem, catalogRows, worldStatus, setProtected, ruleSetChange, type EffectiveRule, type RuleCatalog } from './storedRules';
 
 const page: RuleCatalog = {
 	sets: ['0', '12'],
@@ -49,4 +49,23 @@ it('rejects mismatched selections, unrecognized types and oversized responses', 
 	expect(() => catalogRows({ ...page, sets: ['256'] }, '')).toThrow();
 	expect(() => catalogRows({ ...page, rows: [{ ...page.rows[0], type: 'custom' as never }] }, '')).toThrow();
 	expect(() => catalogRows({ ...page, rows: Array(catalogPageSize + 1).fill(page.rows[0]) }, '')).toThrow();
+});
+
+it('protects the default, configured and running rulesets independently', () => {
+	expect(setProtected({ id: 0, name: 'default', default: true }, 1, 2)).toBe(true);
+	expect(setProtected({ id: 1, name: 'configured', default: false }, 1, 2)).toBe(true);
+	expect(setProtected({ id: 2, name: 'running', default: false }, 1, 2)).toBe(true);
+	expect(setProtected({ id: 3, name: 'unused', default: false }, 1, 2)).toBe(false);
+});
+
+it('uses a null baseline for new overrides and the raw stored value for reset', () => {
+	const rule: EffectiveRule = { name: 'Character:MaxLevel', type: 'int', notes: '', value: '65',
+		source: 'default', override: null, overridden: false, restart: false };
+	expect(ruleSetChange(7, rule, '72', ' reason ')).toMatchObject({ id: 7, before: null, value: '72', reason: 'reason', confirm: true });
+	expect(() => ruleSetChange(7, rule, null, 'reason')).toThrow();
+	expect(ruleSetChange(7, { ...rule, overridden: true, override: '072' }, null, 'reason'))
+		.toMatchObject({ before: '072', value: null });
+	expect(() => ruleSetChange(7, { ...rule, overridden: true }, '72', 'reason')).toThrow();
+	expect(ruleSetChange(7, { ...rule, overridden: true, before_digest: 'digest' }, null, 'reason'))
+		.toMatchObject({ before_digest: 'digest', value: null });
 });

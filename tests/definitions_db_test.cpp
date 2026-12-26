@@ -400,6 +400,107 @@ void TestRuleCatalog(WorkerContext& ctx)
 		"pagination orders by numeric ruleset and rule name");
 }
 
+void TestRulesetManagement(WorkerContext& ctx)
+{
+	hs::audit::Entry entry;
+	auto manage = [&](json body, int active = 1) { return api::ManageRuleSets(ctx, body, active, entry); };
+	auto detail = [&](int id) { return json::parse(api::ReadRuleSets(ctx, id).body); };
+	auto find = [&](int id, const std::string& name) {
+		const auto data = detail(id);
+		for (const auto& row : data.at("rows")) if (row.at("name") == name) return row;
+		return json(nullptr);
+	};
+	auto created = manage({{"action","create"},{"name","empty_fixture"},{"reason","fixture"}});
+	Check(created.status == 200, "create empty ruleset");
+	Check(manage({{"action","create"},{"name","empty_fixture"},{"reason","fixture"}}).status == 409,
+	      "reject duplicate ruleset names");
+	Check(manage({{"action","create"},{"name","missing_reason"}}).status == 400, "require reason");
+	const int id = json::parse(created.body).at("id").get<int>();
+	Check(find(id,"Character:MaxLevel").at("source") == "default" &&
+	      find(id,"Character:MaxLevel").at("value") == "66", "empty set inherits default row");
+	json rule = {{"id",id},{"name","Character:MaxLevel"},{"before",nullptr},{"value","78"},
+		{"reason","fixture"},{"confirm",true}};
+	Check(api::SaveRule(ctx, rule, "default", 1, entry).status == 200 &&
+	      api::SaveRule(ctx, rule, "default", 1, entry).status == 409, "inactive add and stale missing baseline");
+	rule["before"] = "78";
+	rule["value"] = nullptr;
+	Check(api::SaveRule(ctx, rule, "default", 1, entry).status == 200 &&
+	      api::SaveRule(ctx, rule, "default", 1, entry).status == 409 &&
+	      find(id,"Character:MaxLevel").at("source") == "default", "reset deletes override and restores inheritance");
+	rule["id"] = id;
+	rule["name"] = "Character:MaxExpLevel";
+	rule["before"] = nullptr;
+	rule["value"] = "80";
+	Check(api::SaveRule(ctx, rule, "default", 1, entry).status == 200, "add override with no default row");
+	rule["before"] = "80";
+	rule["value"] = nullptr;
+	Check(api::SaveRule(ctx, rule, "default", 1, entry).status == 200 &&
+	      find(id,"Character:MaxExpLevel").at("source") == "built-in default", "reset to compiled default");
+	Check(ctx.db.QueryDatabase(fmt::format("INSERT INTO rule_values VALUES({},'World:Rules',NULL,'legacy null')", id)).Success(),
+	      "nullable legacy override");
+	const auto hidden = find(id, "World:Rules");
+	Check(hidden.at("overridden") == true && hidden.at("override").is_null(), "hidden override is present");
+	json hidden_reset = {{"id",id},{"name","World:Rules"},{"before",nullptr},{"value",nullptr},
+		{"reason","fixture"},{"confirm",true}};
+	Check(api::SaveRule(ctx, hidden_reset, "default", 1, entry).status == 400, "null baseline cannot reset an existing row");
+	hidden_reset.erase("before");
+	hidden_reset["before_digest"] = hidden.at("before_digest");
+	Check(api::SaveRule(ctx, hidden_reset, "default", 1, entry).status == 200 &&
+	      api::SaveRule(ctx, hidden_reset, "default", 1, entry).status == 409, "reset hidden row with stale digest protection");
+	auto copied = manage({{"action","copy"},{"id",7},{"before","inactive"},{"name","copied_fixture"},{"reason","fixture"}});
+	Check(copied.status == 200, "copy ruleset");
+	const int copy = json::parse(copied.body).at("id").get<int>();
+	Check(find(copy,"Character:MaxLevel").at("override") == "73" &&
+	      find(copy,"World:MOTD").at("override") == "Updated text", "copy all override values");
+	Check(manage({{"action","rename"},{"id",copy},{"before","copied_fixture"},{"name","renamed_fixture"},{"reason","fixture"}}).status == 200,
+	      "rename inactive ruleset");
+	Check(manage({{"action","delete"},{"id",1},{"before","default"},{"reason","fixture"}}).status == 409,
+	      "protect default ruleset");
+	Check(manage({{"action","rename"},{"id",7},{"before","inactive"},{"name","new_name"},{"reason","fixture"}}, 7).status == 409,
+	      "protect running ruleset");
+	auto preview = manage({{"action","preview"},{"id",copy}});
+	Check(preview.status == 200, "preview switch");
+	auto changes = json::parse(preview.body);
+	Check(changes.at("count").get<int>() > 0, "server preview contains changed effective values");
+	json change = {{"action","switch"},{"id",copy},{"before","renamed_fixture"},{"name","wrong"},
+		{"from",changes.at("from")},{"changes",changes.at("changes")},{"reason","fixture"}};
+	Check(manage(change).status == 409, "switch requires typed ruleset name");
+	change["name"] = "renamed_fixture";
+	change["changes"] = json::array();
+	Check(manage(change).status == 409, "reject stale switch preview");
+	change["changes"] = changes.at("changes");
+	Check(manage(change).status == 200 && detail(copy).at("configured") == copy, "switch configured active ruleset");
+	Check(manage({{"action","delete"},{"id",copy},{"before","renamed_fixture"},{"reason","fixture"}}).status == 409,
+	      "protect configured active ruleset");
+	Check(ctx.db.QueryDatabase("DELETE FROM variables WHERE varname='RuleSet'").Success(), "restore configured set");
+	Check(ctx.db.QueryDatabase("ALTER TABLE zone ADD COLUMN ruleset INT DEFAULT 1, ADD COLUMN short_name VARCHAR(32), ADD COLUMN version INT DEFAULT 0").Success(),
+	      "zone reference fixture columns");
+	Check(ctx.db.QueryDatabase(fmt::format("INSERT INTO zone(zoneidnumber,ruleset,short_name) VALUES(999,{},'fixture_zone')", copy)).Success(),
+	      "zone references copied ruleset");
+	auto blocked = manage({{"action","delete"},{"id",copy},{"before","renamed_fixture"},{"reason","fixture"}});
+	Check(blocked.status == 409 && blocked.body.find("fixture_zone") != std::string::npos, "protect referenced rule set");
+	Check(ctx.db.QueryDatabase("DELETE FROM zone WHERE zoneidnumber=999").Success(), "remove reference");
+	Check(manage({{"action","delete"},{"id",copy},{"before","renamed_fixture"},{"reason","fixture"}}).status == 200 &&
+	      manage({{"action","delete"},{"id",id},{"before","empty_fixture"},{"reason","fixture"}}).status == 200,
+	      "delete unreferenced sets and overrides");
+	Check(ctx.db.QueryDatabase("ALTER TABLE zone DROP COLUMN ruleset, DROP COLUMN short_name, DROP COLUMN version").Success(),
+	      "restore zone fixture schema");
+	std::string fill = "INSERT INTO rule_sets VALUES ";
+	for (int used = 2; used <= 255; ++used) {
+		if (used == 7) continue;
+		if (used != 2) fill += ',';
+		fill += fmt::format("({},'filled_{}')", used, used);
+	}
+	Check(ctx.db.QueryDatabase(fill).Success(), "fill available uint8 ruleset IDs");
+	Check(manage({{"action","create"},{"name","no_room"},{"reason","fixture"}}).status == 409,
+	      "reject allocation when all IDs are used");
+	Check(ctx.db.QueryDatabase("DELETE FROM rule_sets WHERE name LIKE 'filled_%'").Success(), "restore ruleset fixture IDs");
+	auto audit = ctx.db.QueryDatabase("SELECT DISTINCT action FROM hs_audit_log WHERE message='fixture' AND "
+		"action IN ('rules.reset','ruleset.create','ruleset.copy','ruleset.rename','ruleset.delete','ruleset.switch') "
+		"AND `before` IS NOT NULL AND `after` IS NOT NULL");
+	Check(audit.Success() && audit.RowCount() == 6, "audit all ruleset mutations with before and after");
+}
+
 void TestRuntime(WorkerContext& ctx)
 {
 	json runtime = {{"values", {{"Character:MaxLevel", "65"}}}, {"string_names", {"World:MOTD"}}};
@@ -464,7 +565,7 @@ void TestRuntime(WorkerContext& ctx)
 	inactive["confirm"] = true;
 	inactive["before"] = nullptr;
 	Check(api::SaveRule(ctx, inactive, "default", 1, entry).status == 409,
-	      "inactive edit cannot insert a new override");
+	      "inactive insert conflicts when an override already exists");
 	inactive["before"] = "73";
 	inactive["value"] = "75";
 	auto active_value = ctx.db.QueryDatabase(
@@ -5037,6 +5138,7 @@ int main(int argc, char** argv) try
 	TestSpawnEntryValidation();
 	TestMotd(ctx);
 	TestRuntime(ctx);
+	TestRulesetManagement(ctx);
 	TestRuleCatalog(ctx);
 	TestCategories(ctx);
 	TestEvolution(ctx);

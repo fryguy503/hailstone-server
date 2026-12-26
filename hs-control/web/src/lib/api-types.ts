@@ -180,6 +180,8 @@ export const ROUTES = [
 	'GET rules',
 	'GET rule-zones',
 	'GET rule-catalog',
+	'GET rule-sets',
+	'POST rule-sets',
 	'POST rules',
 	'GET motd',
 	'POST motd',

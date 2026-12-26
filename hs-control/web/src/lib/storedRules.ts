@@ -38,3 +38,27 @@ export function catalogRows(page: RuleCatalog, selected: string) {
 		};
 	});
 }
+
+export type Ruleset = { id: number; name: string; default: boolean };
+export type EffectiveRule = {
+	name: string; type: RuleType; notes: string; value: string; source: string;
+	override: string | null; overridden: boolean; restart: boolean; before_digest?: string;
+};
+export type RulesetDetail = { sets: Ruleset[]; id: number; configured: number; rows: EffectiveRule[] };
+export type SwitchPreview = {
+	id: number; name: string; from: number; count: number;
+	changes: { name: string; before: string; after: string; restart: boolean; digest: string }[];
+};
+
+export function setProtected(set: Ruleset, configured?: number, active?: number) {
+	return set.default || set.id === configured || set.id === active;
+}
+
+export function ruleSetChange(id: number, rule: EffectiveRule, value: string | null, reason: string) {
+	if (rule.overridden && rule.override === null) {
+		if (value !== null || !rule.before_digest) throw new Error('The stored value is hidden.');
+		return { id, name: rule.name, before_digest: rule.before_digest, value, reason: reason.trim(), confirm: true };
+	}
+	if (value === null && !rule.overridden) throw new Error('There is no override to reset.');
+	return { id, name: rule.name, before: rule.override, value, reason: reason.trim(), confirm: true };
+}

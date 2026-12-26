@@ -1,6 +1,7 @@
 <script lang="ts">
 	import LogCategories from '../components/LogCategories.svelte';
 	import Motd from '../components/Motd.svelte';
+	import RulesetManager from '../components/RulesetManager.svelte';
 	import StoredRules from '../components/StoredRules.svelte';
 	import CharacterGuildLink from '../components/CharacterGuildLink.svelte';
 	import RepairZoneAccess from '../components/RepairZoneAccess.svelte';
@@ -407,7 +408,7 @@
 {#if page === 'logs' && can('logs.read') && can('players.read')}<p><a href="#/player-events">Player event logs</a></p>{/if}
 {#if page === 'logs' && can('logs.read') && can('logs.files')}<p><a href="#/server-logs">Server logs</a></p>{/if}
 {#if page === 'logs' && can('logs.read')}<p><a href="#/local-logs">Review local logs</a></p><LogCategories />{/if}
-{#if page === 'rules' && can('rules.read')}<Motd /><StoredRules active={rules?.id} />{/if}
+{#if page === 'rules' && can('rules.read')}<Motd /><RulesetManager active={rules?.id} /><StoredRules active={rules?.id} />{/if}
 <form class="row" onsubmit={(e) => { e.preventDefault(); note = ''; void load(); }}>
 	{#if page === 'rules'}
 		<RuleFilters {filters} disabled={busy || !!editing} apply={next => filters = next} />
@@ -508,7 +509,7 @@
 	<tbody>{#each names as name}
 		<tr><td>{name}</td><td>{editableType(rules, name) ?? 'Unknown'}</td>
 			<td>{editableType(rules, name) === 'string' ? 'String value is not returned by World' : rules.values[name]}</td>
-			<td class:warn={rules.stored[name] !== undefined && rules.stored[name] !== rules.values[name]}>{rules.stored[name] ?? (editableType(rules, name) === 'string' ? 'No stored override; compiled default' : 'Inherited or default')}</td>
+			<td class:warn={rules.stored[name] !== undefined && rules.stored[name] !== rules.values[name]}>{rules.stored[name] ?? 'Inherited or default'}</td>
 			<td>{rules.notes?.[name] || '—'}</td>
 			<td>{#if manageRules && editableType(rules, name)}
 				<button aria-label={'Edit ' + name} disabled={busy || !!editing} onclick={() => editRule(name)}>Edit</button>
