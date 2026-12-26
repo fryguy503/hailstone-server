@@ -4,8 +4,9 @@
 	import { errorText } from '../lib/format';
 	import { validReason } from '../lib/definitions';
 	import ServerReloads from '../components/ServerReloads.svelte';
-	import { filterEventSettings, retentionChoices, emptyFilters, eventChange, eventIds, eventQuery, eventTime, shorterRetention, validRetention } from '../lib/playerEvents';
-	import type { DefinitionPage, EventSetting, PlayerEvent } from '../lib/api-types';
+	import { filterEventSettings, retentionChoices, emptyFilters, eventChange, eventIds, eventQuery, eventTime, shorterRetention, validRetention, validEventWebhook, eventSettingsChanged, discordWarning, eventWebhookConfirmation } from '../lib/playerEvents';
+	import type { DefinitionPage, EventSetting, PlayerEvent, WebhookInventory, WebhookRow } from '../lib/api-types';
+	import { webhookLabel, validDestination } from '../lib/logSettings';
 	import { etlDestination, eventRefreshPause, refreshIntervals, type EtlRoutes } from '../lib/playerEvents';
 
 	const manage = $derived(can('cluster.manage') && can('logs.read'));
@@ -20,6 +21,12 @@
 	let enabled = $state(false);
 	let routes = $state<EtlRoutes>();
 	let etl = $state(false);
+	let webhookId = $state('0');
+	let webhooks = $state<WebhookRow[]>([]);
+	let webhookNames = $state(false);
+	function routeLabel(id: string) {
+		return webhookNames || id === '0' ? webhookLabel(id, webhooks) : 'Webhook #' + id;
+	}
 	const destination = $derived(selected ? etlDestination(routes, selected.id) : '');
 	const routingChanged = $derived(!!destination && etl !== (selected?.etl_enabled === '1'));
 	const pauseWarning = 'Disabling ETL pauses retention cleanup of existing detail table rows until ETL is enabled again.';
@@ -37,8 +44,8 @@
 	let typeError = $state('');
 	const pause = $derived(eventRefreshPause(filters, applied, offset, error || typeError));
 	const shortened = $derived(selected && shorterRetention(selected, days));
-	const changed = $derived(selected && (routingChanged || enabled !== (selected.event_enabled === '1') || days !== Number(selected.retention_days)));
-	const ready = $derived(manage && !busy && changed && validRetention(days) && validReason(reason));
+	const changed = $derived(selected && eventSettingsChanged(selected, enabled, days, routingChanged, webhookId));
+	const ready = $derived(manage && !busy && changed && selected && validEventWebhook(selected, webhookId, webhooks) && validRetention(days) && validReason(reason));
 
 	async function loadTypes() {
 		if (busy || settings || disposed) return;
@@ -68,6 +75,16 @@
 				rows = result.rows;
 				types = rows.map(({ id, event_name }) => ({ id, event_name }));
 				routes = result.etlRoutes;
+				webhooks = [];
+				webhookNames = false;
+				if (can('admins.manage') && can('logs.read')) {
+					try {
+						webhooks = (await api.call<WebhookInventory>('GET webhooks')).rows;
+						webhookNames = true;
+					} catch (e) {
+						typeError = errorText(e);
+					}
+				}
 			} else {
 				const query = eventQuery(criteria, start);
 				events = await api.call<DefinitionPage<PlayerEvent>>('GET player-events', { query });
@@ -127,6 +144,7 @@
 		selected = row;
 		enabled = row.event_enabled === '1';
 		etl = row.etl_enabled === '1';
+		webhookId = row.discord_webhook_id;
 		days = Number(row.retention_days);
 	}
 
@@ -134,11 +152,11 @@
 		if (!ready || !selected || !validRetention(days)) return;
 		const warning = shortened ? ' Shortening retention may permanently delete older records during cleanup.' : '';
 		const routing = routingChanged ? (etl ? ' Enable ETL for ' : ' Disable ETL for ') + destination + '.' + (etl ? '' : ' ' + pauseWarning) : '';
-		if (!confirm('Save collection settings for ' + selected.event_name + ' (#' + selected.id + ')?' + warning + routing)) return;
+		if (!confirm('Save collection settings for ' + selected.event_name + ' (#' + selected.id + ')?' + warning + routing + eventWebhookConfirmation(selected, webhookId, webhooks))) return;
 		busy = true;
 		error = message = '';
 		try {
-			const body = eventChange(selected, enabled, days, reason, routes, routingChanged ? etl : undefined);
+			const body = eventChange(selected, enabled, days, reason, routes, routingChanged ? etl : undefined, webhookId);
 			message = (await api.call<{ message: string }>('POST player-events', { body })).message;
 			selected = null;
 			reason = '';
@@ -163,7 +181,10 @@
 {#if settings}
 	<p>Changes are audited. To apply them, request <strong>Logs</strong> under
 		{#if can('cluster.read')}<a href="#/cluster">Cluster → Server reloads</a>{:else}Cluster → Server reloads{/if}.
-		Verify collection after dispatch.</p>
+		Logs reload refreshes cached event settings and re-reads webhook destinations in World, Zone, UCS and QueryServ. Deleted webhook cache entries can remain until restart. UCS and QueryServ do not report completion. Verify collection and Discord delivery after dispatch.</p>
+	<p>{discordWarning} Delivery requires a Discord formatter for the event. Select None (0 or NULL in the database) to remove a route.</p>
+	{#if !busy && !webhookNames}<p>Webhook names are unavailable. Existing routes are shown by ID.</p>{/if}
+	{#if typeError}<p role="alert" class="error">{typeError}</p>{/if}
 	<p>ETL routes future event details to a dedicated table after the Logs reload. It does not backfill history or turn on event collection.</p>
 	{#if selected && manage}
 		<form class="panel" onsubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -179,6 +200,17 @@
 				<label><input id="event-enabled" type="checkbox" disabled={busy} bind:checked={enabled} /> Collect events</label>
 				<label>Retention days (0 keeps indefinitely)
 					<input id="event-retention" type="number" min="0" max="3650" required disabled={busy} bind:value={days} />
+				</label>
+				<label>Discord webhook
+					<select aria-label="Discord webhook" disabled={busy} bind:value={webhookId}>
+						<option value="0">None</option>
+						{#if selected.discord_webhook_id !== '0' && !validDestination(selected.discord_webhook_id, webhooks)}
+							<option value={selected.discord_webhook_id}>{routeLabel(selected.discord_webhook_id)}</option>
+						{/if}
+						{#each webhooks.filter(hook => validDestination(hook.id, webhooks)) as hook (hook.id)}
+							<option value={hook.id}>{routeLabel(hook.id)}</option>
+						{/each}
+					</select>
 				</label>
 				<label>Reason (1–200 bytes) <input id="event-reason" disabled={busy} bind:value={reason} /></label>
 			</div>
@@ -199,7 +231,7 @@
 		{#if message && manage && can('cluster.read')}<ServerReloads logsOnly />{/if}
 		<label>Name or event ID <input type="search" bind:value={settingsFilter} placeholder="Filter settings" /></label>
 		<table>
-			<thead><tr><th>ID</th><th>Event</th><th>Collection</th><th>Retention</th><th>ETL</th>{#if routes}<th>Detail table</th>{/if}{#if manage}<th>Action</th>{/if}</tr></thead>
+			<thead><tr><th>ID</th><th>Event</th><th>Collection</th><th>Retention</th><th>ETL</th><th>Discord webhook</th>{#if routes}<th>Detail table</th>{/if}{#if manage}<th>Action</th>{/if}</tr></thead>
 			<tbody>
 				{#each filterEventSettings(rows, settingsFilter) as row (row.id)}
 					{@const table = etlDestination(routes, row.id)}
@@ -207,11 +239,12 @@
 						<td>{row.id}</td><td>{row.event_name}</td><td>{row.event_enabled === '1' ? 'Enabled' : 'Disabled'}</td>
 						<td>{row.retention_days === '0' ? 'No expiration' : row.retention_days + ' days'}</td>
 						<td>{row.etl_enabled === '1' ? 'Enabled' : 'Disabled'}</td>
+						<td>{routeLabel(row.discord_webhook_id)}</td>
 						{#if routes}<td>{#if table}<code>{table}</code>{:else}—{/if}</td>{/if}
-						{#if manage}<td><button onclick={() => edit(row)}>Edit #{row.id}</button></td>{/if}
+						{#if manage}<td><button disabled={busy} onclick={() => edit(row)}>Edit #{row.id}</button></td>{/if}
 					</tr>
 				{:else}
-					<tr><td colspan={5 + Number(manage) + Number(!!routes)}>{busy ? 'Loading…' : rows.length ? 'No matching settings.' : 'No settings available.'}</td></tr>
+					<tr><td colspan={6 + Number(manage) + Number(!!routes)}>{busy ? 'Loading…' : rows.length ? 'No matching settings.' : 'No settings available.'}</td></tr>
 				{/each}
 			</tbody>
 		</table>

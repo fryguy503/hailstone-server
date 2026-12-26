@@ -1504,8 +1504,8 @@ function changeLogSettings({ before, row, reason }, res) {
 	return json(res, 200, { message: 'Log category saved' });
 }
 const eventSettings = [
-	{ id: '9', event_name: 'Loot item', event_enabled: '1', retention_days: '60', etl_enabled: '1' },
-	{ id: '10', event_name: 'Zone join', event_enabled: '1', retention_days: '7', etl_enabled: '0' },
+	{ id: '9', event_name: 'Loot item', event_enabled: '1', retention_days: '60', etl_enabled: '1', discord_webhook_id: '0' },
+	{ id: '10', event_name: 'Zone join', event_enabled: '1', retention_days: '7', etl_enabled: '0', discord_webhook_id: '0' },
 ];
 const etlRoutes = { '9': 'player_event_loot_items' };
 const playerEvents = [
@@ -1529,7 +1529,8 @@ function changeEventSettings({ before, row, reason }, res) {
 	if (!reason?.trim() || !['0', '1'].includes(row?.event_enabled) || typeof row.retention_days !== 'string' ||
 		!/^\d+$/.test(row.retention_days) || Number(row.retention_days) > 3650 ||
 		!['0', '1'].includes(row.etl_enabled) || (row.etl_enabled !== current.etl_enabled && !Object.hasOwn(etlRoutes, current.id)) ||
-		!isDeepStrictEqual({ ...current, event_enabled: row.event_enabled, retention_days: row.retention_days, etl_enabled: row.etl_enabled }, row))
+		!['0', '1', current.discord_webhook_id].includes(row.discord_webhook_id) ||
+		!isDeepStrictEqual({ ...current, event_enabled: row.event_enabled, retention_days: row.retention_days, etl_enabled: row.etl_enabled, discord_webhook_id: row.discord_webhook_id }, row))
 		return err(res, 400, 'invalid', 'Invalid event settings');
 	Object.assign(current, row);
 	return json(res, 200, { message: 'Event settings saved' });

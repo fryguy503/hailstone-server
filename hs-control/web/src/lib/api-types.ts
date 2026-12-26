@@ -1205,6 +1205,7 @@ export interface EventSetting {
 	event_enabled: string;
 	retention_days: string;
 	etl_enabled: string;
+	discord_webhook_id: string;
 }
 
 export type RuleType = 'int' | 'real' | 'bool' | 'string';

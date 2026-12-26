@@ -1,5 +1,6 @@
 import { utf8Bytes } from './columns';
-import type { EventSetting } from './api-types';
+import { validDestination, webhookLabel } from './logSettings';
+import type { EventSetting, WebhookRow } from './api-types';
 
 export const retentionChoices = [0, 7, 14, 30, 90, 180, 365];
 
@@ -62,14 +63,32 @@ export function etlDestination(routes: EtlRoutes | undefined, id: string) {
 	return typeof table === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(table) ? table : '';
 }
 
-export function eventChange(before: EventSetting, enabled: boolean, days: number, reason: string, routes?: EtlRoutes, etl?: boolean) {
-	const { id, event_name, event_enabled, retention_days, etl_enabled } = before;
-	const original = { id, event_name, event_enabled, retention_days, etl_enabled };
-	const row = { ...original, event_enabled: enabled ? '1' : '0', retention_days: String(days) };
+export function eventChange(before: EventSetting, enabled: boolean, days: number, reason: string, routes?: EtlRoutes, etl?: boolean, webhookId = before.discord_webhook_id) {
+	const { id, event_name, event_enabled, retention_days, etl_enabled, discord_webhook_id } = before;
+	const original = { id, event_name, event_enabled, retention_days, etl_enabled, discord_webhook_id };
+	const row = { ...original, event_enabled: enabled ? '1' : '0', retention_days: String(days), discord_webhook_id: webhookId };
 	if (etl !== undefined && etlDestination(routes, id)) row.etl_enabled = etl ? '1' : '0';
 	return {
 		before: original,
 		row,
 		reason: reason.trim(),
 	};
+}
+
+export function validEventWebhook(before: EventSetting, id: string, webhooks: WebhookRow[]) {
+	return id === before.discord_webhook_id || validDestination(id, webhooks);
+}
+
+export function eventSettingsChanged(before: EventSetting, enabled: boolean, days: number | undefined,
+	etlChanged: boolean, webhookId: string) {
+	return etlChanged || enabled !== (before.event_enabled === '1') ||
+		days !== Number(before.retention_days) || webhookId !== before.discord_webhook_id;
+}
+
+export const discordWarning = 'Event details, including private speech and trades, may be sent to Discord.';
+
+export function eventWebhookConfirmation(before: EventSetting, id: string, webhooks: WebhookRow[]) {
+	if (id === before.discord_webhook_id) return '';
+	if (id === '0') return ' Remove the Discord route.';
+	return ' Route to ' + webhookLabel(id, webhooks) + '. ' + discordWarning;
 }

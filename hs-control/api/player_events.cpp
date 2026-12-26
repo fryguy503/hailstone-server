@@ -80,7 +80,7 @@ Response Events(WorkerContext& ctx, const json& input)
 }
 
 const std::string select_settings =
-	"SELECT id,event_name,event_enabled,retention_days,etl_enabled FROM player_event_log_settings";
+	"SELECT id,event_name,event_enabled,retention_days,etl_enabled,COALESCE(discord_webhook_id,0) FROM player_event_log_settings";
 
 // Match both ProcessBatchQueue's processors and LoadEtlIds. A database
 // event label is editable metadata and does not identify a runtime route.
@@ -118,7 +118,7 @@ json Setting(MySQLRequestRow& r, bool category)
 		{"log_to_console", field(2)}, {"log_to_file", field(3)}, {"log_to_gmsay", field(4)},
 		{"log_to_discord", field(5)}, {"discord_webhook_id", field(6)}};
 	return {{"id", field(0)}, {"event_name", field(1)}, {"event_enabled", field(2)},
-	        {"retention_days", field(3)}, {"etl_enabled", field(4)}};
+	        {"retention_days", field(3)}, {"etl_enabled", field(4)}, {"discord_webhook_id", field(5)}};
 }
 
 Response Settings(WorkerContext& ctx, bool category = false)
@@ -142,8 +142,8 @@ Response Save(WorkerContext& ctx, const json& input, hs::audit::Entry entry, boo
 	const auto& row = input.at("row");
 	const auto reason = StringField(input, "reason").value_or("");
 	if (!Text(reason, 200) || reason.find_first_not_of(' ') == std::string::npos ||
-	    !before.is_object() || !row.is_object() || before.size() != (category ? 7u : 5u) ||
-	    row.size() != (category ? 7u : 5u)) return Invalid();
+	    !before.is_object() || !row.is_object() || before.size() != (category ? 7u : 6u) ||
+	    row.size() != (category ? 7u : 6u)) return Invalid();
 	for (auto it = row.begin(); it != row.end(); ++it) {
 		if (!before.contains(it.key()) || !before.at(it.key()).is_string() || !it.value().is_string()) return Invalid();
 	}
@@ -155,7 +155,11 @@ Response Save(WorkerContext& ctx, const json& input, hs::audit::Entry entry, boo
 	std::string selection, update;
 	bool enable_etl = false;
 	uint32_t webhook_id = 0;
-	bool lock_webhook = false;
+	if (!row.contains("discord_webhook_id") ||
+	    !live::Number(row.at("discord_webhook_id").get<std::string>(), webhook_id) ||
+	    std::to_string(webhook_id) != row.at("discord_webhook_id").get<std::string>() ||
+	    webhook_id >= MAX_DISCORD_WEBHOOK_ID) return Invalid();
+	bool lock_webhook = webhook_id != 0 && before.at("discord_webhook_id") != row.at("discord_webhook_id");
 	if (category) {
 		if (id >= Logs::MaxCategoryID || !row.contains("log_category_description") ||
 		    row.at("log_category_description") != before.at("log_category_description")) return Invalid();
@@ -164,22 +168,10 @@ Response Save(WorkerContext& ctx, const json& input, hs::audit::Entry entry, boo
 			const auto& level = row.at(field);
 			if (level != "0" && level != "1" && level != "2" && !(level == "3" && before.at(field) == "3")) return Invalid();
 		}
-		if (!row.contains("discord_webhook_id") || !row.at("discord_webhook_id").is_string() ||
-		    !live::Number(row.at("discord_webhook_id").get<std::string>(), webhook_id) ||
-		    std::to_string(webhook_id) != row.at("discord_webhook_id").get<std::string>() ||
-		    webhook_id >= MAX_DISCORD_WEBHOOK_ID) return Invalid();
 		const auto discord_level = row.at("log_to_discord").get<std::string>();
 		if (discord_level != "0" && webhook_id == 0) return Invalid();
-		const uint32_t previous_webhook_id = [&] {
-			uint32_t value = 0;
-			if (before.contains("discord_webhook_id") && before.at("discord_webhook_id").is_string())
-				live::Number(before.at("discord_webhook_id").get<std::string>(), value);
-			return value;
-		}();
-		const bool discord_changed = before.at("log_to_discord") != row.at("log_to_discord") ||
-			before.at("discord_webhook_id") != row.at("discord_webhook_id");
-		lock_webhook = discord_changed && webhook_id != 0 &&
-			(webhook_id != previous_webhook_id || discord_level != "0");
+		lock_webhook = lock_webhook || (webhook_id != 0 && discord_level != "0" &&
+			before.at("log_to_discord") != row.at("log_to_discord"));
 		selection = select_categories + fmt::format(" AND log_category_id={} FOR UPDATE", id);
 		update = fmt::format("UPDATE logsys_categories SET log_to_console={},log_to_file={},log_to_gmsay={},"
 			"log_to_discord={},discord_webhook_id={} WHERE log_category_id={}",
@@ -201,8 +193,8 @@ Response Save(WorkerContext& ctx, const json& input, hs::audit::Entry entry, boo
 		if (!live::Number(row.at("retention_days").get<std::string>(), days) || days > 3650 ||
 		    row.at("retention_days") != std::to_string(days) || (enabled != "0" && enabled != "1")) return Invalid();
 		selection = select_settings + fmt::format(" WHERE id={} FOR UPDATE", id);
-		update = fmt::format("UPDATE player_event_log_settings SET event_enabled={},retention_days={}{} WHERE id={}",
-			enabled, days, etl_update, id);
+		update = fmt::format("UPDATE player_event_log_settings SET event_enabled={},retention_days={}{},discord_webhook_id={} WHERE id={}",
+			enabled, days, etl_update, webhook_id, id);
 	}
 
 	if (!ctx.store || !ctx.db.TransactionBeginStrict().Success()) return Unavailable();

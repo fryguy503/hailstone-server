@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import { etlDestination, filterEventSettings, retentionChoices, emptyFilters, eventChange, eventQuery, eventTime, shorterRetention, validRetention } from './playerEvents';
 import { parseHash } from './router';
-import { eventRefreshPause, refreshIntervals } from './playerEvents';
+import { eventRefreshPause, refreshIntervals, eventSettingsChanged, validEventWebhook, eventWebhookConfirmation } from './playerEvents';
 
-const original = { id: '9', event_name: 'Loot item', event_enabled: '1', retention_days: '60', etl_enabled: '1' };
+const original = { id: '9', event_name: 'Loot item', event_enabled: '1', retention_days: '60', etl_enabled: '1', discord_webhook_id: '0' };
 
 it('offers beta refresh periods and pauses after errors, on later pages and for any unapplied filter', () => {
 	expect(refreshIntervals).toEqual([1000, 5000, 10000, 60000]);
@@ -68,4 +68,28 @@ it('filters event settings locally by exact ID or partial name and offers standa
 	expect(filterEventSettings(rows, '')).toEqual(rows);
 	expect(filterEventSettings(rows, 'no matches')).toEqual([]);
 	expect(retentionChoices).toEqual([0, 7, 14, 30, 90, 180, 365]);
+});
+
+it('preserves the current webhook in drafts and detects route-only changes', () => {
+	const active = { id: '8', name: 'Operations', fingerprint: '', configured: true,
+		deleted: false, missing: false, inRange: true, categories: [], events: [] };
+	const webhooks = [active, { ...active, id: '9', deleted: true }, { ...active, id: '10', configured: false }];
+	expect(eventSettingsChanged(original, true, 60, false, '0')).toBe(false);
+	expect(eventSettingsChanged(original, true, 60, false, '8')).toBe(true);
+	expect(eventSettingsChanged({ ...original, discord_webhook_id: '8' }, true, 60, false, '0')).toBe(true);
+	expect(validEventWebhook(original, '8', webhooks)).toBe(true);
+	for (const id of ['08', '9', '10', '300', '77'])
+		expect(validEventWebhook(original, id, webhooks)).toBe(false);
+	const set = eventChange(original, true, 60, 'route', undefined, undefined, '8');
+	expect(set).toEqual({ before: original, row: { ...original, discord_webhook_id: '8' }, reason: 'route' });
+	expect(eventWebhookConfirmation(original, '8', webhooks)).toContain('Operations');
+	expect(eventWebhookConfirmation(original, '8', webhooks)).toContain('private speech and trades');
+	const broken = { ...original, discord_webhook_id: '9' };
+	expect(validEventWebhook(broken, '9', [])).toBe(true);
+	expect(eventChange(broken, false, 60, 'pause').row.discord_webhook_id).toBe('9');
+	expect(eventWebhookConfirmation(broken, '9', [])).toBe('');
+	expect(validEventWebhook(broken, '0', [])).toBe(true);
+	expect(eventChange(broken, true, 60, 'clear', undefined, undefined, '0').row.discord_webhook_id).toBe('0');
+	expect(eventWebhookConfirmation(broken, '0', [])).toContain('Remove');
+	expect(eventWebhookConfirmation(broken, '8', webhooks)).toContain('private speech and trades');
 });

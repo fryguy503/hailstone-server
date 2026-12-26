@@ -1247,7 +1247,7 @@ to the database column's 255 bytes. Names are limited to 100 UTF-8 bytes without
 control characters. URL tokens are never returned or written into audit records;
 bound insert/update statements suppress SQL text logging, and the audit stores
 only a SHA-256 fingerprint and safe metadata. Delete refuses
-both enabled and disabled log-category or player-event references. After an
+both enabled and disabled log-category or player-event references. The conflict reports the counts and directs operators to Logs → Log categories and Player event logs → Event settings to clear those routes. After an
 edit or delete, use **Server reloads → Logs** to apply the database state to
 running processes. HS Control does not contact a destination or test delivery.
 
@@ -2355,7 +2355,26 @@ read error to resume.
 Settings edits
 require `logs.read` and `cluster.manage`. Enable or disable collection and set
 retention from 0 to 3650 days. Zero disables age-based deletion. Reducing retention can cause permanent loss
-during cleanup. Webhook configuration stays unchanged.
+during cleanup.
+
+Choose a configured Discord webhook by name or select **None** to clear
+the event route. Zero and NULL both mean no route. Webhook names require
+`admins.manage` and `logs.read`; sessions without that access see the
+existing ID and can preserve or clear it. Event details, including private
+speech and trades, can be sent to Discord when a route is enabled. Review
+the destination and the server's privacy policy before saving. Webhook URLs
+are never displayed in the event editor. Delivery requires an existing Discord
+formatter for the event type. Trade and Say have formatters; the separate
+Speech event currently has none.
+
+Event settings and webhook destinations are cached by the servers. Request
+**Server reloads → Logs** to refresh World and Zone (once per zone host).
+The webhook loader re-reads existing rows but does not clear cached entries
+for deleted rows. Clearing the event route and reloading removes that event’s
+reference. World also forwards the reload to UCS and QueryServ, which refresh their
+settings without reporting completion. QueryServ also sends refreshed
+event settings to its connected zones. Verify effective collection and Discord
+delivery with a synthetic event after the reload.
 
 **Enable ETL** sends future details to the displayed table after a Logs
 reload. It leaves event collection independent and does not backfill earlier

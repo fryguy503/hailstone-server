@@ -233,7 +233,12 @@ Response Delete(WorkerContext& ctx, uint32_t id, const json& input, hs::audit::E
 	auto categories = ctx.db.QueryDatabase(fmt::format("SELECT log_category_id FROM logsys_categories WHERE discord_webhook_id={} FOR UPDATE", id), false);
 	auto events = ctx.db.QueryDatabase(fmt::format("SELECT id FROM player_event_log_settings WHERE discord_webhook_id={} FOR UPDATE", id), false);
 	if (!categories.Success() || !events.Success()) { ctx.db.TransactionRollbackStrict(); return Unavailable(); }
-	if (categories.RowCount() || events.RowCount()) { ctx.db.TransactionRollbackStrict(); return Conflict(); }
+	if (categories.RowCount() || events.RowCount()) {
+		ctx.db.TransactionRollbackStrict();
+		return Response::Error(409, "conflict", fmt::format(
+			"Webhook is used by {} log categories and {} player events. Clear its routes in Logs → Log categories and Player event logs → Event settings.",
+			categories.RowCount(), events.RowCount()));
+	}
 	entry.target_key = std::to_string(id); entry.before = Dump(SnapshotJson(current)); entry.after = Dump(nullptr);
 	auto removed = ctx.db.QueryDatabase(fmt::format("DELETE FROM discord_webhooks WHERE id={}", id), false);
 	if (!removed.Success() || removed.RowsAffected() != 1) { ctx.db.TransactionRollbackStrict(); return Unavailable(); }

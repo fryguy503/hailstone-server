@@ -8,7 +8,7 @@ export const outputs = [
 ] as const;
 export const levels: Record<string, string> = { 0: 'Off', 1: 'General', 2: 'Detail' };
 
-function validDestination(id: string, webhooks: WebhookRow[]) {
+export function validDestination(id: string, webhooks: WebhookRow[]) {
 	if (!/^(0|[1-9]\d*)$/.test(id)) return false;
 	const numeric = Number(id);
 	if (!Number.isSafeInteger(numeric) || numeric >= 300) return false;

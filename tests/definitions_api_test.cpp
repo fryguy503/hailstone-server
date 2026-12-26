@@ -345,6 +345,11 @@ int main() try
 	call("reader", "spawn-npcs", nullptr, 400, "zones=%GG");
 	call("reader", "spawn-groups", nullptr, 400, "npc=1&npc=2");
 	call("reader", "player-events", nullptr, 403);
+	const json event_before = {{"id","1"},{"event_name","Trade"},{"event_enabled","1"},
+		{"retention_days","7"},{"etl_enabled","0"},{"discord_webhook_id","0"}};
+	auto event_route = event_before;
+	event_route["discord_webhook_id"] = "8";
+	call("logs", "player-events", {{"before",event_before},{"row",event_route},{"reason","route fixture"}}, 403);
 	call("writer", "player-events", nullptr, 400, "action=save");
 	call("gm", "rules", json::object(), 403);
 	call("", "rule-catalog", nullptr, 401);

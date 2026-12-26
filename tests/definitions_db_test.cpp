@@ -576,6 +576,47 @@ void TestCategories(WorkerContext& ctx)
 		"restore initial category webhook routing");
 	auto delivery = ctx.db.QueryDatabase("SELECT 1 FROM logsys_categories WHERE log_to_discord=1 AND discord_webhook_id=8");
 	Check(delivery.Success() && delivery.RowCount() == 1, "category route restoration verified");
+	// Exercise event routes while the configured, blank and deleted destinations exist.
+	auto event_read = [&] { return json::parse(api::PlayerEvents(ctx, {{"action","settings"}}, {}).body).at("rows").at(0); };
+	auto event_before = event_read();
+	Check(event_before.size() == 6 && event_before.at("discord_webhook_id") == "77", "event route ID is visible");
+	json event_edit = {{"before",event_before},{"row",event_before},{"reason","event webhook fixture"}};
+	auto event_save = [&] { return api::PlayerEvents(ctx, event_edit, {}).status; };
+	for (const auto* id : {"9", "10", "76"}) {
+		event_edit["row"]["discord_webhook_id"] = id;
+		Check(event_save() == 409 && event_read() == event_before, "reject unusable event webhook");
+	}
+	for (const auto* id : {"08", "300", "-1"}) {
+		event_edit["row"]["discord_webhook_id"] = id;
+		Check(event_save() == 400 && event_read() == event_before, "reject invalid event webhook ID");
+	}
+	event_edit["row"]["discord_webhook_id"] = "8";
+	Check(event_save() == 200 && event_read() == event_edit["row"] && event_save() == 409,
+	      "set event route and reject stale before");
+	event_edit["before"] = event_edit["row"];
+	event_edit["row"]["discord_webhook_id"] = "0";
+	Check(event_save() == 200 && event_read() == event_edit["row"], "clear event webhook");
+	Check(ctx.db.QueryDatabase("UPDATE player_event_log_settings SET discord_webhook_id=NULL WHERE id=1").Success(),
+	      "legacy NULL event route fixture");
+	event_edit["before"] = event_edit["row"] = event_read();
+	Check(event_edit["before"]["discord_webhook_id"] == "0", "NULL event route reads as off");
+	event_edit["row"]["discord_webhook_id"] = "11";
+	Check(event_save() == 200 && event_read() == event_edit["row"], "NULL route supports compare-and-swap");
+	auto event_audit = ctx.db.QueryDatabase("SELECT `before`,`after` FROM hs_audit_log WHERE action='player_events.save' "
+		"AND target_key='1' ORDER BY id DESC LIMIT 1");
+	Check(event_audit.Success() && event_audit.RowCount() == 1 && event_audit.begin()[0] && event_audit.begin()[1] &&
+	      json::parse(event_audit.begin()[0]).at("discord_webhook_id") == "0" &&
+	      json::parse(event_audit.begin()[1]).at("discord_webhook_id") == "11", "audit event route IDs");
+	Check(ctx.db.QueryDatabase("UPDATE player_event_log_settings SET discord_webhook_id=10 WHERE id=1").Success(),
+	      "deleted event route fixture");
+	event_edit["before"] = event_edit["row"] = event_read();
+	event_edit["row"]["retention_days"] = "31";
+	Check(event_save() == 200 && event_read() == event_edit["row"], "unchanged deleted route permits other edits");
+	event_edit["before"] = event_edit["row"];
+	event_edit["row"]["discord_webhook_id"] = "0";
+	Check(event_save() == 200 && event_read() == event_edit["row"], "clear deleted event route");
+	Check(ctx.db.QueryDatabase("UPDATE player_event_log_settings SET discord_webhook_id=77,retention_days=30 WHERE id=1").Success(),
+	      "restore orphaned event fixture for webhook inventory");
 	Check(ctx.db.QueryDatabase("DROP TABLE discord_webhooks").Success(), "remove category webhook fixture table");
 }
 
@@ -2226,13 +2267,17 @@ void TestWebhooks(WorkerContext& ctx)
 	auto delete_entry = actor; delete_entry.action = "webhooks.delete";
 	Check(ctx.db.QueryDatabase(fmt::format("UPDATE logsys_categories SET discord_webhook_id={} WHERE log_category_id=3", created_id)).Success(),
 	      "webhook category reference fixture");
-	Check(api::DeleteWebhook(ctx, created_id, {{"expected", expected(replaced)}}, delete_entry).status == 409,
-	      "referenced webhook deletion rejected");
+	auto category_conflict = api::DeleteWebhook(ctx, created_id, {{"expected", expected(replaced)}}, delete_entry);
+	Check(category_conflict.status == 409 && category_conflict.body.find("1 log categories and 0 player events") != std::string::npos &&
+	      category_conflict.body.find("Log categories") != std::string::npos &&
+	      category_conflict.body.find(replacement_url) == std::string::npos, "category route deletion conflict identifies references");
 	Check(ctx.db.QueryDatabase("UPDATE logsys_categories SET discord_webhook_id=0 WHERE log_category_id=3").Success() &&
 	      ctx.db.QueryDatabase(fmt::format("INSERT INTO player_event_log_settings VALUES(900,'Webhook fixture',0,0,0,{})", created_id)).Success(),
 	      "webhook event reference fixture");
-	Check(api::DeleteWebhook(ctx, created_id, {{"expected", expected(replaced)}}, delete_entry).status == 409,
-	      "player-event-referenced webhook deletion rejected");
+	auto event_conflict = api::DeleteWebhook(ctx, created_id, {{"expected", expected(replaced)}}, delete_entry);
+	Check(event_conflict.status == 409 && event_conflict.body.find("0 log categories and 1 player events") != std::string::npos &&
+	      event_conflict.body.find("Event settings") != std::string::npos &&
+	      event_conflict.body.find(replacement_url) == std::string::npos, "event route deletion conflict identifies references");
 	Check(ctx.db.QueryDatabase("DELETE FROM player_event_log_settings WHERE id=900").Success(), "clear webhook event fixture");
 	Check(api::UpdateWebhook(ctx, created_id, {{"expected", expected(replaced)}, {"name", "Renamed alerts"}, {"url", ""}}, update_entry).status == 200,
 	      "webhook destination can be explicitly cleared");

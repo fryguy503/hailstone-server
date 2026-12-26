@@ -7432,7 +7432,7 @@ async function checkTools(page) {
 				message.includes(label) && message.includes(destination) && change.reason === reason &&
 				message.includes('Disabling ETL pauses retention cleanup') === !enable &&
 				change.before.etl_enabled === (enable ? '0' : '1') && change.row.etl_enabled === (enable ? '1' : '0') &&
-				[change.before, change.row, stored].every(row => Object.keys(row).length === 5 && row.id === '9' &&
+				[change.before, change.row, stored].every(row => Object.keys(row).length === 6 && row.discord_webhook_id === '0' && row.id === '9' &&
 					row.event_name === 'Loot item' && row.event_enabled === '0' && row.retention_days === '30') &&
 				stored.etl_enabled === change.row.etl_enabled);
 		}
