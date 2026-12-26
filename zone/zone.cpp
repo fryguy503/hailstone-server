@@ -1485,7 +1485,17 @@ bool Zone::ReloadRules(Database& db)
 	return true;
 }
 
-void Zone::ReloadStaticData() {
+void Zone::ReloadTraps()
+{
+	LogInfo("Reloading traps");
+	entity_list.UpdateAllTraps(false); // each trap's hidden trigger NPC goes with it: ~Trap leaves it standing
+	entity_list.RemoveAllTraps();
+	if (!content_db.LoadTraps(GetShortName(), GetInstanceVersion())) {
+		LogError("Reloading traps failed");
+	}
+}
+
+void Zone::ReloadStaticData(bool header) {
 	LogInfo("Reloading Zone Static Data");
 	entity_list.RemoveAllObjects(); //Ground spawns are also objects we clear list then fill it
 	entity_list.RemoveAllDoors(); //Some objects are also doors so clear list before filling
@@ -1494,12 +1504,7 @@ void Zone::ReloadStaticData() {
 		LogError("Loading static zone points failed");
 	}
 
-	LogInfo("Reloading traps");
-	entity_list.RemoveAllTraps();
-	if (!content_db.LoadTraps(GetShortName(), GetInstanceVersion()))
-	{
-		LogError("Reloading traps failed");
-	}
+	ReloadTraps();
 
 	LogInfo("Reloading ground spawns");
 	if (!LoadGroundSpawns())
@@ -1522,7 +1527,7 @@ void Zone::ReloadStaticData() {
 	LoadNPCEmotes(&npc_emote_list);
 
 	//load the zone config file.
-	if (!LoadZoneCFG(GetShortName(), GetInstanceVersion())) { // try loading the zone name...
+	if (header && !LoadZoneCFG(GetShortName(), GetInstanceVersion())) { // try loading the zone name...
 		LoadZoneCFG(
 			GetFileName(),
 			GetInstanceVersion()

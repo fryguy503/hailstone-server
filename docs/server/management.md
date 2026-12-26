@@ -3588,8 +3588,10 @@ from the text above:
 - **Merge.** `MergePublished` refuses (and the caller sends separately) a union over a limit, or one whose request
   would not fit in one 1 MiB envelope (`PublishedFits`; two full id lists do not); summaries are joined
   with `"; "` and a summary already among them is not repeated. An empty `summary` gets `PublishedSummary`'s line.
-- **Zone.** The reload types run in ascending order, `StaticZoneData`, `Doors`, `GroundSpawns` and `Objects` as one
-  `ReloadStaticData` (`RunTypes`). Only groups the zone holds are re-read (others load when a spawn needs them),
+- **Zone.** The reload types run in ascending order. `Doors`, `GroundSpawns` and `Objects` run as one
+  `ReloadStaticData` (`RunTypes`), which leaves the running zone's header alone: fog, weather and limits a quest or
+  GM changed stay. `StaticZoneData` does the same work and also reads the `zone` row again, replacing them. `Traps`
+  reads the rows again, so added and deleted traps count. Only groups the zone holds are re-read (others load when a spawn needs them),
   with the boot load's entry query (`SpawnEntriesQuery`: `npc_types.spawn_limit` per entry, the content filter;
   not the stock `LoadSpawnGroupsByID`, whose entry query reads `spawngroup.spawn_limit` from an unjoined
   `spawngroup` and skips the filter), and swapped in only once read: a failed read keeps the old group, a group

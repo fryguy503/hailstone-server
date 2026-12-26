@@ -289,11 +289,14 @@ std::vector<int> ReloadTypes(uint64_t mask)
 
 std::vector<int> RunTypes(uint64_t mask)
 {
-	constexpr uint64_t kStatic = (1ull << ServerReload::Type::StaticZoneData) | (1ull << ServerReload::Type::Doors) |
-		(1ull << ServerReload::Type::GroundSpawns) | (1ull << ServerReload::Type::Objects);
+	constexpr uint64_t kFull   = 1ull << ServerReload::Type::StaticZoneData;
+	constexpr uint64_t kPlaced = (1ull << ServerReload::Type::Doors) | (1ull << ServerReload::Type::GroundSpawns) |
+		(1ull << ServerReload::Type::Objects);
 	mask &= AllowedMask();
-	if (mask & kStatic) {
-		mask = (mask & ~kStatic) | (1ull << ServerReload::Type::StaticZoneData);
+	if (mask & kFull) {
+		mask &= ~kPlaced;
+	} else if (mask & kPlaced) {
+		mask = (mask & ~kPlaced) | (1ull << ServerReload::Type::Doors);
 	}
 	return ReloadTypes(mask);
 }

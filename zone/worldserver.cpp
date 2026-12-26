@@ -4886,7 +4886,7 @@ void WorldServer::QueueInvalidate(const hs::content::invalidate::Invalidate &in)
 }
 
 // What an hs-control publish changed outside the content feed (docs/server/management.md "Zone invalidation"):
-// the reload types without their per-type GM line (the four static-data types as one ReloadStaticData), the NPC
+// the reload types without their per-type GM line (the static-data types as one ReloadStaticData), the NPC
 // types retired from the cache (live NPCs keep pointing at theirs; new spawns read the new row), the spawn groups
 // this zone holds re-read (the next respawn uses them), quests, and last the repop when world asked this zone for one,
 // so the NPCs it spawns roll the new loot and read the new rows. World sends the GMs one line per publish.
@@ -5114,10 +5114,15 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 			break;
 
 		case ServerReload::Type::StaticZoneData:
+			zone->ReloadStaticData();
+			break;
+
+		// These share their entities (some objects are doors), so they reload together. The zone's header stays as the
+		// running zone has it: a published door must not undo a quest's fog or weather.
 		case ServerReload::Type::Doors:
 		case ServerReload::Type::GroundSpawns:
 		case ServerReload::Type::Objects:
-			zone->ReloadStaticData();
+			zone->ReloadStaticData(false);
 			break;
 
 		case ServerReload::Type::Tasks:
@@ -5141,7 +5146,7 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 			break;
 
 		case ServerReload::Type::Traps:
-			entity_list.UpdateAllTraps(true, true);
+			zone->ReloadTraps(); // the rows again, so added and deleted traps count too
 			break;
 
 		case ServerReload::Type::Variables:

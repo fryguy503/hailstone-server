@@ -112,9 +112,9 @@ std::string ReloadName(int type);
 std::string ReloadNames(uint64_t mask);
 // The mask's bits as types, ascending.
 std::vector<int> ReloadTypes(uint64_t mask);
-// The reloads a zone runs for a mask, ascending: the allowed types only, and StaticZoneData, Doors, GroundSpawns and
-// Objects (all one Zone::ReloadStaticData, which despawns and respawns every door, object and ground spawn) as one
-// StaticZoneData.
+// The reloads a zone runs for a mask, ascending: the allowed types only. Doors, GroundSpawns and Objects are one
+// Zone::ReloadStaticData, which despawns and respawns every door, object and ground spawn, so any of them runs as one
+// Doors. StaticZoneData does that and reads the zone's header again, so it stands for them all.
 std::vector<int> RunTypes(uint64_t mask);
 
 // The query a zone re-reads one spawn group's entries with (SpawnGroupList::ReloadSpawnGroups): the boot load's

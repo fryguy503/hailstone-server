@@ -288,7 +288,8 @@ private:
 		TEST_ASSERT_EQUALS(hs::content::invalidate::Describe(none), std::string("version 4, nothing to reload"));
 	}
 
-	// the four static-data types are one Zone::ReloadStaticData: a merged publish runs it once
+	// the static-data types are one Zone::ReloadStaticData: a merged publish runs it once, and only an asked for
+	// StaticZoneData replaces the running zone's header
 	void RunTypesTest()
 	{
 		using hs::content::invalidate::RunTypes;
@@ -298,7 +299,8 @@ private:
 			RunTypes(Bit(ServerReload::Type::Loot) | Bit(ServerReload::Type::StaticZoneData))));
 		const auto two = RunTypes(Bit(ServerReload::Type::Doors) | Bit(ServerReload::Type::Objects));
 		TEST_ASSERT_EQUALS(two.size(), static_cast<size_t>(1));
-		TEST_ASSERT_EQUALS(two[0], static_cast<int>(ServerReload::Type::StaticZoneData));
+		TEST_ASSERT_EQUALS(two[0], static_cast<int>(ServerReload::Type::Doors));
+		TEST_ASSERT((RunTypes(Bit(ServerReload::Type::GroundSpawns)) == two));
 		TEST_ASSERT_EQUALS(RunTypes(Bit(ServerReload::Type::Loot)).size(), static_cast<size_t>(1));
 		// what is not allowed never runs
 		TEST_ASSERT(RunTypes(Bit(ServerReload::Type::Rules)).empty());

@@ -397,7 +397,10 @@ public:
 	void LoadTempMerchantData();
 	void LoadVeteranRewards();
 	void LoadZoneDoors();
-	void ReloadStaticData();
+	// Doors, objects, ground spawns, traps and zone points again. `header`: the zone table's row as well, which
+	// replaces what quests and GMs changed on the running zone (fog, weather, limits).
+	void ReloadStaticData(bool header = true);
+	void ReloadTraps();
 	void RemoveAuth(const char *iCharName, const char *iLSKey);
 	void RemoveAuth(uint32 lsid);
 	void Repop(bool is_forced = false);
