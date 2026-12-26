@@ -285,9 +285,12 @@ std::string RedactServerLog(std::string_view line)
 json ServerLogList(const fs::path& root)
 {
 	json files = json::array();
+	const auto file_now   = fs::file_time_type::clock::now();
+	const auto system_now = std::chrono::system_clock::now();
 	for (const auto& file : List(root)) {
-		const auto time = std::chrono::time_point_cast<std::chrono::seconds>(
-			std::chrono::file_clock::to_sys(file.modified)).time_since_epoch().count();
+		// Measured from now: the direct file clock conversion differs between standard libraries.
+		const auto time = std::chrono::duration_cast<std::chrono::seconds>(
+			system_now.time_since_epoch() + (file.modified - file_now)).count();
 		files.push_back({{"id", file.id}, {"name", Name(file.relative)}, {"size", file.size}, {"modified", time}});
 	}
 	return {{"files", files}};
