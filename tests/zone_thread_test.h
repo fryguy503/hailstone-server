@@ -747,8 +747,16 @@ private:
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		TEST_ASSERT_EQUALS(z.runner.GameTicks(), ticks); // frozen: no game tick
 		// the resume and a message right behind it in the same boundary: it goes behind the held ones
+		// (the zone thread waits in an Exec until both are queued: on a slow machine it could otherwise resume and
+		// replay between the two sends)
+		std::atomic<bool> queued{false};
+		z.runner.Exec([&queued] {
+			WaitFor([&queued] { return queued.load(); });
+			return std::string("gate");
+		});
 		const uint64_t resume = z.runner.Send(Command::MakeResume());
 		const uint64_t six    = z.Deliver(6);
+		queued = true;
 		std::vector<Report> seen;
 		TEST_ASSERT(WaitDone(z.runner, resume, r, &seen));
 		TEST_ASSERT_EQUALS(r.code, kExecRan);
