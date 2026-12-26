@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
+	import { can } from '../lib/state.svelte';
 	import { bytes, when } from '../lib/format';
 	import { fileTypes, selectedLogs } from '../lib/logSelection';
 	import {
-		logInventory, searchLogs, tailLog, filterLog, logExcerpt,
+		logInventory, searchLogs, tailLog, filterLog, logExcerpt, logLevel,
 		type LocalLog, type LogCursor, type LogHit
 	} from '../lib/localLogs';
 
@@ -185,6 +186,7 @@
 </script>
 
 <h1>Local logs</h1>
+{#if can('logs.files')}<p><a href="#/server-logs">Server logs</a></p>{/if}
 <p>Open authorized logs on this device. Files and searches stay in this tab. Clear session removes the view and stops reading. It leaves files on disk untouched.</p>
 <p class="warn">Some sensitive lines are masked. Private text may remain. Review excerpts before sharing.</p>
 <section class="panel" aria-label="Log selection">
@@ -282,7 +284,7 @@
 					<thead><tr><th>Line</th><th>Text</th></tr></thead>
 					<tbody>
 						{#each lines as line (line.line)}
-							<tr><td>{line.line}</td><td><code>{line.text}</code></td></tr>
+							<tr class={logLevel(line.text)}><td>{line.line}</td><td><code>{line.text}</code></td></tr>
 						{:else}<tr><td colspan="2">No matching lines.</td></tr>{/each}
 					</tbody>
 				</table>

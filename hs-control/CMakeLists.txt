@@ -21,6 +21,7 @@ set(hs_control_sources
 	api/flag_references.cpp
 	api/rules.cpp
 	api/player_events.cpp
+	api/server_logs.cpp
 	api/crashes.cpp
 	api/support.cpp
 	api/chat.cpp

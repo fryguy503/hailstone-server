@@ -25,6 +25,7 @@
 #include "hs-control/api/live_inspect.h"
 #include "hs-control/api/support.h"
 #include "hs-control/api/crashes.h"
+#include "hs-control/api/server_logs.h"
 #include "hs-control/api/chat.h"
 #include "hs-control/api/storage.h"
 #include "hs-control/api/currency.h"
@@ -66,6 +67,7 @@ void RegisterAll(http::Router& router, Services& services, const EQEmuConfig* co
 	RegisterPlayerEvents(router, services);
 	RegisterSupport(router, services);
 	RegisterCrashes(router, services);
+	RegisterServerLogs(router, services);
 	RegisterChat(router, services);
 	RegisterStorage(router, services);
 	RegisterMercenary(router, services);

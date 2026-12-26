@@ -88,6 +88,7 @@ struct Services {
 	std::string         resume_key_file;   // resume.key (slice C5-1); empty: POST resume/rotate answers 503
 	NodeLinks*          nodes = nullptr;   // the node links on control.host_port (slice D5-4a); null: no listener
 	HostLinks*          hosts = nullptr;   // the zone hosts' links on the same listener (slice H5-6); null: none
+	std::string         log_dir;
 	std::string         server_dir;        // the server folder: releases/, current, state/, hailstorm.json (D5-6a)
 	std::string         crash_alert_destination_file; // private operator webhook file; empty disables dashboard management
 	Cluster*            cluster = nullptr; // placement (slice H5-7); null without the host listener

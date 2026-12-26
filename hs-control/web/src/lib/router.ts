@@ -52,6 +52,7 @@ export type RouteName =
 	| 'rules'
 	| 'logs'
 	| 'local-logs'
+	| 'server-logs'
 	| 'player-events'
 	| 'accounts'
 	| 'live'
@@ -113,6 +114,7 @@ const TABLE: [RegExp, RouteName, string[]][] = [
 	[/^\/rules$/, 'rules', []],
 	[/^\/logs$/, 'logs', []],
 	[/^\/local-logs$/, 'local-logs', []],
+	[/^\/server-logs$/, 'server-logs', []],
 	[/^\/player-events$/, 'player-events', []],
 	[/^\/accounts$/, 'accounts', []],
 	[/^\/live$/, 'live', []],

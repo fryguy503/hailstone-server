@@ -44,12 +44,12 @@ ClientListEntry::ClientListEntry(
 	ClearVars(true);
 
 	LogDebug(
-		"id [{}] loginserver_id [{}] loginserver_name [{}] login_name [{}] login_key [{}] is_world_admin [{}] ip [{}] local [{}]",
+		"id [{}] loginserver_id [{}] loginserver_name [{}] login_name [{}] login_key present [{}] is_world_admin [{}] ip [{}] local [{}]",
 		id,
 		login_server_id,
 		login_server_name,
 		account_name,
-		login_key,
+		login_key && *login_key != '\0',
 		is_world_admin,
 		ip_address,
 		local

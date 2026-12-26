@@ -187,3 +187,11 @@ export function logExcerpt(lines: LogLine[]) {
 	}
 	return output.join('\n');
 }
+
+// Standard server log categories and common severity words.
+export function logLevel(text: string): 'error' | 'warn' | 'muted' | '' {
+	if (/\b(error|fatal|critical|crash)\b/i.test(text)) return 'error';
+	if (/\b(warn|warning)\b/i.test(text)) return 'warn';
+	if (/\b(debug|trace)\b/i.test(text)) return 'muted';
+	return '';
+}

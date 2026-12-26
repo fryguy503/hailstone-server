@@ -910,6 +910,7 @@ int main(int argc, char** argv)
 	services.jobs  = &jobs;
 	services.tests = &test_runner;
 	services.resume_key_file = resume_key_file;
+	services.log_dir         = PathManager::Instance()->GetLogPath();
 	services.server_dir      = server_path; // releases/, current, state/ (slice D5-6a)
 	services.crash_alert_destination_file = control.crash_alert_destination_file;
 	services.live_position_hosts = control.live_position_hosts;

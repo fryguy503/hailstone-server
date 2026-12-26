@@ -24,6 +24,8 @@
 // password pool's bound and the router's session checks.
 
 #include "hs-control/auth/crypto.h"
+#include "hs-control/api/server_logs.h"
+#include <fstream>
 #include "hs-control/auth/password.h"
 #include "hs-control/auth/roles.h"
 #include "hs-control/auth/service.h"
@@ -53,6 +55,7 @@ public:
 		TEST_ADD(HsControlAuthTest::PasswordPoolTest);
 		TEST_ADD(HsControlAuthTest::PasswordPoolStopTest);
 		TEST_ADD(HsControlAuthTest::RoleMatrixTest);
+		TEST_ADD(HsControlAuthTest::ServerLogsTest);
 		TEST_ADD(HsControlAuthTest::ReviewRuleTest);
 		TEST_ADD(HsControlAuthTest::LoginTest);
 		TEST_ADD(HsControlAuthTest::UnknownNameTest);
@@ -296,6 +299,111 @@ private:
 		TEST_ASSERT(!pool.Submit([&] { ++done; }));
 	}
 
+	void ServerLogsTest()
+	{
+		namespace fs = std::filesystem;
+		using namespace hs::control::api;
+		using namespace hs::control::auth;
+		const auto parent = fs::temp_directory_path() / ("hs_logs_" + Hex(RandomBytes(12)));
+		struct Cleanup {
+			fs::path path;
+			~Cleanup() { std::error_code error; fs::remove_all(path, error); }
+		} cleanup{parent};
+		const auto root = parent / "logs";
+		fs::create_directories(root / "a/b/c/d");
+		auto write = [](const fs::path& path, const std::string& text) {
+			std::ofstream out(path, std::ios::binary);
+			out << text;
+		};
+		write(parent / "outside.log", "outside\n");
+		write(root / "a/b/c/zone.log", "first\nERROR example\nlogin_key [sample]\n");
+		write(root / "a/b/c/d/deep.log", "too deep\n");
+		write(root / "ignore.json", "ignored\n");
+		std::error_code ec;
+		fs::create_symlink(parent / "outside.log", root / "link.log", ec);
+		ec.clear();
+		fs::create_directory_symlink(parent, root / "outside", ec);
+		auto files = ServerLogList(root)["files"];
+		TEST_ASSERT_EQUALS(size_t{1}, files.size());
+		const auto id = files[0]["id"].get<std::string>();
+		TEST_ASSERT_EQUALS(404, ServerLogRead(root, "../outside.log", {}, kLogReadLimit, "").status);
+		TEST_ASSERT_EQUALS(404, ServerLogRead(root, Hex(Sha256("link.log")), {}, kLogReadLimit, "").status);
+		TEST_ASSERT_EQUALS(404, ServerLogRead(root, Hex(Sha256("outside/outside.log")), {}, kLogReadLimit, "").status);
+		auto read = [&](std::optional<uint64_t> offset, size_t limit, const std::string& q) {
+			return json::parse(ServerLogRead(root, id, offset, limit, q).body);
+		};
+		auto tail = read({}, kLogReadLimit, "");
+		TEST_ASSERT_EQUALS(size_t{3}, tail["lines"].size());
+		TEST_ASSERT_EQUALS(std::string("[Sensitive line hidden]"), tail["lines"][2]["text"].get<std::string>());
+		auto part = read(6, 15, "");
+		TEST_ASSERT_EQUALS(size_t{1}, part["lines"].size());
+		TEST_ASSERT_EQUALS(uint64_t{6}, part["lines"][0]["offset"].get<uint64_t>());
+		TEST_ASSERT_EQUALS(size_t{1}, read({}, kLogReadLimit, "error")["lines"].size());
+		TEST_ASSERT(read({}, kLogReadLimit, "sample")["lines"].empty());
+		write(root / "a/b/c/zone.log", "new\n");
+		TEST_ASSERT(read(tail["next"].get<uint64_t>(), kLogReadLimit, "")["rotated"].get<bool>());
+		for (const auto* line : {"password=sample", "TOKEN: sample", "Authorization: Bearer sample",
+			"login_key [sample]", "https://example.invalid/webhook/sample", "pass\x1b[31mword=sample"}) {
+			TEST_ASSERT_EQUALS(std::string("[Sensitive line hidden]"), RedactServerLog(line));
+		}
+		TEST_ASSERT_EQUALS(std::string("normal"), RedactServerLog("\x1b[31mnormal\x1b[0m"));
+		const auto file = root / "a/b/c/zone.log";
+		{
+			std::ofstream out(file, std::ios::binary);
+			out << "old needle\n";
+			out.seekp(kLogSearchLimit + 100);
+			out << "\n";
+			for (int i = 0; i < 600; ++i) out << "needle\n";
+		}
+		auto hits = read({}, kLogReadLimit, "NEEDLE")["lines"];
+		TEST_ASSERT_EQUALS(size_t{500}, hits.size());
+		TEST_ASSERT(hits[0]["offset"].get<uint64_t>() > kLogSearchLimit);
+		TEST_ASSERT_EQUALS(static_cast<uint64_t>(fs::file_size(file)) - 7, hits[499]["offset"].get<uint64_t>()); // the newest line
+		TEST_ASSERT(read({}, kLogReadLimit, "old needle")["lines"].empty());
+		auto bounded = read(0, kLogReadLimit * 2, "");
+		TEST_ASSERT(bounded["next"].get<uint64_t>() <= kLogReadLimit);
+		for (int i = 0; i < 2001; ++i) write(root / (std::to_string(i) + ".txt"), "line\n");
+		fs::last_write_time(file, fs::file_time_type::clock::now() + std::chrono::hours(1));
+		files = ServerLogList(root)["files"];
+		TEST_ASSERT_EQUALS(size_t{2000}, files.size());
+		TEST_ASSERT_EQUALS(id, files[0]["id"].get<std::string>());
+		for (auto role : {Role::Owner, Role::Admin, Role::Gm, Role::ContentDeveloper, Role::ReadOnly}) {
+			TEST_ASSERT_EQUALS(role == Role::Owner || role == Role::Admin,
+				(RolePermissions(role) & kServerLogPermissions) == kServerLogPermissions);
+		}
+		unsigned routes = 0;
+		for (const auto& route : DumpRoutes()) {
+			if (route["path"] == "server-logs" || route["path"] == "server-logs/read") {
+				TEST_ASSERT(route["access"] == "session");
+				TEST_ASSERT(route["permissions"] == json::array({"logs.read", "logs.files"}));
+				++routes;
+			}
+		}
+		TEST_ASSERT_EQUALS(2u, routes);
+		hs::control::http::Router router;
+		hs::control::Workers workers(0, {});
+		hs::control::LoopQueue loop;
+		AuthService auth(Key());
+		hs::control::auth::PasswordPool passwords(0, 0);
+		Services services{workers, loop, auth, passwords};
+		RegisterServerLogs(router, services);
+		Caller caller;
+		router.SetAuthenticator([&](const std::string&, hs::control::http::AuthDone done) { done(caller); });
+		for (auto permission : {kLogsRead, kLogsFiles}) {
+			caller.perms = permission;
+			for (const auto* path : {"/api/v1/server-logs", "/api/v1/server-logs/read"}) {
+				hs::control::http::Request request;
+				request.method = "GET";
+				request.path = path;
+				request.headers["authorization"] = "Bearer fixture";
+				hs::control::http::Response response;
+				router.Dispatch(request, [&](auto result) { response = std::move(result); });
+				TEST_ASSERT_EQUALS(403, response.status);
+			}
+		}
+
+	}
+
 	void RoleMatrixTest()
 	{
 		using namespace hs::control::auth;
@@ -309,12 +417,12 @@ private:
 			 "status.read quests.read content.read changes.read quests.test quests.reload changes.edit changes.submit "
 			 "changes.publish changes.approve quests.edit content.apply audit.read audit.verify admins.manage "
 			 "cluster.read cluster.manage deploy.read deploy.run deploy.rollback backups.read backups.run "
-				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read events.inspect"},
+				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read events.inspect logs.files"},
 			{Role::Admin,
 			 "status.read quests.read content.read changes.read quests.test quests.reload changes.edit changes.submit "
 			 "changes.publish changes.approve quests.edit content.apply audit.read admins.manage "
 			 "cluster.read cluster.manage deploy.read deploy.run deploy.rollback backups.read backups.run "
-				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read events.inspect"},
+				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read events.inspect logs.files"},
 			{Role::Gm,
 			 "status.read quests.read content.read changes.read quests.test quests.reload audit.read cluster.read "
 				 "deploy.read players.read live.positions.read live.actions.manage players.inspect live.inspect.read"},

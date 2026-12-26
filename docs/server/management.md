@@ -338,6 +338,7 @@ the cost is that a new tab needs a new login, which is acceptable for an admin t
 | `POST changesets/{id}/abandon`, `POST changesets/{id}/revert` | `changes.edit` / `changes.publish` | Revert makes and returns a new draft holding the before values |
 | `POST content/apply` | `content.apply` | Same as `#content apply`: publishes direct edits made to fed tables outside change sets |
 | `POST content/published` `{version?, changesets?, reloads?, npc_types?, spawn_groups?, spawn_zones?, spawns?, quests?, reset_quest_timers?, summary?}` | `content.apply` | Sends world one `content.published` (slice M4a): adopt, invalidate every zone, one GM line. For publishes made outside change sets (`hs-control content:publish`) and to re-deliver by hand; change sets send it themselves (M4b) |
+| `GET server-logs`, `GET server-logs/read?file=&offset=&limit=&q=` | `logs.read` + `logs.files` | List and read local server logs |
 | `GET crashes?q=&state=&release=&offset=`, `GET crashes?id=` | `logs.read` + `cluster.read` | [Crash triage](#crash-triage); ID lookup returns one selected event and cannot be combined with other filters |
 | `GET crashes?group=stack` or `GET crashes?exact_stack=` | `logs.read` + `cluster.read` | [Stack groups and member events](#crash-triage) |
 | `POST crashes` | above + `cluster.manage` | Resolve or reopen one event or a reviewed stack group |
@@ -528,6 +529,7 @@ are audited with source `cli-local`.
 | `deploy.run`, `deploy.rollback` (step 5) | yes | yes | no | no | no |
 | `backups.read`, `backups.run` (step 5) | yes | yes | no | no | no |
 | `events.inspect` | yes | yes | no | no | no |
+| `logs.read`, `logs.files` (server log files) | yes | yes | no | no | no |
 
 The table is code (`hs-control/auth/roles.cpp`), tested as a whole. The step 5 rows are step5-plan.md 1.10's, added
 by slice C5-1 for every step 5 path that needs them. The owner answered (step4-plan.md section 5,
@@ -2328,6 +2330,24 @@ truncation resets line numbering. Review an excerpt before copying.
 The clipboard can contain up to 64 KiB of private data. Keep it within
 the authorized environment. **Clear session** stops following the file
 and removes the view. It leaves files on disk intact.
+
+### Server log review
+
+With both `logs.read` and `logs.files`, open **Logs → Server logs**.
+This reads only the machine HS Control runs on, from its configured log
+directory (including zone and crash subdirectories). It has no effect on
+players. Refresh the inventory or filter by file name. The inventory shows
+up to 2,000 newest regular `.log` and `.txt` files, up to three directory
+levels below the root. Links are refused.
+
+The viewer starts at the tail. Use **Load older** to read earlier lines or
+**Follow** to check for new lines every two seconds while the tab is visible.
+Reads are limited to 256 KiB and use byte offsets. Search ignores ASCII case
+and scans up to the last 32 MiB, returning the newest 500 matching lines.
+Incomplete and oversized lines may be omitted. Truncation resets the viewer.
+Sensitive lines and terminal escapes are masked before display or search.
+Review excerpts before sharing. The first successful read of a file in a
+session is audited as `server_logs.read`; subsequent polls reuse that audit.
 
 ### Log categories
 

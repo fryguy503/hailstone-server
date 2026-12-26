@@ -78,10 +78,11 @@ enum Perm : Permissions {
 	kPlayersInspect = 1u << 30,
 	kLiveInspectRead = 1u << 31,
 	kEventsInspect = Permissions{1} << 32,
+	kLogsFiles = Permissions{1} << 33,
 
 };
 
-constexpr int         kPermissionCount = 33;
+constexpr int         kPermissionCount = 34;
 constexpr Permissions kAllPermissions  = (Permissions{1} << kPermissionCount) - 1;
 
 // The names as the API shows them ("quests.edit", ...), in bit order.

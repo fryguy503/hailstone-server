@@ -138,7 +138,7 @@
 			{ path: '/guilds', label: 'Guilds', show: can('players.read'), names: ['guilds'] },
 			{ path: '/rules', label: 'Rules', show: can('rules.read'), names: ['rules'] },
 			{ path: '/crashes', label: 'Crashes', show: can('logs.read') && can('cluster.read'), names: ['crashes'] },
-			{ path: '/logs', label: 'Logs', show: can('logs.read'), names: ['logs', 'local-logs', 'player-events'] },
+			{ path: '/logs', label: 'Logs', show: can('logs.read'), names: ['logs', 'local-logs', 'server-logs', 'player-events'] },
 			{ path: '/accounts', label: 'Game accounts', show: can('accounts.read'), names: ['accounts'] },
 			{ path: '/cluster', label: 'Cluster', show: can('cluster.read'), names: ['cluster'] },
 			{ path: '/deploy', label: 'Deploy', show: can('deploy.read'), names: ['deploy'] },
@@ -402,6 +402,18 @@
 			{/if}
 		{:else}
 			<p class="error">This page requires logs.read and players.read.</p>
+		{/if}
+	{:else if app.route.name === 'server-logs'}
+		{#if can('logs.read') && can('logs.files')}
+			{#await import('./routes/ServerLogs.svelte')}
+				<p>Loading log viewer…</p>
+			{:then module}
+				<module.default />
+			{:catch}
+				<p role="alert">Unable to open the server log viewer.</p>
+			{/await}
+		{:else}
+			<p class="error">This page requires logs.read and logs.files.</p>
 		{/if}
 	{:else if app.route.name === 'local-logs'}
 		{#if can('logs.read')}

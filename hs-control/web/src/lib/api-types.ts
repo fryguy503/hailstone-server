@@ -160,6 +160,8 @@ export const ROUTES = [
 	'GET crashes',
 	'POST crashes',
 	'GET crash-archive',
+	'GET server-logs',
+	'GET server-logs/read',
 	'POST crash-archive',
 	'GET support',
 	'POST support',
@@ -288,7 +290,8 @@ export type Permission =
 	| 'live.actions.manage'
 	| 'players.inspect'
 	| 'live.inspect.read'
-	| 'events.inspect';
+	| 'events.inspect'
+	| 'logs.files';
 
 /** {"error": {"code", "message", "details"?}} */
 export interface ErrorBody {

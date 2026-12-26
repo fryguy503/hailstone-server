@@ -405,6 +405,7 @@
 	{/key}
 {/if}
 {#if page === 'logs' && can('logs.read') && can('players.read')}<p><a href="#/player-events">Player event logs</a></p>{/if}
+{#if page === 'logs' && can('logs.read') && can('logs.files')}<p><a href="#/server-logs">Server logs</a></p>{/if}
 {#if page === 'logs' && can('logs.read')}<p><a href="#/local-logs">Review local logs</a></p><LogCategories />{/if}
 {#if page === 'rules' && can('rules.read')}<Motd /><StoredRules active={rules?.id} />{/if}
 <form class="row" onsubmit={(e) => { e.preventDefault(); note = ''; void load(); }}>
