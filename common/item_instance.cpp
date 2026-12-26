@@ -289,16 +289,7 @@ bool EQ::ItemInstance::AvailableWearSlot(uint32 aug_wear_slots) const {
 		return false;
 	}
 
-	int index = invslot::EQUIPMENT_BEGIN;
-	for (; index <= invslot::EQUIPMENT_END; ++index) {
-		if (m_item->Slots & (1 << index)) {
-			if (aug_wear_slots & (1 << index)) {
-				break;
-			}
-		}
-	}
-
-	return (index <= EQ::invslot::EQUIPMENT_END);
+	return item::AugmentWearSlotsOverlap(m_item->Slots, aug_wear_slots);
 }
 
 int8 EQ::ItemInstance::AvailableAugmentSlot(int32 augment_type) const
@@ -322,20 +313,9 @@ bool EQ::ItemInstance::IsAugmentSlotAvailable(int32 augment_type, uint8 slot, bo
 		return false;
 	}
 
-	return (
-		slot < invaug::SOCKET_COUNT &&
-		(
-			augment_type == -1 ||
-			(
-				m_item->AugSlotType[slot] &&
-				((1 << (m_item->AugSlotType[slot] - 1)) & augment_type)
-			)
-		) &&
-		(
-			RuleB(Items, AugmentItemAllowInvisibleAugments) ||
-			m_item->AugSlotVisible[slot]
-		)
-	);
+	return slot < invaug::SOCKET_COUNT &&
+		item::AugmentTypeFitsSocket(static_cast<uint32>(augment_type), m_item->AugSlotType[slot],
+			m_item->AugSlotVisible[slot] != 0, RuleB(Items, AugmentItemAllowInvisibleAugments));
 }
 
 // Retrieve item inside container

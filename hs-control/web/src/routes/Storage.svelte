@@ -15,6 +15,7 @@
 	import RepairCharacter from '../components/RepairCharacter.svelte';
 	import RepairDelivery from '../components/RepairDelivery.svelte';
 	import RepairItems from '../components/RepairItems.svelte';
+	import RepairProgress from '../components/RepairProgress.svelte';
 	import RepairPetitions from '../components/RepairPetitions.svelte';
 
 	let directory = $state(false);
@@ -164,6 +165,7 @@
 			<RepairCharacter character={Number(page.id)} />
 			<RepairDelivery character={Number(page.id)} />
 			<RepairItems character={Number(page.id)} />
+			<RepairProgress character={Number(page.id)} />
 			<RepairPetitions character={Number(page.id)} />
 		{/key}
 	{/if}

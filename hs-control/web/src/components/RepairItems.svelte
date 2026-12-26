@@ -2,6 +2,7 @@
 	import { api, can } from '../lib/state.svelte';
 	import { errorText } from '../lib/format';
 	import { validReason } from '../lib/definitions';
+	import { inventoryEditChange } from '../lib/repairProgress';
 	import type {
 		RepairItemAddAnswer,
 		RepairItemRemoveAnswer,
@@ -28,6 +29,7 @@
 	let addItemId = $state<number | undefined>();
 	let addCharges = $state<number | undefined>(1);
 	let addReason = $state('');
+	let addWhere = $state<'general' | 'bank'>('general');
 
 	let busy = $state(false);
 	let message = $state('');
@@ -118,7 +120,7 @@
 
 	async function addItem() {
 		if (!addReady || busy || addItemId === undefined || addCharges === undefined) return;
-		if (!confirm(`Add item #${addItemId} (charges ${addCharges}) to the first empty general slot of offline character #${character}?`)) return;
+		if (!confirm(`Add item #${addItemId} (charges ${addCharges}) to the first empty ${addWhere === 'bank' ? 'personal bank' : 'general inventory'} slot of character #${character}? They must stay logged out.`)) return;
 		busy = true;
 		error = message = '';
 		try {
@@ -127,6 +129,7 @@
 					character,
 					item_id: addItemId,
 					charges: addCharges,
+					where: addWhere,
 					reason: addReason.trim(),
 				},
 			});
@@ -137,6 +140,51 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	type InventoryRow = Record<string, string | null>;
+	const augmentFields = ['augment_one', 'augment_two', 'augment_three', 'augment_four', 'augment_five', 'augment_six'];
+	let editSlot = $state<number | undefined>();
+	let expected = $state.raw<InventoryRow | null>(null);
+	let editCharges = $state<number | undefined>();
+	let editAugments = $state<number[]>([]);
+	let editReason = $state('');
+	let changeCharges = $state(false);
+	let changeAugments = $state(false);
+
+	async function loadItem() {
+		if (editSlot === undefined || busy) return;
+		busy = true;
+		expected = null;
+		error = '';
+		try {
+			const answer = await api.call<{ rows: InventoryRow[] }>('GET repair/items', { query: { character, slot: editSlot } });
+			expected = answer.rows[0] ?? null;
+			if (!expected) { error = 'Slot is empty.'; return; }
+			editCharges = expected.charges === '32767' ? -1 : Number(expected.charges);
+			editAugments = augmentFields.map((field) => Number(expected![field]));
+			changeCharges = changeAugments = false;
+		} catch (e) { error = errorText(e); }
+		finally { busy = false; }
+	}
+
+	async function editItem() {
+		if (!expected || busy || !validReason(editReason) || (!changeCharges && !changeAugments)) return;
+		if (changeCharges && editCharges === undefined) return;
+		const change = inventoryEditChange(changeCharges ? editCharges : undefined, changeAugments ? editAugments : undefined);
+		if (!change) { error = 'Check charges and augment IDs.'; return; }
+		if (!confirm(`Edit item #${expected.item_id} in slot ${expected.slot_id}: ${JSON.stringify(change)}? The character must stay logged out. Removed or replaced augments are destroyed.`)) return;
+		busy = true;
+		error = message = '';
+		try {
+			const answer = await api.call<{ message: string }>('POST repair/item/edit', {
+				body: { character, slot: Number(expected.slot_id), expected, change, reason: editReason.trim() },
+			});
+			message = answer.message;
+			expected = null;
+			editReason = '';
+		} catch (e) { error = errorText(e); }
+		finally { busy = false; }
 	}
 </script>
 
@@ -191,13 +239,33 @@
 		</form>
 
 		<form class="panel" onsubmit={(e) => { e.preventDefault(); void addItem(); }}>
-			<h4>Add inventory item (first empty general slot)</h4>
+			<h4>Add inventory item</h4>
 			<div class="row">
 				<label>Item ID <input type="number" min="1" bind:value={addItemId} disabled={busy} /></label>
 				<label>Charges <input type="number" min="-1" max="32766" bind:value={addCharges} disabled={busy} /></label>
+				<label>Destination <select bind:value={addWhere}><option value="general">General inventory</option><option value="bank">Personal bank</option></select></label>
 				<label>Reason <input bind:value={addReason} disabled={busy} /></label>
 				<button disabled={busy || !addReady}>Add item</button>
 			</div>
 		</form>
+
+		<div class="panel">
+			<h4>Edit inventory item</h4>
+			<label>Slot <input type="number" min="0" max="32767" bind:value={editSlot} disabled={busy} /></label>
+			<button type="button" disabled={busy || editSlot === undefined} onclick={loadItem}>Read slot</button>
+			{#if expected}
+				<p>Item #{expected.item_id} in slot {expected.slot_id}. Removed or replaced augments are destroyed.</p>
+				<form onsubmit={(e) => { e.preventDefault(); void editItem(); }}>
+					<label><input type="checkbox" bind:checked={changeCharges} /> Change charges</label>
+					<label>Charges <input type="number" min="-1" max="32766" bind:value={editCharges} disabled={!changeCharges || busy} /></label>
+					<label><input type="checkbox" bind:checked={changeAugments} /> Change augments</label>
+					{#each augmentFields as field, i (field)}
+						<label>Augment {i + 1} <input type="number" min="0" bind:value={editAugments[i]} disabled={!changeAugments || busy} /></label>
+					{/each}
+					<label>Reason <input bind:value={editReason} disabled={busy} /></label>
+					<button disabled={busy || !validReason(editReason) || (!changeCharges && !changeAugments)}>Save item</button>
+				</form>
+			{/if}
+		</div>
 	{/if}
 </section>

@@ -343,6 +343,9 @@ namespace EQ
 
 		uint32 ConvertAugTypeToAugTypeBit(uint8 aug_type);
 		uint8 ConvertAugTypeBitToAugType(uint32 aug_type_bit);
+		bool IsAugmentRestricted(uint8 item_type, uint32 augment_restriction);
+		bool AugmentTypeFitsSocket(uint32 augment_type, uint8 socket_type, bool visible, bool allow_invisible);
+		bool AugmentWearSlotsOverlap(uint32 item_slots, uint32 augment_slots);
 
 	} /*item*/
 

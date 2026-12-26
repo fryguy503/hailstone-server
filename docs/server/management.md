@@ -5,9 +5,22 @@ character's keyring entries with item names from content. With `players.manage` 
 adds or removes keyring entries, `POST repair/item/remove` deletes a single inventory row only when it still
 holds the expected item ID (refusing non-empty bags and recording the full removed row in the audit log), and
 `POST repair/item/add` places an item into the first empty general inventory slot (23–32, refusing unknown,
-retired or conflicting lore items and validating stack or charge limits). Because zones hold inventory and
+retired or conflicting lore items and validating stack or charge limits). Set `where` to `bank` to use the
+first free personal bank slot (2000–2023). The default is `general`. `GET repair/items?character=<id>&slot=<slot>`
+reads every stored column in the selected inventory row. `POST repair/item/edit` requires that full row as
+`expected` and accepts charges and six augment IDs in `change`. Removed or replaced augments are destroyed.
+Container, evolving and custom-data items are refused. Because zones hold inventory and
 keyring state in memory, every write requires a reason and is refused while world reports the character online
 or its online lease is live.
+
+**Offline quest progress repairs.** The selected character's Quest progress panel reads personal buckets and
+quest globals (`GET repair/progress?character=<id>`). With `players.read` and `players.manage`, operators may
+set or delete a row using `POST repair/bucket/set`, `repair/bucket/delete`, `repair/global/set` or
+`repair/global/delete`. Each write requires a reason, an offline character and the expected row (null for
+creation). Only the selected character's own buckets and globals are editable. Bucket expiry 0 means permanent.
+Global expiry NULL means permanent and 0 means expired. Nested bucket data can be edited as JSON in its parent
+row. Invalid JSON is warned about, and changing quest values can break quests. Audit entries record value
+length and expiry without the value itself. Writes and audit records commit together.
 
 **Character move and restore.** `GET repair/character?character=<id>` (`players.read`) inspects a character's
 saved zone, coordinates, deletion state and stripped original name. Moving an active character to a zone's

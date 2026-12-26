@@ -75,6 +75,13 @@ export const ROUTES = [
 	'POST repair/keys',
 	'POST repair/item/remove',
 	'POST repair/item/add',
+	'GET repair/items',
+	'POST repair/item/edit',
+	'GET repair/progress',
+	'POST repair/bucket/set',
+	'POST repair/bucket/delete',
+	'POST repair/global/set',
+	'POST repair/global/delete',
 	'GET repair/character',
 	'POST repair/character/move',
 	'POST repair/character/restore',
@@ -1651,6 +1658,7 @@ export interface RepairItemRemoveAnswer {
 
 export interface RepairItemAddRequest {
 	character: number;
+	where?: 'general' | 'bank';
 	item_id: number;
 	charges: number;
 	reason: string;

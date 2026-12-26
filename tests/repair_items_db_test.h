@@ -309,6 +309,161 @@ inline void TestRepairItems(hs::control::WorkerContext& ctx)
 		503, "repair.keys.add", "refuse key add when content is unreadable", false, "failed");
 	Check(sql("RENAME TABLE repair_items_hidden TO items"), "restore items table");
 
+	// Full row compare-and-swap, personal bank, and charge/augment validation.
+	Check(sql("ALTER TABLE items ADD COLUMN IF NOT EXISTS itemtype INT DEFAULT 0,"
+	          "ADD COLUMN IF NOT EXISTS augrestrict INT DEFAULT 0,ADD COLUMN IF NOT EXISTS augtype INT DEFAULT 0,"
+	          "ADD COLUMN IF NOT EXISTS slots INT DEFAULT 1,ADD COLUMN IF NOT EXISTS evoitem INT DEFAULT 0,"
+	          "ADD COLUMN IF NOT EXISTS augslot1type INT DEFAULT 1,ADD COLUMN IF NOT EXISTS augslot1visible INT DEFAULT 1,"
+	          "ADD COLUMN IF NOT EXISTS augslot2type INT DEFAULT 1,ADD COLUMN IF NOT EXISTS augslot2visible INT DEFAULT 1,"
+	          "ADD COLUMN IF NOT EXISTS augslot3type INT DEFAULT 1,ADD COLUMN IF NOT EXISTS augslot3visible INT DEFAULT 1,"
+	          "ADD COLUMN IF NOT EXISTS augslot4type INT DEFAULT 1,ADD COLUMN IF NOT EXISTS augslot4visible INT DEFAULT 1,"
+	          "ADD COLUMN IF NOT EXISTS augslot5type INT DEFAULT 1,ADD COLUMN IF NOT EXISTS augslot5visible INT DEFAULT 1,"
+	          "ADD COLUMN IF NOT EXISTS augslot6type INT DEFAULT 1,ADD COLUMN IF NOT EXISTS augslot6visible INT DEFAULT 1"),
+		"seed augment definition columns");
+	Check(sql("UPDATE items SET augtype=1 WHERE id IN (920005,920006,920007)"), "seed lore augments");
+	Check(sql("UPDATE items SET augtype=2 WHERE id=920003"), "seed wrong type augment");
+	const auto readItem = [&](int slot) {
+		auto res = hs::control::api::RepairItemsRead(ctx, 1, slot);
+		Check(res.status == 200, "read full item");
+		return TestJson::parse(res.body).at("rows").at(0);
+	};
+	const auto edit = [&](int slot, TestJson expected, TestJson changes, bool online = false) {
+		return hs::control::api::RepairItemEdit(ctx, {{"character",1},{"slot",slot},{"expected",expected},
+			{"change",changes},{"reason","fixture edit"}}, entry("repair.item.edit","inventory"), 15, online);
+	};
+	auto stack = readItem(24);
+	Check(stack.size() == 17, "all inventory columns returned");
+	Check(edit(24, stack, {{"charges", 10}}, true).status == 409, "world online blocks edit");
+	Check(edit(24, stack, {{"charges", 0}}).status == 400, "zero stack edit refused");
+	Check(edit(24, stack, {{"charges", 21}}).status == 400, "oversize stack edit refused");
+	Check(edit(24, stack, {{"charges", 10}}).status == 200, "valid stack edit");
+	Check(edit(24, stack, {{"charges", 11}}).status == 409, "stale full row refused");
+	stack = readItem(24);
+	Check(sql("UPDATE inventory SET color=123 WHERE character_id=1 AND slot_id=24"),"change unrelated row field");
+	Check(edit(24,stack,{{"charges",11}}).status == 409,"stale color refuses edit");
+	Check(sql("UPDATE inventory SET custom_data='custom' WHERE character_id=1 AND slot_id=24"),"seed custom data");
+	Check(edit(24,readItem(24),{{"charges",11}}).status == 400,"custom data refused");
+	Check(sql("UPDATE inventory SET custom_data='' WHERE character_id=1 AND slot_id=24"),"clear custom data");
+	Check(sql("UPDATE items SET evoitem=1 WHERE id=920002"),"seed evolving definition");
+	Check(edit(24,readItem(24),{{"charges",11}}).status == 400,"evolving item refused");
+	Check(sql("UPDATE items SET evoitem=0 WHERE id=920002"),"clear evolving definition");
+	Check(edit(23, readItem(23), {{"charges", 0}}).status == 400, "plain charge change refused");
+	Check(edit(25, readItem(25), {{"charges", 1}}).status == 400, "unlimited charge change refused");
+	Check(sql("INSERT INTO inventory(character_id,slot_id,item_id,charges) VALUES(1,2000,920003,5)"), "seed bank charged item");
+	Check(edit(2000, readItem(2000), {{"charges",6}}).status == 400, "finite charge overflow refused");
+	Check(edit(2000, readItem(2000), {{"charges",0}}).status == 200, "finite charge edit");
+	Check(edit(2000, readItem(2000), {{"charges",-1}}).status == 400, "finite charge cannot become unlimited");
+	Check(sql("UPDATE inventory SET charges=0 WHERE character_id=1 AND slot_id=25"), "seed damaged unlimited charges");
+	Check(edit(25, readItem(25), {{"charges",-1}}).status == 200, "unlimited sentinel edit");
+	Check(one("SELECT charges FROM inventory WHERE character_id=1 AND slot_id=25") == "32767", "edit stores sentinel");
+	Check(edit(23, readItem(23), {{"augments",TestJson::array({920003,0,0,0,0,0})}}).status == 400, "wrong augment type refused");
+	Check(sql("UPDATE inventory SET slot_id=2001 WHERE character_id=1 AND item_id=920005"), "move lore item to bank");
+	Check(edit(23, readItem(23), {{"augments",TestJson::array({920005,0,0,0,0,0})}}).status == 409, "bank lore blocks augment");
+	Check(sql("UPDATE inventory SET augment_one=920007 WHERE character_id=1 AND slot_id=2000"), "seed bank augment");
+	Check(sql("DELETE FROM inventory WHERE character_id=1 AND item_id=920006"), "remove standalone lore group item");
+	Check(edit(23, readItem(23), {{"augments",TestJson::array({920006,0,0,0,0,0})}}).status == 409, "bank augment lore blocks edit");
+	Check(sql("UPDATE inventory SET augment_one=0 WHERE character_id=1 AND slot_id=2000"), "clear bank augment");
+	Check(edit(23, readItem(23), {{"augments",TestJson::array({920006,0,0,0,0,0})}}).status == 200, "valid augment edit");
+	Check(edit(23, readItem(23), {{"augments",TestJson::array({0,0,0,0,0,0})}}).status == 200, "destroy augment");
+	Check(sql("INSERT INTO inventory(character_id,slot_id,item_id,charges) VALUES(1,26,920008,1),(1,4610,920001,1)"), "seed filled bag");
+	Check(edit(26, readItem(26), {{"charges",0}}).status == 400 &&
+	      one("SELECT item_id FROM inventory WHERE character_id=1 AND slot_id=4610") == "920001", "bag contents untouched");
+	for (int i = 2002; i <= 2023; ++i) {
+		auto res = callAdd({{"character",1},{"item_id",920001},{"charges",1},{"where","bank"},{"reason","fill bank"}});
+		Check(res.status == 200 && TestJson::parse(res.body)["slot"] == i, "first free personal bank slot");
+	}
+	refuseAdd({{"character",1},{"item_id",920001},{"charges",1},{"where","bank"},{"reason","full bank"}},409,"bank full");
+
+	// Quest progress fixtures use the same primary keys as the player tables.
+	Check(sql("CREATE TABLE data_buckets(id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,`key` VARCHAR(100),`value` TEXT,"
+	          "expires INT UNSIGNED,account_id BIGINT UNSIGNED,character_id BIGINT UNSIGNED,npc_id INT,bot_id INT,"
+	          "zone_id INT,instance_id INT,UNIQUE KEY (`key`,character_id,npc_id,bot_id,account_id,zone_id,instance_id)) ENGINE=InnoDB"),
+		"create repair buckets");
+	Check(sql("CREATE TABLE quest_globals(charid INT,npcid INT,zoneid INT,name VARCHAR(64),`value` VARCHAR(128),expdate INT NULL,"
+	          "PRIMARY KEY(charid,npcid,zoneid,name)) ENGINE=InnoDB"), "create repair globals");
+	const auto progress = [&](TestJson body, bool globals, bool remove, bool online = false) {
+		return hs::control::api::RepairProgress(ctx, body, entry("repair.progress",globals ? "quest_globals" : "data_buckets"),
+			globals, remove, 15, online);
+	};
+	const auto readProgress = [&] {
+		auto res = hs::control::api::RepairProgressRead(ctx, 1);
+		Check(res.status == 200, "read quest progress");
+		return TestJson::parse(res.body);
+	};
+	TestJson bucket = {{"character",1},{"key","quest"},{"expected",nullptr},{"value","fixture-private-value"},{"expires","0"},{"reason","fixture"}};
+	Check(progress(bucket,false,false,true).status == 409,"world online blocks bucket");
+	Check(progress(bucket,false,false).status == 200,"create bucket");
+	Check(progress(bucket,false,false).status == 409,"stale absent bucket refused");
+	bucket["expected"] = readProgress()["buckets"][0];
+	bucket["value"] = "updated private value";
+	Check(progress(bucket,false,false).status == 200,"update bucket");
+	Check(progress(bucket,false,false).status == 409,"stale bucket value refused");
+	Check(sql("UPDATE data_buckets SET expires=1 WHERE character_id=1"),"expire bucket");
+	bucket["expected"] = readProgress()["buckets"][0];
+	Check(bucket["expected"]["expires"] == "1" && progress(bucket,false,false).status == 200,"repair expired bucket");
+	bucket["expected"] = readProgress()["buckets"][0];
+	bucket.erase("value"); bucket.erase("expires");
+	Check(progress(bucket,false,true).status == 200,"delete bucket");
+	Check(sql("INSERT INTO data_buckets VALUES(100,'account','private',0,1,0,0,0,0,0)"),"seed account scope");
+	bucket["key"] = "account";
+	bucket["expected"] = {{"id","100"},{"key","account"},{"value","private"},{"expires","0"}};
+	Check(progress(bucket,false,true).status == 409,"account scope refused");
+	Check(sql("INSERT INTO data_buckets VALUES"
+	          "(101,'scope','private',0,0,0,1,0,0,0),(102,'scope','private',0,0,0,0,1,0,0),"
+	          "(103,'scope','private',0,0,0,0,0,1,0),(104,'scope','private',0,0,0,0,0,0,0),"
+	          "(105,'scope','private',0,0,2,0,0,0,0),(106,'scope','private',0,1,1,0,0,0,0)"),
+		"seed disallowed scopes");
+	bucket["key"] = "scope";
+	for (int id = 101; id <= 106; ++id) {
+		bucket["expected"] = {{"id",std::to_string(id)},{"key","scope"},{"value","private"},{"expires","0"}};
+		Check(progress(bucket,false,true).status == 409,"noncharacter or other character bucket refused");
+	}
+	TestJson global = {{"character",1},{"key","quest"},{"npcid",0},{"zoneid",0},{"expected",nullptr},
+		{"value","fixture-private-value"},{"expires",nullptr},{"reason","fixture"}};
+	Check(progress(global,true,false).status == 200,"create permanent global");
+	global["expected"] = readProgress()["globals"][0];
+	Check(global["expected"]["expires"].is_null(),"global NULL expiry permanent");
+	global["expires"] = "0";
+	Check(progress(global,true,false).status == 200,"set expired global");
+	global["expected"] = readProgress()["globals"][0];
+	Check(global["expected"]["expires"] == "0","global zero distinct from NULL");
+	global.erase("value"); global.erase("expires");
+	Check(progress(global,true,true).status == 200,"delete global");
+	Check(sql("INSERT INTO quest_globals VALUES(0,0,0,'quest','private',NULL)"),"create shared global");
+	global["character"] = 0;
+	Check(progress(global,true,true).status == 400,"shared global refused");
+	global["character"] = 1;
+	Check(one("SELECT COUNT(*) FROM hs_audit_log WHERE action='repair.progress' AND "
+	          "(COALESCE(`before`,'') LIKE '%private%' OR COALESCE(`after`,'') LIKE '%private%')") == "0","audit omits values");
+
+	Check(sql("REPLACE INTO hs_holders(holder_id,kind,epoch,machine,pid,build,started_at,heartbeat_at) "
+	          "VALUES('repair-items-zone',2,1,'fixture',1,'fixture',NOW(3),NOW(3))"), "seed repair holder again");
+	Check(sql("INSERT INTO hs_character_online(character_id,account_id,state,holder_id,holder_epoch,lease_token,"
+	          "zone_id,instance_id,session_id,acquired_at,updated_at) VALUES(1,1,1,'repair-items-zone',1,1,1,0,1,NOW(3),NOW(3))"),
+		"seed repair live lease again");
+	Check(edit(24,readItem(24),{{"charges",11}}).status == 409,"lease blocks item edit");
+	global["expected"] = nullptr; global["value"] = "private"; global["expires"] = nullptr;
+	Check(progress(global,true,false).status == 409,"lease blocks quest progress");
+	bucket = {{"character",1},{"key","lease"},{"expected",nullptr},{"value","private"},{"expires","0"},{"reason","fixture"}};
+	Check(progress(bucket,false,false).status == 409,"lease blocks bucket");
+	Check(sql("DELETE FROM hs_character_online WHERE character_id=1"),"clear repair lease");
+	Check(sql("DELETE FROM hs_holders WHERE holder_id='repair-items-zone'"),"clear repair holder");
+
+	const std::string trigger = std::string(hs::db::Split() ? "fixture_logs." : "") + "repair_reject_audit";
+	Check(ctx.db.QueryDatabase("CREATE TRIGGER " + trigger + " BEFORE INSERT ON hs_audit_log FOR EACH ROW "
+		"SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture audit failure'").Success(),"reject repair audit");
+	const auto before = readItem(24);
+	Check(edit(24,before,{{"charges",11}}).status == 503 && readItem(24) == before,"audit failure rolls back edit");
+	Check(progress(global,true,false).status == 503 && readProgress()["globals"].empty(),"audit failure rolls back progress");
+	Check(progress(bucket,false,false).status == 503 && readProgress()["buckets"].empty(),"audit failure rolls back bucket");
+	Check(ctx.db.QueryDatabase("DROP TRIGGER " + trigger).Success(),"restore repair audit");
+	Check(sql("DROP TABLE data_buckets"),"drop repair buckets");
+	Check(sql("DROP TABLE quest_globals"),"drop repair globals");
+	Check(sql("ALTER TABLE items DROP COLUMN itemtype,DROP COLUMN augrestrict,DROP COLUMN augtype,DROP COLUMN slots,DROP COLUMN evoitem,"
+	          "DROP COLUMN augslot1type,DROP COLUMN augslot1visible,DROP COLUMN augslot2type,DROP COLUMN augslot2visible,"
+	          "DROP COLUMN augslot3type,DROP COLUMN augslot3visible,DROP COLUMN augslot4type,DROP COLUMN augslot4visible,"
+	          "DROP COLUMN augslot5type,DROP COLUMN augslot5visible,DROP COLUMN augslot6type,DROP COLUMN augslot6visible"),"restore item columns");
+
 	// Clean up everything this test added, leaving the fixture as it was found.
 	Check(sql("DELETE FROM keyring WHERE char_id=1"), "clean repair keyring");
 	Check(sql("DELETE FROM inventory WHERE character_id=1"), "clean repair inventory");

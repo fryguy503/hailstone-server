@@ -31,6 +31,12 @@ http::Response RepairZoneFlags(WorkerContext& ctx, const json& input, hs::audit:
 http::Response RepairKeysRead(WorkerContext& ctx, uint32_t character);
 http::Response RepairKeys(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
 	uint32_t holder_dead_s, bool online_in_world);
+http::Response RepairProgressRead(WorkerContext& ctx, uint32_t character);
+http::Response RepairProgress(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	bool globals, bool remove, uint32_t holder_dead_s = 15, bool online_in_world = false);
+http::Response RepairItemsRead(WorkerContext& ctx, uint32_t character, int slot = -1);
+http::Response RepairItemEdit(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	uint32_t holder_dead_s = 15, bool online_in_world = false);
 http::Response RepairItemRemove(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
 	uint32_t holder_dead_s, bool online_in_world);
 http::Response RepairItemAdd(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
