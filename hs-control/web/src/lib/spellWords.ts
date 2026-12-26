@@ -9,15 +9,16 @@ export const DEFAULT_PREVIEW_LEVEL = 60;
 
 export type EffectValue =
 	| { kind: 'fixed'; value: number }
-	| { kind: 'tick'; base: number; max: number; step: number; grows: boolean; text: string }
-	| { kind: 'random'; min: number; max: number; negative: boolean; text: string }
+	| { kind: 'tick'; base: number; max: number; step: number; text: string }
+	| { kind: 'random'; min: number; max: number; text: string }
 	| { kind: 'hp'; base: number; text: string }
-	| { kind: 'unknown'; formula: number; base: number; max: number; text: string };
+	| { kind: 'unknown'; formula: number; base: number; max: number; value: number; text: string };
 
 export interface SpellSlotContext {
 	isBuff?: boolean;
 	teleportZone?: string;
-	goodEffect?: number;
+	beneficial?: boolean;
+	durationCap?: number;
 }
 
 export interface SlotSummary {
@@ -60,21 +61,36 @@ export function calcSpellEffectValue(
 	level: number,
 ): EffectValue {
 	const ubase = Math.abs(base);
-	// Negative max smaller than base means values scale downward (e.g. snares).
+	// A nonzero max below base makes the server scale downward.
 	const updownsign = max < base && max !== 0 ? -1 : 1;
 
+	// The server clamps the signed intermediate result before correcting its sign.
+	const clampAndSign = (result: number): number => {
+		if (max !== 0) {
+			result = updownsign === 1 ? Math.min(result, max) : Math.max(result, max);
+		}
+		return base < 0 && result > 0 ? -result : result;
+	};
+
 	const tickEffect = (step: number): EffectValue => {
-		const grows = base < 0;
-		const cap = max !== 0 ? ` up to ${Math.abs(max)}` : '';
-		const verb = grows ? 'grows each tick' : 'fades each tick';
+		// Elapsed ticks are max(duration - max(remaining - 1, 0), 0) on the server.
+		const start = updownsign * ubase;
+		const direction = updownsign === 1 ? 'decreases' : 'increases';
+		const cap = max === 0 ? '' : `, clamped to a ${updownsign === 1 ? 'maximum' : 'minimum'} of ${max}`;
+		const sign = base < 0 ? ', positive results become negative' : '';
 		return {
 			kind: 'tick',
 			base,
 			max,
 			step,
-			grows,
-			text: `${verb} from ${ubase} by ${step} per tick${cap}`,
+			text: `depends on ticks remaining: raw value ${start} ${direction} by ${step} per elapsed tick${cap}${sign}; value at zero elapsed ticks ${clampAndSign(start)}`,
 		};
+	};
+
+	const signedRange = (a: number, b: number): [number, number] => {
+		const first = clampAndSign(a);
+		const last = clampAndSign(b);
+		return [Math.min(first, last), Math.max(first, last)];
 	};
 
 	let result: number;
@@ -147,15 +163,12 @@ export function calcSpellEffectValue(
 		case 122:
 			return tickEffect(12);
 		case 123: {
-			const hi = Math.abs(max);
-			const lo = Math.min(ubase, hi);
-			const top = Math.max(ubase, hi);
+			const [lo, hi] = signedRange(ubase, Math.abs(max));
 			return {
 				kind: 'random',
 				min: lo,
-				max: top,
-				negative: base < 0,
-				text: `a random amount between ${lo} and ${top}`,
+				max: hi,
+				text: `a random signed value between ${lo} and ${hi}`,
 			};
 		}
 		case 124:
@@ -185,10 +198,14 @@ export function calcSpellEffectValue(
 		case 132:
 			result = ubase + (level > 50 ? updownsign * 25 * (level - 50) : 0);
 			break;
-		case 137:
-			return { kind: 'hp', base, text: `scales with missing HP (up to ${ubase})` };
-		case 138:
-			return { kind: 'hp', base, text: `scales with current HP (base ${ubase})` };
+		case 137: {
+			const [lo, hi] = signedRange(0, ubase);
+			return { kind: 'hp', base, text: `scales with missing HP (signed value ${lo} to ${hi})` };
+		}
+		case 138: {
+			const [lo, hi] = signedRange(0, -ubase);
+			return { kind: 'hp', base, text: `scales with current HP up to half maximum HP (signed value ${lo} to ${hi})` };
+		}
 		case 139:
 			result = ubase + (level > 30 ? idiv(level - 30, 2) : 0);
 			break;
@@ -221,6 +238,7 @@ export function calcSpellEffectValue(
 			} else {
 				return {
 					kind: 'unknown',
+					value: clampAndSign(0),
 					formula,
 					base,
 					max,
@@ -230,19 +248,7 @@ export function calcSpellEffectValue(
 			break;
 	}
 
-	if (max !== 0) {
-		if (updownsign === 1) {
-			if (result > max) result = max;
-		} else {
-			if (result < max) result = max;
-		}
-	}
-
-	if (base < 0 && result > 0) {
-		result = -result;
-	}
-
-	return { kind: 'fixed', value: result };
+	return { kind: 'fixed', value: clampAndSign(result) };
 }
 
 /** Matches CalcBuffDuration_formula in zone/spells.cpp. Returns ticks, or -1 (permanent), -4 (aura). */
@@ -304,7 +310,7 @@ export function calcBuffDuration(level: number, formula: number, durationCap: nu
 			break;
 	}
 
-	if (durationCap > 0 && durationCap < temp) {
+	if (durationCap !== 0 && durationCap < temp) {
 		temp = durationCap;
 	}
 	return temp;
@@ -326,7 +332,7 @@ export function formatTicks(ticks: number): string {
 	return `${ticks} ${unit} (${parts.join(' ')})`;
 }
 
-/** Blank slots (254) and CHA spacers (10 with zero base and formula 100 or all-zero values) are skipped. */
+/** Blank slots (254) and CHA spacers (10 with zero base and formula 100) are skipped. */
 export function isBlankSlot(slot: SpellSlot): boolean {
 	const raw = slot.effectId.trim();
 	if (raw === '') return true;
@@ -335,10 +341,8 @@ export function isBlankSlot(slot: SpellSlot): boolean {
 	if (id === BLANK_SPELL_EFFECT) return true;
 	if (id === 10) {
 		const base = parseIntOr(slot.base, 0);
-		const limit = parseIntOr(slot.limit, 0);
-		const max = parseIntOr(slot.max, 0);
 		const formula = parseIntOr(slot.formula, 100);
-		if (base === 0 && (formula === 100 || (formula === 0 && limit === 0 && max === 0))) {
+		if (base === 0 && formula === 100) {
 			return true;
 		}
 	}
@@ -449,12 +453,8 @@ function formatPctRange(base: number, limit: number): string {
 	return `${base}%`;
 }
 
-function formatSignedPctRange(base: number, limit: number): string {
-	const fmt = (n: number) => (n > 0 ? `+${n}%` : `${n}%`);
-	if (limit !== 0 && limit !== base) {
-		return `${fmt(base)} to ${fmt(limit)}`;
-	}
-	return fmt(base);
+function formatModernFocus(base: number, limit: number): string {
+	return `${formatPctRange(base, limit)} (modern focus; base ${base}, limit ${limit}; classic focus ignores limit)`;
 }
 
 function skillLabel(limit: number): string {
@@ -497,9 +497,7 @@ function signedVerb(
 		const verb = ev.value < 0 ? negVerb : posVerb;
 		return `${verb} ${Math.abs(ev.value)}${unit}${tail}.`;
 	}
-	const isNeg = (ev.kind === 'tick' && ev.base < 0) || (ev.kind === 'random' && ev.negative) || (ev.kind === 'hp' && ev.base < 0);
-	const verb = isNeg ? negVerb : posVerb;
-	return `${verb} ${ev.text}${unit}${tail}.`;
+	return `${posVerb} or ${negVerb.toLowerCase()}${unit} (${ev.text})${tail}.`;
 }
 
 /** One plain sentence describing a spell effect slot at the given caster level, or null for blank slots. */
@@ -517,7 +515,12 @@ export function describeSlot(
 	const max = parseIntOr(slot.max, 0);
 	const formula = parseIntOr(slot.formula, 100);
 	const ev = calcSpellEffectValue(formula, base, max, lvl);
-	const val = ev.kind === 'fixed' ? ev.value : base;
+	const rawFields = `${effectLabel(id)} (${slot.effectId.trim()}): base ${base}, limit ${limit}, max ${max}`;
+	const formulaFields = `${rawFields}, formula ${formula}`;
+	// These effects use the formula field as a stack size or slot index.
+	if (ev.kind === 'unknown' && ![32, 109, 148, 149].includes(id)) {
+		return `${formulaFields} (unrecognized formula).`;
+	}
 	const perTick = context.isBuff ? ' per tick' : '';
 	const zone = context.teleportZone?.trim() ?? '';
 
@@ -529,8 +532,7 @@ export function describeSlot(
 				if (ev.value < 0) return `Deals ${Math.abs(ev.value)} damage${perTick}${restrict}.`;
 				return `${context.isBuff ? 'Restores' : 'Heals for'} ${ev.value} HP${perTick}${restrict}.`;
 			}
-			if (base < 0) return `Deals damage (${ev.text})${perTick}${restrict}.`;
-			return `${context.isBuff ? 'Restores' : 'Heals'} HP (${ev.text})${perTick}${restrict}.`;
+			return `Changes HP (${ev.text})${perTick}${restrict}.`;
 		}
 		case 79: {
 			const restrict = limit > 0 ? ` (target restriction ${limit})` : '';
@@ -538,15 +540,14 @@ export function describeSlot(
 				if (ev.value < 0) return `Deals ${Math.abs(ev.value)} damage immediately${restrict}.`;
 				return `Heals for ${ev.value} HP immediately${restrict}.`;
 			}
-			if (base < 0) return `Deals damage immediately (${ev.text})${restrict}.`;
-			return `Heals HP immediately (${ev.text})${restrict}.`;
+			return `Changes HP immediately (${ev.text})${restrict}.`;
 		}
 		case 100:
 			return ev.kind === 'fixed'
 				? `Heals for ${ev.value} HP per tick.`
 				: `Heals over time (${ev.text}) per tick.`;
 		case 101:
-			return `Completely heals target (up to ${7500 * val} HP).`;
+			return ev.kind === 'fixed' ? `Completely heals target (up to ${7500 * ev.value} HP).` : formulaFields;
 		case 147: {
 			const cap = max !== 0 ? ` (up to ${Math.abs(max)} HP)` : '';
 			if (base < 0) return `Deals ${Math.abs(base)}% of max HP as damage${cap}.`;
@@ -558,7 +559,7 @@ export function describeSlot(
 					? `Deals ${Math.abs(ev.value)} bard AE damage per tick while target is stationary.`
 					: `Heals for ${ev.value} HP per tick (bard AE).`;
 			}
-			return `Bard AE ${base < 0 ? 'damage' : 'heal'} per tick (${ev.text}).`;
+			return `Bard AE HP change per tick (${ev.text}).`;
 
 		// AC & ATK
 		case 1:
@@ -611,7 +612,7 @@ export function describeSlot(
 		case 50:
 			return statDelta('Magic resist', ev);
 		case 111:
-			return statDelta('all resists (except Physical)', ev);
+			return statDelta('Magic, Fire, Cold, Poison and Disease resists', ev);
 		case 370:
 			return statDelta('Corruption resist', ev);
 
@@ -656,23 +657,23 @@ export function describeSlot(
 			}
 			return `Modifies overhaste (${ev.text}).`;
 		case 371:
-			return `Decreases attack speed by ${Math.abs(val)}% (unmitigated slow).`;
+			return ev.kind === 'fixed' ? `Decreases attack speed by ${Math.abs(ev.value)}% (stackable slow).` : formulaFields;
 
 		// Invisibility & vision & utility
 		case 12:
-			return `Grants invisibility (level ${val}).`;
+			return ev.kind === 'fixed' ? `Grants invisibility (level ${ev.value}).` : formulaFields;
 		case 28:
-			return `Grants invisibility versus undead (level ${val}).`;
+			return ev.kind === 'fixed' ? `Grants invisibility versus undead (level ${ev.value}).` : formulaFields;
 		case 29:
-			return `Grants invisibility versus animals (level ${val}).`;
+			return ev.kind === 'fixed' ? `Grants invisibility versus animals (level ${ev.value}).` : formulaFields;
 		case 314:
-			return `Grants fixed-duration invisibility (level ${val}).`;
+			return ev.kind === 'fixed' ? `Grants fixed-duration invisibility (level ${ev.value}).` : formulaFields;
 		case 315:
-			return `Grants fixed-duration invisibility versus undead (level ${val}).`;
+			return ev.kind === 'fixed' ? `Grants fixed-duration invisibility versus undead (level ${ev.value}).` : formulaFields;
 		case 316:
-			return `Grants fixed-duration invisibility versus animals (level ${val}).`;
+			return ev.kind === 'fixed' ? `Grants fixed-duration invisibility versus animals (level ${ev.value}).` : formulaFields;
 		case 13:
-			return `Grants see invisible (level ${val}).`;
+			return ev.kind === 'fixed' ? `Grants see invisible (level ${ev.value}).` : formulaFields;
 		case 14:
 			return 'Grants water breathing.';
 		case 57:
@@ -693,7 +694,7 @@ export function describeSlot(
 		}
 		case 64: {
 			const cap = max > 0 ? ` (up to level ${max})` : '';
-			return `Spins and stuns target for ${formatMs(val)}${cap}.`;
+			return ev.kind === 'fixed' ? `Spins and stuns target for ${formatMs(ev.value)}${cap}.` : formulaFields;
 		}
 		case 22:
 			return `Charms target${max > 0 ? ` up to level ${max}` : ''}.`;
@@ -704,13 +705,13 @@ export function describeSlot(
 		case 99:
 			return 'Roots target in place.';
 		case 18:
-			return 'Reduces NPC aggro radius (lull).';
+			return 'Lull (18): no standalone aggro-radius modification.';
 		case 20:
-			return context.goodEffect === 1 && !context.isBuff
+			return context.beneficial && context.durationCap === 0
 				? 'Cures blindness.'
-				: 'Blinds target (or cures blindness if beneficial and instant).';
+				: 'Blinds target.';
 		case 63:
-			return `Gives ${val}% base chance to wipe target's hate list (memory blur).`;
+			return ev.kind === 'fixed' ? `Gives ${ev.value}% base chance to wipe target's hate list (memory blur).` : formulaFields;
 		case 74:
 			return `Feigns death (${base}% base chance).`;
 		case 86:
@@ -720,35 +721,30 @@ export function describeSlot(
 
 		// Dispel & cures
 		case 27:
-			return `Dispels magic effects (level modifier ${val}).`;
+			return ev.kind === 'fixed' ? `Dispels magic effects (level modifier ${ev.value}).` : formulaFields;
 		case 154: {
 			const pct = base % 10 === 0 ? String(base / 10) : (base / 10).toFixed(1);
-			return `Dispels one detrimental effect (${pct}% chance).`;
+			return `Attempts to dispel one detrimental effect (${pct}% chance per eligible buff).`;
 		}
 		case 209: {
 			const pct = base % 10 === 0 ? String(base / 10) : (base / 10).toFixed(1);
-			return `Dispels one beneficial effect (${pct}% chance).`;
+			return `Attempts to dispel one beneficial effect (${pct}% chance per eligible buff).`;
 		}
 		case 291:
-			return `Removes up to ${base} detrimental ${plural(base, 'effect')} (excluding charm, fear and resurrection sickness).`;
+			return `Removes eligible detrimental effects from the first ${base} buff slots, excluding charm, fear, resurrection and revival sickness.`;
 		case 35:
-			return signedVerb(ev, 'Applies', 'Cures', ` disease ${plural(val, 'counter')}`);
+			return signedVerb(ev, 'Applies', 'Cures', ` disease ${ev.kind === 'fixed' ? plural(ev.value, 'counter') : 'counters'}`);
 		case 36:
-			return signedVerb(ev, 'Applies', 'Cures', ` poison ${plural(val, 'counter')}`);
+			return signedVerb(ev, 'Applies', 'Cures', ` poison ${ev.kind === 'fixed' ? plural(ev.value, 'counter') : 'counters'}`);
 		case 116:
-			return signedVerb(ev, 'Applies', 'Cures', ` curse ${plural(val, 'counter')}`);
+			return signedVerb(ev, 'Applies', 'Cures', ` curse ${ev.kind === 'fixed' ? plural(ev.value, 'counter') : 'counters'}`);
 		case 369:
-			return signedVerb(ev, 'Applies', 'Cures', ` corruption ${plural(val, 'counter')}`);
+			return signedVerb(ev, 'Applies', 'Cures', ` corruption ${ev.kind === 'fixed' ? plural(ev.value, 'counter') : 'counters'}`);
 
 		// Summons
-		case 32: {
-			const qty = formula > 1 && formula < 100 ? ` (qty ${formula})` : '';
-			return `Summons item #${base}${qty}.`;
-		}
-		case 109: {
-			const qty = formula > 1 && formula < 100 ? ` (qty ${formula})` : '';
-			return `Summons item #${base}${qty} into summoned bag.`;
-		}
+		case 32:
+		case 109:
+			return `Summons item #${base} (requested stack size ${formula}, if stackable).`;
 		case 33:
 			return `Summons a pet${zone ? ` (${zone})` : ''}.`;
 		case 71:
@@ -764,7 +760,7 @@ export function describeSlot(
 		case 82:
 			return "Summons target player to the caster's location.";
 		case 91:
-			return `Summons target's corpse in the same zone (up to level ${val}).`;
+			return ev.kind === 'fixed' ? `Summons target's corpse in the same zone (up to level ${ev.value}).` : formulaFields;
 		case 388:
 			return "Summons all of target's corpses to the current zone.";
 
@@ -772,7 +768,7 @@ export function describeSlot(
 		case 25:
 			return `Binds target's recall point${base > 1 ? ` (slot ${base})` : ''}.`;
 		case 26:
-			return `Returns caster to bind point${val < 100 ? ` (${val}% chance)` : ''}.`;
+			return ev.kind === 'fixed' ? `Returns target to bind point ${limit - 1} (${ev.value}% chance).` : formulaFields;
 		case 83:
 		case 145:
 			return `Teleports target to ${zone && zone !== 'same' ? zone : 'destination in the same zone'}.`;
@@ -797,7 +793,7 @@ export function describeSlot(
 			if (ev.kind === 'fixed') {
 				return ev.value < 0
 					? `Deals ${Math.abs(ev.value)} damage to melee attackers (damage shield).`
-					: `Modifies damage shield by +${ev.value}.`;
+					: `Heals melee attackers for ${ev.value} HP (positive damage shield).`;
 			}
 			return `Damage shield (${ev.text}).`;
 		case 121:
@@ -805,7 +801,9 @@ export function describeSlot(
 				? `Reverse damage shield of ${ev.value} per melee hit.`
 				: `Reverse damage shield (${ev.text}).`;
 		case 157:
-			return `Deals ${Math.abs(val)} damage to casters of incoming spells (spell damage shield).`;
+			return ev.kind === 'fixed' && ev.value < 0
+				? `Deals ${Math.abs(ev.value)} damage to casters of incoming spells (spell damage shield).`
+				: formulaFields;
 
 		// Runes & absorb
 		case 55:
@@ -819,21 +817,21 @@ export function describeSlot(
 		case 161: {
 			const perHit = limit > 0 ? ` (up to ${limit} per hit)` : '';
 			const total = max > 0 ? `, up to ${max} total` : '';
-			return `Mitigates ${val}% of incoming spell damage${perHit}${total}.`;
+			return ev.kind === 'fixed' ? `Mitigates ${ev.value}% of incoming spell damage${perHit}${total}.` : formulaFields;
 		}
 		case 162: {
 			const perHit = limit > 0 ? ` (up to ${limit} per hit)` : '';
 			const total = max > 0 ? `, up to ${max} total` : '';
-			return `Mitigates ${val}% of incoming melee damage${perHit}${total}.`;
+			return ev.kind === 'fixed' ? `Mitigates ${ev.value}% of incoming melee damage${perHit}${total}.` : formulaFields;
 		}
 		case 163:
-			return `Absorbs ${val} melee or spell ${plural(val, 'hit')}${max > 0 ? ` (up to ${max} damage)` : ''}.`;
+			return ev.kind === 'fixed' ? `Absorbs ${ev.value} melee or spell ${plural(ev.value, 'hit')}${max > 0 ? ` (up to ${max} damage)` : ''}.` : formulaFields;
 		case 329:
-			return `Absorbs ${val}% of incoming damage using mana.`;
+			return ev.kind === 'fixed' ? `Absorbs ${ev.value}% of incoming damage using mana.` : formulaFields;
 		case 450: {
 			const perTickCap = limit > 0 ? ` (up to ${limit} per tick)` : '';
 			const total = max > 0 ? `, up to ${max} total` : '';
-			return `Mitigates ${val}% of incoming DoT damage${perTickCap}${total}.`;
+			return ev.kind === 'fixed' ? `Mitigates ${ev.value}% of incoming DoT damage${perTickCap}${total}.` : formulaFields;
 		}
 
 		// Procs
@@ -858,9 +856,9 @@ export function describeSlot(
 		// Focus effects
 		case 124:
 		case 461:
-			return `Increases spell damage by ${formatPctRange(base, limit)}.`;
+			return `Increases spell damage by ${formatModernFocus(base, limit)}.`;
 		case 125:
-			return `Increases healing by ${formatPctRange(base, limit)}.`;
+			return `Increases healing by ${formatModernFocus(base, limit)}.`;
 		case 126:
 			return `Reduces target spell resist rate by ${formatPctRange(base, limit)}.`;
 		case 127:
@@ -870,22 +868,22 @@ export function describeSlot(
 		case 129:
 			return `Increases spell range by ${base}%.`;
 		case 130:
-			return `Modifies spell hate by ${formatSignedPctRange(base, limit)}.`;
+			return `Modifies spell hate by ${formatModernFocus(base, limit)}.`;
 		case 131:
-			return `Gives ${formatPctRange(base, limit)} chance to save spell reagents.`;
+			return `Chance to save spell reagents: ${formatModernFocus(base, limit)}.`;
 		case 132:
-			return `Reduces spell mana cost by ${formatPctRange(base, limit)}.`;
+			return `Reduces spell mana cost by ${formatModernFocus(base, limit)}.`;
 		case 286:
 		case 462:
-			return `Adds ${val} flat spell damage.`;
+			return `Adds ${base} flat spell damage.`;
 		case 287:
-			return `Increases spell duration by ${val} ${plural(val, 'tick')}.`;
+			return `Increases spell duration by ${base} ${plural(base, 'tick')}.`;
 		case 296:
 			return `Increases incoming spell damage taken by ${formatPctRange(base, limit)}.`;
 		case 310:
-			return `Reduces spell reuse time by ${formatMs(base)}.`;
+			return `Reduces spell reuse time by ${idiv(base, 1000)}s.`;
 		case 392:
-			return `Adds ${val} flat healing.`;
+			return `Adds ${base} flat healing.`;
 		case 399:
 			return `Gives ${base}% chance to twincast matching spells.`;
 
@@ -915,7 +913,7 @@ export function describeSlot(
 		case 144:
 			return `Focus limit: max cast time ${formatMs(base)}.`;
 		case 311:
-			return `Focus limit: ${base === 1 ? 'combat skills or procs only' : 'excludes combat skills and procs'}.`;
+			return `Focus limit: ${base === 1 ? 'requires both combat-skill and combat-proc classification' : 'excludes combat skills and procs'}.`;
 		case 348:
 			return `Focus limit: min mana cost ${base}.`;
 		case 385:
@@ -955,7 +953,7 @@ export function describeSlot(
 
 		// Avoidance & melee combat
 		case 168:
-			return statDelta('melee damage mitigation', ev, '%');
+			return statDelta('incoming melee damage', ev, '%');
 		case 172:
 			return statDelta('melee avoidance chance', ev, '%');
 		case 173:
@@ -967,13 +965,13 @@ export function describeSlot(
 		case 177:
 			return statDelta('double attack chance', ev, '%');
 		case 178:
-			return `Heals caster for ${val}% of melee damage dealt.`;
+			return ev.kind === 'fixed' ? `Heals caster for ${ev.value}% of melee damage dealt.` : formulaFields;
 		case 184:
 			return statDelta(`${skillLabel(limit)} hit chance`, ev, '%');
 		case 188:
 			return statDelta('block chance', ev, '%');
 		case 216:
-			return statDelta('melee accuracy', ev, '%');
+			return statDelta('melee accuracy rating', ev);
 		case 279:
 			return statDelta('flurry chance', ev, '%');
 		case 364:
@@ -991,7 +989,7 @@ export function describeSlot(
 			return `Attempts to save target from death (${kind} heal).`;
 		}
 		case 158:
-			return `Gives ${val}% chance to reflect detrimental spells.`;
+			return ev.kind === 'fixed' ? `Gives ${ev.value}% chance to reflect detrimental spells.` : formulaFields;
 
 		// Resurrection
 		case 81:
@@ -1004,7 +1002,7 @@ export function describeSlot(
 		// Stacking block / overwrite
 		case 148: {
 			const targetSlot = formula - 200;
-			return `Blocks new buffs with ${effectLabel(base)} (${base}) in slot ${targetSlot} if value is below ${max}.`;
+			return `Blocks new beneficial buffs with ${effectLabel(base)} (${base}) in slot ${targetSlot} if value is below ${max}.`;
 		}
 		case 149: {
 			const targetSlot = formula - 200;
@@ -1021,7 +1019,7 @@ export function describeSlot(
 		case 340:
 			return `Gives ${base}% chance to trigger spell #${limit}.`;
 		case 373:
-			return `Casts spell #${base} whenever this buff fades.`;
+			return `Casts spell #${base} on natural expiration or rune/hit-counter depletion.`;
 		case 374:
 			return `Gives ${base}% chance to also cast spell #${limit}.`;
 		case 475:
@@ -1040,9 +1038,7 @@ export function describeSlot(
 
 		// Generic honest fallback for remaining and unknown effects
 		default: {
-			const key = slot.effectId.trim();
-			const name = Object.hasOwn(spellEffects, key) ? spellEffects[key] : 'Unknown effect';
-			return `${name} (${key}): base ${base}, limit ${limit}, max ${max}`;
+			return ev.kind === 'fixed' ? rawFields : formulaFields;
 		}
 	}
 }
@@ -1056,7 +1052,8 @@ export function describeSpell(row: RowValues, level = DEFAULT_PREVIEW_LEVEL): Sp
 	const context: SpellSlotContext = {
 		isBuff,
 		teleportZone: row.teleport_zone ?? '',
-		goodEffect: parseIntOr(row.goodEffect, 0),
+		beneficial: isBeneficialSpell(row),
+		durationCap: cap,
 	};
 
 	const slots: SlotSummary[] = [];

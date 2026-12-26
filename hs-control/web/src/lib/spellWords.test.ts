@@ -94,30 +94,39 @@ describe('calcSpellEffectValue (zone/spell_effects.cpp)', () => {
 	it('describes tick-dependent, random, HP-ratio, and unknown formulas in words', () => {
 		expect(calcSpellEffectValue(122, -11, -255, 60)).toMatchObject({
 			kind: 'tick',
-			grows: true,
 			step: 12,
-			text: 'grows each tick from 11 by 12 per tick up to 255',
+			text: 'depends on ticks remaining: raw value -11 increases by 12 per elapsed tick, clamped to a minimum of -255, positive results become negative; value at zero elapsed ticks -11',
 		});
 		expect(calcSpellEffectValue(107, 20, 0, 60)).toMatchObject({
 			kind: 'tick',
-			grows: false,
 			step: 1,
+			text: 'depends on ticks remaining: raw value 20 decreases by 1 per elapsed tick; value at zero elapsed ticks 20',
 		});
 		expect(calcSpellEffectValue(1015, -5, 0, 60)).toMatchObject({
 			kind: 'tick',
 			step: 15,
-			grows: true,
+			text: 'depends on ticks remaining: raw value 5 decreases by 15 per elapsed tick, positive results become negative; value at zero elapsed ticks -5',
 		});
 		expect(calcSpellEffectValue(123, -10, 50, 60)).toMatchObject({
 			kind: 'random',
-			min: 10,
-			max: 50,
-			negative: true,
+			min: -50,
+			max: -10,
+			text: 'a random signed value between -50 and -10',
 		});
 		expect(calcSpellEffectValue(137, 100, 0, 60).kind).toBe('hp');
 		expect(calcSpellEffectValue(138, 100, 0, 60).kind).toBe('hp');
-		expect(calcSpellEffectValue(1999, 5, 10, 60).kind).toBe('unknown');
+		expect(calcSpellEffectValue(1999, 5, 10, 60)).toMatchObject({ kind: 'unknown', value: 0 });
+		expect(calcSpellEffectValue(1999, 5, 3, 60)).toMatchObject({ kind: 'unknown', value: 3 });
 	});
+	it.each([
+		[107, 1], [108, 2], [120, 5], [122, 12], [1001, 1], [1998, 998],
+	])('describes formula %i using elapsed tick progression', (formula, step) => {
+		expect(calcSpellEffectValue(formula, 20, 10, 60)).toMatchObject({
+			kind: 'tick',
+			text: `depends on ticks remaining: raw value -20 increases by ${step} per elapsed tick, clamped to a minimum of 10; value at zero elapsed ticks 10`,
+		});
+	});
+
 });
 
 describe('calcBuffDuration (zone/spells.cpp)', () => {
@@ -146,6 +155,7 @@ describe('calcBuffDuration (zone/spells.cpp)', () => {
 		[60, 51, 10, -4],
 		[60, 250, 0, 250],
 		[60, 250, 100, 100],
+		[60, 250, -2, -2],
 		[60, 99, 0, 0],
 	])('level %i, formula %i, cap %i => %i ticks', (level, formula, cap, expected) => {
 		expect(calcBuffDuration(level, formula, cap)).toBe(expected);
@@ -169,7 +179,7 @@ describe('describeSlot', () => {
 		['direct heal', makeSlot(0, 150, 0, 0, 100), 60, { isBuff: false }, 'Heals for 150 HP.'],
 		['DoT per tick', makeSlot(0, -50, 0, 0, 100), 60, { isBuff: true }, 'Deals 50 damage per tick.'],
 		['HP regen per tick', makeSlot(0, 12, 0, 0, 100), 60, { isBuff: true }, 'Restores 12 HP per tick.'],
-		['Splurt tick DoT', makeSlot(0, -11, 0, -255, 122), 60, { isBuff: true }, 'Deals damage (grows each tick from 11 by 12 per tick up to 255) per tick.'],
+		['Splurt tick DoT', makeSlot(0, -11, 0, -255, 122), 60, { isBuff: true }, 'Changes HP (depends on ticks remaining: raw value -11 increases by 12 per elapsed tick, clamped to a minimum of -255, positive results become negative; value at zero elapsed ticks -11) per tick.'],
 		['Heal over time', makeSlot(100, 250, 0, 0, 100), 60, { isBuff: true }, 'Heals for 250 HP per tick.'],
 		['Complete heal', makeSlot(101, 1, 0, 0, 100), 60, {}, 'Completely heals target (up to 7500 HP).'],
 		['AC buff', makeSlot(1, 30, 0, 0, 100), 60, {}, 'Increases AC by 30.'],
@@ -180,7 +190,7 @@ describe('describeSlot', () => {
 		['STR buff', makeSlot(4, 25, 0, 0, 100), 60, {}, 'Increases STR by 25.'],
 		['All stats buff', makeSlot(159, 15, 0, 0, 100), 60, {}, 'Increases all stats by 15.'],
 		['Resist fire', makeSlot(46, 40, 0, 0, 100), 60, {}, 'Increases Fire resist by 40.'],
-		['Resist all debuff', makeSlot(111, -30, 0, 0, 100), 60, {}, 'Decreases all resists (except Physical) by 30.'],
+		['Resist all debuff', makeSlot(111, -30, 0, 0, 100), 60, {}, 'Decreases Magic, Fire, Cold, Poison and Disease resists by 30.'],
 		['Mana regen', makeSlot(15, 10, 0, 0, 100), 60, { isBuff: true }, 'Restores 10 mana per tick.'],
 		['Endurance drain', makeSlot(189, -25, 0, 0, 100), 60, { isBuff: false }, 'Drains 25 endurance.'],
 		['Haste', makeSlot(11, 160, 0, 0, 100), 60, {}, 'Increases attack speed by 60% (haste).'],
@@ -193,15 +203,15 @@ describe('describeSlot', () => {
 		['Fear', makeSlot(23, 1, 0, 55, 100), 60, {}, 'Fears target up to level 55.'],
 		['Mez', makeSlot(31, 1, 0, 60, 100), 60, {}, 'Mesmerizes target up to level 60.'],
 		['Root', makeSlot(99, -10000, 0, 0, 100), 60, {}, 'Roots target in place.'],
-		['Dispel detrimental', makeSlot(154, 950, 0, 0, 100), 60, {}, 'Dispels one detrimental effect (95% chance).'],
+		['Dispel detrimental', makeSlot(154, 950, 0, 0, 100), 60, {}, 'Attempts to dispel one detrimental effect (95% chance per eligible buff).'],
 		['Cure poison', makeSlot(36, -16, 0, 0, 100), 60, {}, 'Cures 16 poison counters.'],
 		['Apply disease', makeSlot(35, 9, 0, 0, 100), 60, {}, 'Applies 9 disease counters.'],
-		['Summon item', makeSlot(32, 13006, 0, 0, 20), 60, {}, 'Summons item #13006 (qty 20).'],
+		['Summon item', makeSlot(32, 13006, 0, 0, 20), 60, {}, 'Summons item #13006 (requested stack size 20, if stackable).'],
 		['Summon pet', makeSlot(33, 1, 0, 0, 100), 60, { teleportZone: 'SumWaterR2' }, 'Summons a pet (SumWaterR2).'],
 		['Summon corpse', makeSlot(91, 65, 0, 0, 100), 60, {}, "Summons target's corpse in the same zone (up to level 65)."],
 		['Teleport', makeSlot(83, 0, 0, 0, 100), 60, { teleportZone: 'commons' }, 'Teleports target to commons.'],
 		['Bind affinity', makeSlot(25, 1, 0, 0, 100), 60, {}, "Binds target's recall point."],
-		['Gate', makeSlot(26, 100, 0, 0, 100), 60, {}, 'Returns caster to bind point.'],
+		['Gate', makeSlot(26, 100, 2, 0, 100), 60, {}, 'Returns target to bind point 1 (100% chance).'],
 		['Illusion', makeSlot(58, 60, 0, 0, 100), 60, {}, 'Changes appearance to race #60.'],
 		['Damage shield', makeSlot(59, -24, 0, 0, 100), 60, {}, 'Deals 24 damage to melee attackers (damage shield).'],
 		['Reverse DS', makeSlot(121, -15, 0, 0, 100), 60, {}, 'Reverse damage shield of -15 per melee hit.'],
@@ -212,7 +222,7 @@ describe('describeSlot', () => {
 		['See invis', makeSlot(13, 1, 0, 0, 100), 60, {}, 'Grants see invisible (level 1).'],
 		['Water breathing', makeSlot(14, 1, 0, 0, 100), 60, {}, 'Grants water breathing.'],
 		['Weapon proc', makeSlot(85, 1234, 50, 0, 100), 60, {}, 'Adds melee weapon proc: spell #1234 (+50% proc rate mod).'],
-		['Improved damage focus', makeSlot(124, 1, 35, 0, 100), 60, {}, 'Increases spell damage by 1% to 35%.'],
+		['Improved damage focus', makeSlot(124, 1, 35, 0, 100), 60, {}, 'Increases spell damage by 1% to 35% (modern focus; base 1, limit 35; classic focus ignores limit).'],
 		['Focus max level limit', makeSlot(134, 65, 5, 0, 100), 60, {}, 'Focus limit: max spell level 65 (-5% effectiveness per level over).'],
 		['Focus resist limit', makeSlot(135, 2, 0, 0, 100), 60, {}, 'Focus limit: only Fire resist spells.'],
 		['Focus effect exclude', makeSlot(137, -100, 0, 0, 100), 60, {}, 'Focus limit: excludes spells with Heal Over Time (100).'],
@@ -220,11 +230,44 @@ describe('describeSlot', () => {
 		['Crit chance all skills', makeSlot(169, 15, -1, 0, 100), 60, {}, 'Increases all melee skills critical hit chance by 15%.'],
 		['Avoid melee', makeSlot(172, 20, 0, 0, 100), 60, {}, 'Increases melee avoidance chance by 20%.'],
 		['Resurrection', makeSlot(81, 96, 0, 0, 100), 60, {}, 'Resurrects target player corpse restoring 96% of lost experience.'],
-		['Stacking block', makeSlot(148, 69, 0, 1000, 202), 60, {}, 'Blocks new buffs with Total HP (69) in slot 2 if value is below 1000.'],
+		['Stacking block', makeSlot(148, 69, 0, 1000, 202), 60, {}, 'Blocks new beneficial buffs with Total HP (69) in slot 2 if value is below 1000.'],
 		['Stacking overwrite', makeSlot(149, 1, 0, 50, 204), 60, {}, 'Overwrites existing buffs with Armor Class (1) in slot 4 if value is below 50.'],
 		['Trigger on cast', makeSlot(339, 100, 4567, 0, 100), 60, {}, 'Gives 100% chance to cast spell #4567 when casting a matching spell.'],
 		['Max HP flat', makeSlot(69, 500, 0, 0, 100), 60, {}, 'Increases max HP by 500.'],
 		['Max HP percent', makeSlot(214, 1500, 0, 0, 100), 60, {}, 'Increases max HP by 15%.'],
+		['Dynamic invisibility', makeSlot(12, 5, 0, 10, 137), 60, {}, 'Invisibility (12): base 5, limit 0, max 10, formula 137'],
+		['Dynamic rune count', makeSlot(163, 3, 0, 20, 123), 60, {}, 'Negate Attacks (163): base 3, limit 0, max 20, formula 123'],
+		['Tick direction with positive base', makeSlot(1, 20, 0, 5, 108), 60, {}, 'Changes AC (depends on ticks remaining: raw value -20 increases by 2 per elapsed tick, clamped to a minimum of 5; value at zero elapsed ticks 5).'],
+		['Random range with negative cap', makeSlot(1, -10, 0, -5, 123), 60, {}, 'Changes AC (a random signed value between -5 and -5).'],
+		['Random range with downward cap', makeSlot(1, 10, 0, 3, 123), 60, {}, 'Changes AC (a random signed value between 3 and 10).'],
+		['Missing HP with signed cap', makeSlot(0, -100, 0, 50, 137), 60, {}, 'Changes HP (scales with missing HP (signed value -50 to 0)).'],
+		['Current HP can deal damage with positive base', makeSlot(0, 100, 0, 0, 138), 60, {}, 'Changes HP (scales with current HP up to half maximum HP (signed value -100 to 0)).'],
+		['Current HP clamped upward', makeSlot(0, 100, 0, 20, 138), 60, {}, 'Changes HP (scales with current HP up to half maximum HP (signed value 20 to 20)).'],
+		['Unknown formula on known effect', makeSlot(1, 3, 7, 5, 1999), 60, {}, 'Armor Class (1): base 3, limit 7, max 5, formula 1999 (unrecognized formula).'],
+		['Unknown formula on unhandled effect', makeSlot(221, 3, 7, 5, 1999), 60, {}, 'Packrat (221): base 3, limit 7, max 5, formula 1999 (unrecognized formula).'],
+		['Melee damage mitigation', makeSlot(168, -20), 60, {}, 'Decreases incoming melee damage by 20%.'],
+		['Melee damage vulnerability', makeSlot(168, 20), 60, {}, 'Increases incoming melee damage by 20%.'],
+		['Stackable slow', makeSlot(371, -15), 60, {}, 'Decreases attack speed by 15% (stackable slow).'],
+		['Spell damage shield', makeSlot(157, -25), 60, {}, 'Deals 25 damage to casters of incoming spells (spell damage shield).'],
+		['Positive spell damage shield', makeSlot(157, 25), 60, {}, 'Spell Damage Shield (157): base 25, limit 0, max 0, formula 100'],
+		['Positive melee damage shield', makeSlot(59, 25), 60, {}, 'Heals melee attackers for 25 HP (positive damage shield).'],
+		['Lull', makeSlot(18, 15), 60, {}, 'Lull (18): no standalone aggro-radius modification.'],
+		['Purify', makeSlot(291, 4), 60, {}, 'Removes eligible detrimental effects from the first 4 buff slots, excluding charm, fear, resurrection and revival sickness.'],
+		['Dispel beneficial', makeSlot(209, 955), 60, {}, 'Attempts to dispel one beneficial effect (95.5% chance per eligible buff).'],
+		['Summon into bag', makeSlot(109, 42, 0, 0, 250), 60, {}, 'Summons item #42 (requested stack size 250, if stackable).'],
+		['Flat damage focus', makeSlot(286, 10, 0, 0, 102), 60, {}, 'Adds 10 flat spell damage.'],
+		['Flat damage focus v2', makeSlot(462, 10, 0, 0, 102), 60, {}, 'Adds 10 flat spell damage.'],
+		['Duration ticks focus', makeSlot(287, 2, 0, 0, 102), 60, {}, 'Increases spell duration by 2 ticks.'],
+		['Flat heal focus', makeSlot(392, 10, 0, 0, 102), 60, {}, 'Adds 10 flat healing.'],
+		['Reuse focus', makeSlot(310, 1999), 60, {}, 'Reduces spell reuse time by 1s.'],
+		['Melee accuracy', makeSlot(216, 50), 60, {}, 'Increases melee accuracy rating by 50.'],
+		['Combat skill focus limit', makeSlot(311, 1), 60, {}, 'Focus limit: requires both combat-skill and combat-proc classification.'],
+		['Damage focus v2', makeSlot(461, 5, 10), 60, {}, 'Increases spell damage by 5% to 10% (modern focus; base 5, limit 10; classic focus ignores limit).'],
+		['Heal focus', makeSlot(125, 5, 10), 60, {}, 'Increases healing by 5% to 10% (modern focus; base 5, limit 10; classic focus ignores limit).'],
+		['Mana focus', makeSlot(132, 5, 10), 60, {}, 'Reduces spell mana cost by 5% to 10% (modern focus; base 5, limit 10; classic focus ignores limit).'],
+		['Hate focus', makeSlot(130, -10, -5), 60, {}, 'Modifies spell hate by -10% to -5% (modern focus; base -10, limit -5; classic focus ignores limit).'],
+		['Reagent focus', makeSlot(131, 5, 10), 60, {}, 'Chance to save spell reagents: 5% to 10% (modern focus; base 5, limit 10; classic focus ignores limit).'],
+		['Fade trigger', makeSlot(373, 42), 60, {}, 'Casts spell #42 on natural expiration or rune/hit-counter depletion.'],
 		['Fallback known effect', makeSlot(221, 5, 0, 10, 100), 60, {}, 'Packrat (221): base 5, limit 0, max 10'],
 		['Fallback unknown effect', makeSlot(99999, 5, 0, 10, 100), 60, {}, 'Unknown effect (99999): base 5, limit 0, max 10'],
 	])('%s', (_label, slot, level, context, expected) => {
@@ -238,8 +281,8 @@ describe('describeSlot', () => {
 		expect(isBlankSlot(makeSlot(10, 0, 0, 0, 100))).toBe(true);
 		expect(describeSlot(makeSlot(10, 0, 0, 0, 100), 60)).toBeNull();
 
-		expect(isBlankSlot(makeSlot(10, 0, 0, 0, 0))).toBe(true);
-		expect(describeSlot(makeSlot(10, 0, 0, 0, 0), 60)).toBeNull();
+		expect(isBlankSlot(makeSlot(10, 0, 0, 0, 0))).toBe(false);
+		expect(describeSlot(makeSlot(10, 0, 0, 0, 0), 60)).toBe('Increases CHA by 0.');
 
 		// Real CHA buff is not blank
 		expect(isBlankSlot(makeSlot(10, 20, 0, 0, 100))).toBe(false);
@@ -306,6 +349,14 @@ describe('describeSpell, beneficiality, and minimum level', () => {
 			{ slot: 2, text: 'Increases max HP by 160.', minLevelText: 'Increases max HP by 114.' },
 			{ slot: 3, text: 'Increases AC by 25.', minLevelText: null },
 		]);
+	});
+
+	it('uses server beneficiality and the raw duration cap for blindness', () => {
+		const row = { effectid1: '20', formula1: '100', goodEffect: '2', buffduration: '0', buffdurationformula: '7' };
+		expect(describeSpell(row).slots[0].text).toBe('Cures blindness.');
+		expect(describeSpell({ ...row, buffduration: '5', buffdurationformula: '0' }).slots[0].text).toBe('Blinds target.');
+		expect(describeSpell({ ...row, goodEffect: '0' }).slots[0].text).toBe('Blinds target.');
+		expect(describeSpell({ ...row, goodEffect: '1', targettype: '5', effectid2: '27' }).slots[0].text).toBe('Blinds target.');
 	});
 
 	it('treats targeted Cancel Magic with goodEffect=1 as detrimental like IsBeneficialSpell', () => {

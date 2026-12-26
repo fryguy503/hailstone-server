@@ -3191,6 +3191,12 @@ focuses and resists can change actual results), and an ability shows its rank ch
 prerequisites. The layouts live in `hs-control/web/src/lib/layouts`; names that come from server enumerations must
 be kept in step with them.
 
+The spell summary uses the server's signed value limits. Tick-dependent and HP-dependent effects describe
+their progression or possible values, and random effects show the signed range after limits. Unrecognized
+formulas and effects whose calculated amounts cannot be described safely show their stored fields.
+Focus ranges describe modern-focus behavior and show the configured base and limit. Classic focus ignores
+the limit. The blindness cure preview uses server beneficiality and the stored duration cap.
+
 ### Client policy
 
 The plan puts the client policy in the content DB in step 4, edited through the API with roles and audit in place
