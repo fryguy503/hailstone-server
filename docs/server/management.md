@@ -3290,6 +3290,36 @@ beta live-position-stream Play renewals and the confirmation-gated zone
 restart are implemented in the source (renewal acceptance is complete;
 disposable end-to-end restart acceptance remains open).
 
+With `cluster.manage`, **Status → Show processes** provides start, stop and restart
+for supervised entries on connected compatible nodes. Stop and restart of World,
+loginserver and HS Control require typing the process name. Stopping the serving
+controller can interrupt dashboard access and require the hs-node CLI to start it
+again. A self-restart is accepted before the controller goes down. Zone host
+shutdown saves and disconnects players in the remaining zones; drain first to
+allow zones to empty and prevent new placements. Shutdown also stops the host.
+
+**Cluster** provides pin and unpin for placement, and manual moves of running
+zones to connected accepting hosts with spare capacity and a resume port.
+Players may briefly freeze or see a loading screen. A refused or aborted move
+leaves the zone on its source. Manual moves require the state link on the TCP
+resume port; a host without a working state link cannot participate. Automatic
+rebalancing remains advisory (`cluster.rules.moves` is false). Seamless client
+resume depends on `World:HailstoneResume` and client capability negotiation.
+
+Rolling host replacement requires both `cluster.manage` and `deploy.run` to
+start. Specify a release, optional host names, deadlines, move concurrency and
+mode. Enable the cold fallback only if disconnecting players in zones that fail
+to move is acceptable. Operators with `cluster.manage` can abort, allowing
+in-flight moves to settle while preventing new moves or pairs. With
+`cluster.read`, the dashboard shows the latest roll's phases and per-zone
+outcomes, plus cluster takeover and crash incidents. World handover requires
+`cluster.manage` and a ready standby (the server can start a configured
+standby); the dashboard reports the server's refusal or handover result and
+timings. Confirmed operations are audited by the existing API. If a request
+times out or the connection drops, check current status before retrying.
+Cold start stays in hsctl because it clears groups, raids and similar state.
+
+
 - **Stack:** Svelte 5, TypeScript, Vite. Routing is a hash router (`#/quests/...`), so hs-control serves only
   `index.html` and `assets/`. CodeMirror 6 with `@codemirror/legacy-modes` Lua. No CDN: every file is bundled,
   because the GUI must work through a tunnel with no internet.

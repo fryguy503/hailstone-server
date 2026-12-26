@@ -7,7 +7,7 @@ export function describePlayer(p: Occupant) {
 	return [p.name + ' (level ' + p.level + ')', p.race_name, p.class_name, p.guild_name, p.client_name].filter(Boolean).join(' · ');
 }
 type Process = {
-	name: string; kind: string; pid: number; state: string; release: string; uptime_s?: number;
+	name: string; kind: string; bin?: string; pid: number; state: string; release: string; uptime_s?: number;
 	memory?: { cpu_pct?: number; rss_kb?: number } | null;
 };
 type NodeSystem = {
@@ -70,7 +70,8 @@ export function nodeSystems(table: NodeTable) {
 export function samples(table: NodeTable) {
 	return table.nodes.filter(n => n.connected && n.compatible).flatMap(n =>
 		n.processes.map(p => ({
-			node: n.node, at: n.metrics_at, name: p.name, kind: p.kind, state: p.state, release: p.release, pid: p.pid,
+			node: n.node, at: n.metrics_at, name: p.name, kind: p.kind,
+			service: ['world', 'loginserver', 'hs-control'].find(bin => p.bin?.split(/[\\/]/).pop()?.replace(/\.exe$/i, '') === bin), state: p.state, release: p.release, pid: p.pid,
 			cpu: p.memory?.cpu_pct, rss: p.memory?.rss_kb, uptime: p.uptime_s
 		})));
 }

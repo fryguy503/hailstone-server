@@ -327,8 +327,8 @@ void Cluster::Rebalance(const std::vector<pl::HostView>& hosts, int64_t now)
 	if (text != m_advice_text) {
 		m_advice_text = text;
 		if (!text.empty()) {
-			// planned moves come with S5-17: until then the advice only steers (world boots on the lowest load)
-			Note(false, fmt::format("Placement: rebalance advice: {} (advice only until planned moves exist)", text));
+			// Automatic rebalancing is advisory; manual planned moves are supported.
+			Note(false, fmt::format("Placement: rebalance advice: {} (automatic moves disabled; manual moves supported)", text));
 		}
 	}
 }

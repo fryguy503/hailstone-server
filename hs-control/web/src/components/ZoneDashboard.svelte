@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ClusterProcesses from './ClusterProcesses.svelte';
+	import { visiblePoll } from '../lib/clusterOps';
 	import { untrack } from 'svelte';
 	import { api, can } from '../lib/state.svelte';
 	import type { ClusterAnswer, ZoneServer } from '../lib/api-types';
@@ -101,16 +103,15 @@
 					}
 				} catch (e) {
 					if (active) {
-						reports = null;
 						processError = errorText(e);
 					}
 				}
-				if (active) timer = setTimeout(refresh, 10000);
+
 			}
-			let timer: ReturnType<typeof setTimeout>;
+
 			const clock = setInterval(() => { now = Math.floor(Date.now() / 1000); }, 5000);
-			void refresh();
-			return () => { active = false; clearTimeout(timer); clearInterval(clock); };
+			const stop = visiblePoll(refresh, 10000);
+			return () => { active = false; stop(); clearInterval(clock); };
 		}
 	});
 	function reset() {
@@ -274,11 +275,12 @@
 		<p>Last reported on connected compatible nodes · {processCounts(metrics) || 'No running processes reported'}</p>
 		<div class="scroll">
 			<table>
-				<thead><tr><th>Node</th><th>Process</th><th>State</th><th>PID</th><th>Release</th><th>CPU</th><th>RSS</th><th>Uptime</th><th>Sample</th></tr></thead>
+				<thead><tr><th>Node</th><th>Process</th><th>State</th><th>PID</th><th>Release</th><th>CPU</th><th>RSS</th><th>Uptime</th><th>Sample</th>{#if can('cluster.manage')}<th>Actions</th>{/if}</tr></thead>
 				<tbody>
-					{#each metrics as s}
+					{#each metrics as s (s.node + "/" + s.name)}
 						<tr><td>{s.node}</td><td>{s.name}</td><td>{s.state}</td><td>{s.pid || '—'}</td><td>{s.release}</td>
-							{@render usage(s)}<td>{when(s.at) || '—'}</td></tr>
+							{@render usage(s)}<td>{when(s.at) || '—'}</td>
+							{#if can('cluster.manage')}<td><ClusterProcesses process={s} disabled={!!processError} /></td>{/if}</tr>
 					{/each}
 				</tbody>
 			</table>

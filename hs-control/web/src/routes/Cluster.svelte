@@ -1,4 +1,9 @@
 <script lang="ts">
+	import HostRoll from '../components/HostRoll.svelte';
+	import WorldHandover from '../components/WorldHandover.svelte';
+	import ClusterIncidents from '../components/ClusterIncidents.svelte';
+	import ZoneMoveDialog from '../components/ZoneMoveDialog.svelte';
+	import { eligibleHosts, hostShutdownConfirm, pinConfirm, operationError } from '../lib/clusterOps';
 	import HostConsole from '../components/HostConsole.svelte';
 	import ServerReloads from '../components/ServerReloads.svelte';
 	import RestartSchedules from '../components/RestartSchedules.svelte';
@@ -15,6 +20,7 @@
 	let error = $state('');
 	let note = $state('');
 	let busy = $state(false);
+	let moveSelection = $state<{ source: ClusterHost; zone: ClusterZone } | null>(null);
 	let deadline = $state(900);
 	let startZoneName = $state('');
 	let zoneStatus = $state('');
@@ -129,14 +135,15 @@
 	});
 
 	async function act(what: () => Promise<{ note?: string } | unknown>, done: string) {
+		if (busy) return;
 		busy = true;
 		note = '';
 		try {
-			const r = (await what()) as { note?: string };
-			note = r?.note ? `${done}: ${r.note}` : done;
+			const r = (await what()) as { note?: string; how?: string };
+			note = r?.note || r?.how ? `${done}: ${r.note ?? r.how}` : done;
 			await load();
 		} catch (e) {
-			note = errorText(e);
+			note = operationError(e);
 		} finally {
 			busy = false;
 		}
@@ -145,6 +152,15 @@
 	function drain(h: ClusterHost) {
 		if (!confirm(`Drain ${h.host}? No new zones go there; its players are warned and the zones left stop in ${deadline} s.`)) return;
 		void act(() => api.hostDrain(h.host, deadline), `${h.host} draining`);
+	}
+	function shutdown(h: ClusterHost) {
+		if (!confirm(hostShutdownConfirm(h.host))) return;
+		void act(() => api.hostAction(h.host, 'shutdown'), `${h.host} stopped`);
+	}
+	function pin(z: ClusterZone | {zone: string; zone_id: number; instance_id: number; pinned?: boolean}) {
+		if (!confirm(pinConfirm(zoneText(z), !!z.pinned))) return;
+		void act(() => api.zoneAction(z.zone || String(z.zone_id), z.instance_id, z.pinned ? 'unpin' : 'pin'),
+			`${zoneText(z)} ${z.pinned ? 'unpinned' : 'pinned'}`);
 	}
 	function undrain(h: ClusterHost) {
 		void act(() => api.hostAction(h.host, 'undrain'), `${h.host} takes zones again`);
@@ -275,8 +291,10 @@
 </script>
 
 <h1>Cluster</h1>
+<p class="muted">Cold start stays in hsctl because it clears groups, raids and similar state.</p>
 {#if error}<p class="error">{error}</p>{/if}
-{#if note}<p class={note.startsWith('Restart incomplete') || note.startsWith('Restart outcome unknown') ? 'error' : 'muted'}>{note}</p>{/if}
+{#if busy}<p role="status">Cluster operation in progress…</p>{/if}
+{#if note}<p role="status" class={note.startsWith('Restart incomplete') || note.startsWith('Restart outcome unknown') ? 'error' : 'muted'}>{note}</p>{/if}
 {#if data}
 	<div class="row">
 		<button onclick={load} disabled={busy}>Refresh</button>
@@ -320,6 +338,7 @@
 					{:else}
 						<button onclick={() => undrain(h)} disabled={busy}>Undrain</button>
 					{/if}
+					<button onclick={() => shutdown(h)} disabled={busy}>Shutdown</button>
 				</div>
 			{/if}
 			<table>
@@ -342,6 +361,10 @@
 							<button class="link" onclick={() => checkZoneStatus(h, z)} disabled={busy}>status</button>
 					{/if}
 					{#if manage}
+									<button class="link" onclick={() => pin(z)} disabled={busy || !data.loaded}>{z.pinned ? 'unpin' : 'pin'}</button>
+									{#if eligibleHosts(data.hosts, h, z).length}
+										<button class="link" disabled={busy || !!moveSelection} onclick={() => moveSelection = { source: h, zone: z }}>move</button>
+									{/if}
 									{#if z.instance_id !== 0 || z.static}
 								<button class="link" onclick={() => stopZone(h, z)} disabled={busy}>stop</button>
 							{:else}
@@ -384,6 +407,10 @@
 		</p>
 	{/if}
 
+	{#if manage && moveSelection}
+		<ZoneMoveDialog hosts={data.hosts} source={moveSelection.source} zone={moveSelection.zone} disabled={busy} refresh={load} close={() => moveSelection = null} />
+	{/if}
+
 	<h2>Isolated zones</h2>
 	<table>
 		<thead><tr><th>Zone</th><th>Isolation host</th><th></th></tr></thead>
@@ -392,7 +419,7 @@
 				<tr>
 					<td>{zoneText(p)}</td>
 					<td>{p.primary || '(none free)'}</td>
-					<td>{#if manage}<button class="link" onclick={() => clear(p)} disabled={busy}>clear</button>{/if}</td>
+					<td>{#if manage}<button class="link" onclick={() => pin(p)} disabled={busy || !data.loaded}>{p.pinned ? 'unpin' : 'pin'}</button> <button class="link" onclick={() => clear(p)} disabled={busy}>clear</button>{/if}</td>
 				</tr>
 			{:else}
 				<tr><td colspan="3" class="muted">none</td></tr>
@@ -419,28 +446,32 @@
 	{#if pinnedRows.length}
 		<h2>Pinned and static zones</h2>
 		<table>
-			<thead><tr><th>Zone</th><th>Primary</th><th>Backup</th></tr></thead>
+			<thead><tr><th>Zone</th><th>Primary</th><th>Backup</th>{#if manage}<th>Actions</th>{/if}</tr></thead>
 			<tbody>
 				{#each pinnedRows as p (p.zone_id + '@' + p.instance_id)}
-					<tr><td>{zoneText(p)}</td><td>{p.primary}</td><td>{p.backup || '-'}</td></tr>
+					<tr><td>{zoneText(p)}</td><td>{p.primary}</td><td>{p.backup || '-'}</td>{#if manage}<td><button class="link" onclick={() => pin(p)} disabled={busy || !data.loaded}>{p.pinned ? 'unpin' : 'pin'}</button></td>{/if}</tr>
 				{/each}
 			</tbody>
 		</table>
 	{/if}
 
 	<h2>Rebalancing</h2>
+	<p>Automatic moves are disabled (cluster.rules.moves is false). Manual moves require connected zone hosts and a working state link on the TCP resume port. New zones boot using normal placement.</p>
 	{#if data.rebalance.move}
 		<p>
 			Advice: move {data.rebalance.move.zone} from {data.rebalance.move.from} to {data.rebalance.move.to}
 			({data.rebalance.move.reason}, weight {data.rebalance.move.weight}).
-			<span class="muted">Advice only until planned moves exist: new zones already boot on the least-loaded host.</span>
+			<span class="muted">Use Move to request a manual move.</span>
 		</p>
 	{:else}
 		<p class="muted">{data.rebalance.note || 'Balanced.'}</p>
 	{/if}
 {/if}
 
+{#if manage}<WorldHandover />{/if}
 {#if can('cluster.read')}
+	<HostRoll />
+	<ClusterIncidents />
 	<ServerReloads />
 	<RestartSchedules />
 {/if}

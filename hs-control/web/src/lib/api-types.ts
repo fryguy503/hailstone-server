@@ -1732,3 +1732,43 @@ export interface RepairAchievementSelectionAnswer {
 	achievement_id: number;
 	reward_set_id: number;
 }
+
+export interface HostRollRequest {
+	release: string;
+	hosts?: string[];
+	deadline_s?: number;
+	parallel_moves?: number;
+	mode?: 'shadow' | 'bytes';
+	start_timeout_s?: number;
+	cold_ok?: boolean;
+}
+
+export interface HostRollResult {
+	state: string;
+	id?: number;
+	release?: string;
+	elapsed_s?: number;
+	message?: string;
+	pairs?: {
+		r_host: string;
+		t_host: string;
+		phase: string;
+		message: string;
+		moved: number;
+		left: number;
+		zones: { zone: string; instance_id: number; moved: boolean; left: boolean; in_flight: boolean; freeze_ms: number; error: string }[];
+	}[];
+}
+
+export interface ClusterIncident {
+	zone_id: number;
+	instance_id: number;
+	host: string;
+	kind: string;
+	at_ms: number;
+	seq: number;
+	note: string;
+	signal?: string;
+	thread?: string;
+	build?: string;
+}

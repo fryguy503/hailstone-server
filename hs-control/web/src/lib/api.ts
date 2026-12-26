@@ -10,6 +10,7 @@ import type {
 	BackupExportOptions,
 	BackupsAnswer,
 	ClusterAnswer,
+	ClusterIncident, HostRollRequest, HostRollResult, ZoneMoveRequest, ZoneMoveResult, WorldHandoverRequest, WorldHandoverResult,
 	ClusterResume,
 	RestartState,
 	RestartChange,
@@ -156,7 +157,7 @@ export class Api {
 	/** One call to a route of ROUTES. */
 	async call<T>(
 		route: RouteKey,
-		args: { params?: Record<string, string | number>; query?: Query; body?: unknown; auth?: boolean } = {},
+		args: { params?: Record<string, string | number>; query?: Query; body?: unknown; auth?: boolean; signal?: AbortSignal } = {},
 	): Promise<T> {
 		if (!(ROUTES as readonly string[]).includes(route)) throw new Error(`unknown route ${route}`);
 		const space = route.indexOf(' ');
@@ -180,6 +181,7 @@ export class Api {
 				credentials: 'omit',
 				cache: 'no-store',
 				redirect: 'error',
+				signal: args.signal,
 			});
 		} catch (e) {
 			throw new ApiError(0, 'unreachable', `hs-control cannot be reached (${(e as Error).message})`);
@@ -314,9 +316,35 @@ export class Api {
 		const route = `POST hosts/{name}/${action}` as RouteKey;
 		return this.call<{ host: string; how?: string }>(route, { params: { name }, body: {} });
 	}
-	zoneAction(zone: string, instance: number, action: 'stop' | 'isolate' | 'clear', body: Record<string, unknown> = {}) {
+	zoneAction(zone: string, instance: number, action: 'stop' | 'isolate' | 'clear' | 'pin' | 'unpin', body: Record<string, unknown> = {}) {
 		const route = `POST zones/{zone}/{instance}/${action}` as RouteKey;
 		return this.call<{ zone: string; host?: string; note?: string }>(route, { params: { zone, instance }, body });
+	}
+
+	processAction(node: string, name: string, action: 'start' | 'stop' | 'restart', force = false) {
+		return this.call<{ self?: boolean; state?: string; pid?: number }>(`POST processes/{name}/${action}`, {
+			params: { name }, body: { node, ...(force ? { force: true } : {}) },
+		});
+	}
+	hostRoll() {
+		return this.call<HostRollResult>('GET hosts/roll');
+	}
+	startHostRoll(body: HostRollRequest) {
+		return this.call<HostRollResult>('POST hosts/roll', { body, signal: AbortSignal.timeout(30_000) });
+	}
+	abortHostRoll() {
+		return this.call<HostRollResult>('POST hosts/roll/abort', { body: {}, signal: AbortSignal.timeout(30_000) });
+	}
+	zoneMove(zone: string, instance: number, body: ZoneMoveRequest) {
+		return this.call<ZoneMoveResult>('POST zones/{zone}/{instance}/move', {
+			params: { zone, instance }, body, signal: AbortSignal.timeout(195_000),
+		});
+	}
+	worldHandover(body: WorldHandoverRequest) {
+		return this.call<WorldHandoverResult>('POST world/handover', { body });
+	}
+	clusterIncidents() {
+		return this.call<{ incidents: ClusterIncident[] }>('GET cluster/incidents');
 	}
 
 	// --- backups (slices D5-10, D5-11) ---
