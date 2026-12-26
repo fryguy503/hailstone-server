@@ -585,9 +585,9 @@ private:
 		TEST_ASSERT(out.npc_types == in.npc_types);
 		TEST_ASSERT(inv::Describe(out).find("gtid 0-1-4711") != std::string::npos);
 
-		// a later format's extra bytes are skipped
-		auto later = v2 + std::string("\x01\x02\x03", 3);
-		later[4]   = 3;
+		// a later format's extra bytes, after format 3's empty zone list, are skipped
+		auto later = v2 + std::string("\x00\x00\x01\x02\x03", 5);
+		later[4]   = 4;
 		TEST_ASSERT(inv::Decode(later.data(), later.size(), out, error));
 		TEST_ASSERT_EQUALS(out.gtid, std::string("0-1-4711"));
 		// cut short: refused
