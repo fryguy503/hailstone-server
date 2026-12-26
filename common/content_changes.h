@@ -159,7 +159,7 @@ struct TableInfo {
 	std::string              section;           // "npcs", "spells", "items", "aas", "loot", "merchants", "factions", "tasks", "spawns", "fellowship", "quests"
 	std::vector<std::string> key;               // key columns, in key order (from_schema: the primary key)
 	std::vector<std::string> columns;           // hashed and written columns (key columns included), name order
-	std::set<std::string>    server_maintained; // columns the server rewrites; never hashed nor taken from a request
+	std::set<std::string>    server_maintained; // columns the server rewrites; excluded from conflict hashes
 	int                      order   = 0;       // parents lower: inserts in ascending order, deletes descending
 	bool                     scripts = false;   // quest_scripts: Lua and header checks; quests.edit to draft or publish
 	std::vector<std::string> binary;            // columns read with LENGTH() so their bytes are exact (blobs)
@@ -236,10 +236,11 @@ void NormalizeKey(const TableInfo& t, RowValues& key, const std::optional<RowVal
 // missing, extra or not text.
 bool KeyValues(const TableInfo& t, const RowValues& given, RowValues& key, std::string& error);
 std::string KeyJson(const RowValues& key);
-// A row from a request: every column a descriptor column, not server-maintained; key columns present and equal to
+// A row from a request: every column a descriptor column (spawn event schedule fields may initialize on insert);
+// key columns present and equal to
 // `key`; columns left out are refused (a whole row is written); null only for a nullable column. False with `error`
 // otherwise.
-bool RowFromRequest(const TableInfo& t, const RowValues& key, const RowValues& given, RowValues& row, std::string& error);
+bool RowFromRequest(const TableInfo& t, const RowValues& key, const RowValues& given, RowValues& row, std::string& error, bool insert = false);
 
 // ---- SQL from descriptors ----
 
@@ -364,6 +365,7 @@ RefResult CheckGridSpawns(DBcore& db, const std::vector<RowChange>& rows);
 // After all draft writes: a zone row keeps its number, name and version; versions are unique and need version 0;
 // version 0, and a version with spawn points, cannot be deleted.
 RefResult CheckZoneRows(DBcore& db, const std::vector<RowChange>& rows);
+RefResult CheckPlacementRows(DBcore& db, const std::vector<RowChange>& rows);
 // SQL predicate for a reference value, including a delimited list column or composite column tuple.
 std::string ReferencePredicateSql(const std::string& column, const std::string& value, const Escape& esc,
 	char list_separator = '\0');

@@ -26,6 +26,7 @@
 
 #include "common/dbcore.h"
 #include "common/emu_constants.h"
+#include "common/features.h"
 #include "common/classes.h"
 #include "common/eqemu_logsys.h"
 #include "common/server_reload_types.h"
@@ -38,6 +39,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cfloat>
 #include <cstdlib>
 #include <deque>
 #include <tuple>
@@ -652,6 +654,164 @@ void MerchantCheckRow(const RowValues& row, std::vector<std::string>& errors, st
 	if (high != -1 && low > high) errors.emplace_back("merchantlist.max_expansion: below minimum expansion");
 }
 
+void PlacementCheckRow(const std::string& table, const RowValues& row, std::vector<std::string>& errors,
+	std::vector<std::string>& warnings)
+{
+	const auto integer = [&](const char* key, int64_t low, int64_t high) {
+		return row.count(key) ? CheckedInteger(row, errors, table.c_str(), key, low, high) : 0;
+	};
+	const auto number = [&](const char* key, double low, double high, bool keep = false) {
+		const auto value = ValueOf(row, key);
+		char* end = nullptr;
+		const double n = std::strtod(value.c_str(), &end);
+		if (row.count(key) && (value.empty() || end != value.c_str() + value.size() || !std::isfinite(n) ||
+		    ((n < low || n > high) && !(keep && n == 999)))) {
+			errors.push_back(fmt::format("{}.{}: invalid coordinate or range", table, key));
+		}
+		return n;
+	};
+	const auto pair = [&](const char* low, const char* high) {
+		if (row.count(low) && row.count(high) &&
+		    std::strtod(ValueOf(row, low).c_str(), nullptr) > std::strtod(ValueOf(row, high).c_str(), nullptr))
+			errors.push_back(fmt::format("{}.{}: below {}", table, high, low));
+	};
+	const auto model = [&](const char* key) {
+		if (row.count(key) && (ValueOf(row,key).empty() || ValueOf(row,key).size() >= 32))
+			errors.push_back(fmt::format("{}.{}: model name must be 1 to 31 bytes", table, key));
+	};
+	for (const char* key : {"x","y","z","pos_x","pos_y","pos_z","dest_x","dest_y","dest_z",
+		"target_x","target_y","target_z","min_x","max_x","min_y","max_y","max_z","xpos","ypos","zpos",
+		"compass_x","compass_y","compass_z","return_x","return_y","return_z","zone_in_x","zone_in_y","zone_in_z",
+		"radius","maxzdiff","size","size_percentage","tilt_x","tilt_y","buffer"}) {
+		if (row.count(key)) number(key, -FLT_MAX, FLT_MAX);
+	}
+	for (const char* key : {"heading","dest_heading","target_heading","return_h","zone_in_h"})
+		if (row.count(key)) number(key, -1, 512, std::string_view(key) == "target_heading");
+	const auto min_exp = integer("min_expansion", -1, INT8_MAX);
+	const auto max_exp = integer("max_expansion", -1, INT8_MAX);
+	if (row.count("min_expansion") && row.count("max_expansion") && max_exp != -1 && min_exp > max_exp)
+		errors.emplace_back("Maximum expansion is below minimum expansion.");
+	if (table == "doors") {
+		model("name");
+		integer("doorid", 0, UINT8_MAX);
+		integer("opentype", 0, UINT8_MAX); // client interprets model-specific open types
+		integer("triggerdoor", 0, UINT8_MAX);
+		integer("version", -1, INT16_MAX);
+		integer("keyitem", 0, INT32_MAX);
+		integer("triggertype", 0, UINT8_MAX);
+		integer("dest_instance", 0, INT32_MAX);
+		if (row.count("dest_zone") && ValueOf(row,"dest_zone").size() >= 16)
+			errors.emplace_back("Door destination zone must fit its 15-byte server field.");
+	} else if (table == "traps") {
+		integer("version", 0, INT16_MAX);
+		integer("chance", 0, 100);
+		integer("level", 0, UINT8_MAX);
+		integer("skill", 0, UINT8_MAX);
+		number("radius", 0, FLT_MAX);
+		number("maxzdiff", 0, FLT_MAX);
+		const auto time = integer("respawn_time", 0, UINT32_MAX / 1000);
+		const auto variance = integer("respawn_var", 0, UINT32_MAX / 1000);
+		if (time + variance > UINT32_MAX / 1000) errors.emplace_back("Trap respawn timer overflows milliseconds.");
+		const auto effect = integer("effect", 0, 4);
+		if (row.count("effect")) {
+			// Debuff: spell ID. Alarm: distance (squared as an int) and KOS filter.
+			// Spawn effects: NPC ID and count. Damage: random minimum and maximum.
+			integer("effectvalue", effect == 0 || effect == 2 || effect == 3 ? 1 : 0,
+				effect == 1 ? 46340 : INT32_MAX);
+			if (effect == 1) integer("effectvalue2", 0, UINT8_MAX);
+			if (effect == 2 || effect == 3) integer("effectvalue2", 0, UINT16_MAX);
+			if (effect == 4) integer("effectvalue2", 0, INT32_MAX);
+			if (effect == 4) pair("effectvalue", "effectvalue2");
+		}
+	} else if (table == "zone_points") {
+		integer("version", -1, INT32_MAX);
+		integer("number", 0, UINT16_MAX);
+		integer("target_zone_id", 0, UINT16_MAX);
+		integer("target_instance", 0, INT32_MAX);
+		integer("height", 0, INT32_MAX);
+		integer("width", 0, INT32_MAX);
+	} else if (table == "ground_spawns") {
+		model("name");
+		integer("version", -1, INT16_MAX);
+		if (row.count("item") && !integer("item", 0, SAYLINK_ITEM_ID - 1))
+			warnings.emplace_back("Ground spawn has no item.");
+		integer("respawn_timer", 0, UINT32_MAX / 1000);
+		pair("min_x", "max_x");
+		pair("min_y", "max_y");
+		if (row.count("max_allowed") && integer("max_allowed", 0, UINT16_MAX) == 0)
+			warnings.emplace_back("No ground items will spawn.");
+	} else if (table == "object") {
+		model("objectname");
+		integer("version", -1, INT16_MAX);
+		integer("itemid", 0, INT32_MAX);
+		integer("type", 0, UINT8_MAX);
+		if (row.count("display_name") && ValueOf(row,"display_name").size() >= 64)
+			errors.emplace_back("Object display name must fit the client field.");
+		if (ValueOf(row,"type") == "0") {
+			integer("id", 1, INT32_MAX - 1000000000);
+			integer("solid_type", 0, UINT8_MAX);
+		}
+	} else if (table == "pets") {
+		if (row.count("type") && ValueOf(row,"type").empty()) errors.emplace_back("Pet type is empty.");
+		integer("petpower", INT16_MIN, INT16_MAX);
+		if (ValueOf(row,"petcontrol") != "-1") integer("petcontrol", 0, 5);
+		integer("petnaming", 0, 5);
+		integer("equipmentset", -1, INT32_MAX);
+	} else if (table == "pets_equipmentset") {
+		integer("set_id", 0, INT32_MAX);
+		integer("nested_set", -1, INT32_MAX);
+	} else if (table == "pets_equipmentset_entries") {
+		integer("slot", EQ::invslot::EQUIPMENT_BEGIN, EQ::invslot::EQUIPMENT_END);
+		if (row.count("item_id") && !integer("item_id", 0, INT32_MAX))
+			warnings.emplace_back("Empty pet equipment slot.");
+	} else if (table == "spawn_conditions") {
+		integer("id", 1, UINT16_MAX);
+		integer("value", INT16_MIN, INT16_MAX);
+		const auto action = integer("onchange", 0, UINT8_MAX);
+		if (action >= 4 && action < 10) errors.emplace_back("Reserved spawn condition action.");
+	} else if (table == "spawn_events") {
+		integer("cond_id", 1, UINT16_MAX);
+		integer("period", 1, UINT32_MAX);
+		const auto action = integer("action", 0, 4);
+		const auto arg = integer("argument", INT16_MIN, INT16_MAX);
+		if (action == 4 && row.count("argument") && !arg) errors.emplace_back("Spawn event divides by zero.");
+		integer("next_minute", 0, 59);
+		integer("next_hour", 0, 24);
+		integer("next_day", 0, 28);
+		integer("next_month", 0, 12);
+		integer("enabled", 0, 1);
+		integer("strict", 0, 1);
+	} else if (table == "npc_scale_global_base") {
+		integer("type", 0, 2);
+		integer("level", 1, UINT8_MAX);
+		for (const char* column : {"zone_id_list","instance_version_list"}) {
+			if (!row.count(column)) continue;
+			const auto list = ValueOf(row,column);
+			if (list.empty()) {
+				warnings.emplace_back("Scaling row with an empty zone or version list is skipped.");
+				continue;
+			}
+			size_t start = 0;
+			while (start <= list.size()) {
+				const auto end = list.find('|',start);
+				const auto part = list.substr(start,end == std::string::npos ? end : end-start);
+				RowValues cell{{column,part}};
+				CheckedInteger(cell,errors,table.c_str(),column,0,
+					std::string_view(column) == "zone_id_list" ? UINT32_MAX : UINT16_MAX);
+				if (end == std::string::npos) break;
+				start = end+1;
+			}
+		}
+		pair("min_dmg", "max_dmg");
+	} else if (table == "dynamic_zone_templates") {
+		integer("zone_version", 0, INT32_MAX);
+		integer("min_players", 0, INT32_MAX);
+		integer("max_players", 1, INT32_MAX);
+		integer("duration_seconds", 1, INT32_MAX);
+		pair("min_players", "max_players");
+	}
+}
+
 void SpawnEntryCheckRow(const RowValues& row, std::vector<std::string>& errors, std::vector<std::string>& warnings)
 {
 	// GetNPCType rolls on the sum of eligible weights. Existing weights can exceed 100.
@@ -1165,13 +1325,11 @@ std::deque<TableInfo> Build()
 		Ref("zone_id", "zone", "zoneidnumber", false),
 	});
 	t.push_back(std::move(graveyard));
-	// Display the published rows behind the map. Movement and destination
-	// changes need geometry and version checks before they can be published.
-	auto location = [&](TableInfo table) {
-		table.editable = false;
-		table.read_only_why = "Zone geometry and destination checks are required before editing.";
-		table.zone_column = "zone";
-		table.zone_reload = true; // a reload respawns every door and object of a zone: only the zones edited
+	// Reload only zones named by the changed rows.
+	auto location = [&](TableInfo table, bool numeric = false) {
+		if (numeric) table.zone_id_column = "zoneid";
+		else table.zone_column = "zone";
+		table.zone_reload = true;
 		t.push_back(std::move(table));
 	};
 	// A zone thread reads the zone list when it starts, so an edit applies at the zone's next boot. The live
@@ -1181,15 +1339,56 @@ std::deque<TableInfo> Build()
 	zones.zone_column = "short_name";
 	zones.check_row   = &ZoneCheckRow;
 	t.push_back(std::move(zones));
-	location(Reloads("doors", "zones", "name", {"zone", "name", "id", "doorid"}, 20, ServerReload::Doors));
+	location(Reloads("doors", "zones", "name", {"zone", "name", "id", "doorid"}, 20, ServerReload::Doors,
+		{Ref("keyitem", "items")}));
 	location(Reloads("traps", "zones", "effect", {"zone", "id", "effect"}, 20, ServerReload::Traps));
-	location(Reloads("zone_points", "zones", "target_zone_id", {"zone", "id", "number", "target_zone_id"}, 20, ServerReload::ZonePoints));
+	location(Reloads("zone_points", "zones", "target_zone_id", {"zone", "id", "number", "target_zone_id"}, 20, ServerReload::ZonePoints,
+		{Ref("target_zone_id", "zone", "zoneidnumber")}));
+	location(Reloads("ground_spawns", "zones", "name", {"zoneid", "id", "name", "item"}, 20, ServerReload::GroundSpawns,
+		{Ref("item", "items"), Ref("zoneid", "zone", "zoneidnumber", false)}), true);
+	location(Reloads("object", "zones", "objectname", {"zoneid", "id", "objectname", "itemid"}, 20, ServerReload::Objects,
+		{Ref("itemid", "items"), Ref("zoneid", "zone", "zoneidnumber", false)}), true);
+	t.push_back(Content("pets_equipmentset", "npcs", "setname", {"set_id","setname"}, 10, Live::OnDemand));
+	t.push_back(Content("pets_equipmentset_entries", "npcs", "item_id", {"set_id","slot","item_id"}, 20, Live::OnDemand,
+		{Ref("set_id","pets_equipmentset","set_id",false), Ref("item_id","items")}));
+	t.push_back(Content("pets", "npcs", "type", {"type","npcID","id"}, 40, Live::OnDemand,
+		{Ref("npcID","npc_types","id",false)}));
+	auto conditions = Content("spawn_conditions", "spawns", "name", {"zone","id","name"}, 20, Live::ZoneBoot);
+	conditions.zone_column = "zone";
+	t.push_back(std::move(conditions));
+	auto events = Content("spawn_events", "spawns", "name", {"zone","id","name"}, 30, Live::ZoneBoot,
+		{CompositeRef({"zone","cond_id"},"spawn_conditions",{"zone","id"},false)});
+	events.zone_column = "zone";
+	events.maintained = {"next_minute","next_hour","next_day","next_month","next_year","enabled","strict"};
+	t.push_back(std::move(events));
+	t.push_back(Content("npc_scale_global_base", "npcs", "level", {"type","level","zone_id_list"}, 20, Live::ZoneBoot,
+		{Ref("zone_id_list","zone","zoneidnumber",true,'|')}));
+	t.push_back(Reloads("dynamic_zone_templates", "zones", "name", {"id","name","zone_id"}, 20, ServerReload::DzTemplates,
+		{Ref("zone_id","zone","zoneidnumber",false), Ref("return_zone_id","zone","zoneidnumber"),
+		 Ref("compass_zone_id","zone","zoneidnumber")}));
 
 	auto point        = Content("spawn2", "spawns", "", {"id", "spawngroupID", "zone"}, 40, Live::Spawn2, {
 		Ref("spawngroupID", "spawngroup", "id", false),
 	});
 	point.zone_column = "zone";
 	t.push_back(std::move(point));
+#define PLACEMENT_CHECK(table_name) \
+	for (auto& descriptor : t) if (descriptor.name == #table_name) \
+		descriptor.check_row = [](const auto& r, auto& e, auto& w) { PlacementCheckRow(#table_name, r, e, w); }
+	PLACEMENT_CHECK(doors);
+	PLACEMENT_CHECK(traps);
+	PLACEMENT_CHECK(zone_points);
+	PLACEMENT_CHECK(ground_spawns);
+	PLACEMENT_CHECK(object);
+	PLACEMENT_CHECK(pets);
+	PLACEMENT_CHECK(pets_equipmentset);
+	PLACEMENT_CHECK(pets_equipmentset_entries);
+	PLACEMENT_CHECK(spawn_conditions);
+	PLACEMENT_CHECK(spawn_events);
+	PLACEMENT_CHECK(npc_scale_global_base);
+	PLACEMENT_CHECK(dynamic_zone_templates);
+#undef PLACEMENT_CHECK
+
 	return t;
 }
 
@@ -1644,6 +1843,7 @@ bool InstallColumns(std::string_view table, std::vector<ColumnInfo> columns, con
 			t->label       = d.label;
 			t->id_column   = d.id_column;
 			t->zone_column = d.zone_column;
+			t->zone_id_column = d.zone_id_column;
 		}
 	}
 	t->refs.erase(std::remove_if(t->refs.begin(), t->refs.end(), [&](const Reference& r) {
@@ -1670,6 +1870,7 @@ bool InstallColumns(std::string_view table, std::vector<ColumnInfo> columns, con
 	if (!t->zone_column.empty() && !Has(t->columns, t->zone_column)) {
 		t->zone_column.clear();
 	}
+	if (!t->zone_id_column.empty() && !Has(t->columns, t->zone_id_column)) t->zone_id_column.clear();
 	t->loaded = true;
 	return true;
 }
@@ -1703,6 +1904,7 @@ bool LoadColumns(DBcore& db, std::string& error)
 			));
 		}
 		if (cols.empty()) {
+			FindMutable(name)->loaded = false;
 			LogInfo("Change sets: table [{}] is not in the content database; it cannot be edited", name);
 			continue;
 		}
@@ -1778,6 +1980,15 @@ std::vector<std::string> CheckRow(const TableInfo& t, const RowValues& row)
 			out.push_back(fmt::format("{}.{}: {}", t.name, name, why));
 		}
 	}
+	if (t.name == "spawn_events") {
+		for (const auto& [name,value] : row) {
+			if (t.maintained.count(name)) {
+				const auto* column = t.Column(name);
+				const auto why = column ? CheckValue(*column,value) : "unknown column";
+				if (!why.empty()) out.push_back(fmt::format("{}.{}: {}",t.name,name,why));
+			}
+		}
+	}
 	if (out.empty() && t.check_row) {
 		std::vector<std::string> warnings;
 		t.check_row(row, out, warnings);
@@ -1807,6 +2018,10 @@ bool FillRow(const TableInfo& t, const RowValues& given, const std::optional<Row
 			return false;
 		}
 		out[name] = c->default_value;
+	}
+	if (t.name == "spawn_events" && current) {
+		for (const auto& name : t.maintained)
+			if (!out.count(name) && current->count(name)) out[name] = current->at(name);
 	}
 	return true;
 }

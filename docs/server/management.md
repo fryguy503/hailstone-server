@@ -1560,7 +1560,7 @@ and hotzone. The list shows the same capability flags exposed by the beta.
 Select the zone version by its row ID
 (`zone.id`). Pan, zoom or tilt the map to inspect stored coordinates.
 Follow a point to its content row. Spawn points and the zone row itself
-support draft edits; doors, traps and zone lines are read-only.
+support draft edits, as do doors, traps and zone lines.
 
 The map includes matching versions and version -1 for spawns, doors and
 exits. Traps require an exact match. The definitions include records that
@@ -2553,8 +2553,13 @@ code change. A column that no row can be written to (generated, or unknown type)
 | Auras | `auras` | [Aura editing](#aura-editing) affects new aura creation. Existing instances keep their loaded settings. | yes |
 | Bot spells | `bot_spells_entries` and shared `npc_spells` headers | [Bot spell editing](#bot-spell-editing) uses the NPCSpells reload to clear the bot list cache on each zone. | yes |
 | Tradeskills | `tradeskill_recipe`, `tradeskill_recipe_entries` | [Recipe editing](#recipe-editing) takes effect on the next database lookup after publication. | yes |
-| Zones | `zone`, `doors`, `traps`, `zone_points` | Inspect locations on the [zone map](#zone-map). | no |
-| Achievements | `achievements`, `achievement_categories`, `achievement_category_associations`, `achievement_components`, `achievement_associations`, `achievement_criteria`, `achievement_cast_requirements` | [Achievement inspection](#achievements) shows definitions and dependencies. | no |
+| Zones | `zone` | Applies at the next zone boot. | yes |
+| Zones | `doors`, `traps`, `zone_points`, `ground_spawns`, `object` | Reload the affected zones only; placement reloads can recreate objects and doors. | yes |
+| Zones | `dynamic_zone_templates` | Reload templates in world and zones for future dynamic zones. | yes |
+| NPCs | `pets`, `pets_equipmentset`, `pets_equipmentset_entries` | The next pet summon reads the published definitions. | yes |
+| NPCs | `npc_scale_global_base` | Zones load scaling definitions at boot. | yes |
+| Spawns | `spawn_conditions`, `spawn_events` | Loaded at zone boot. Event schedule fields (next minute, hour, day, month, year, enabled and strict) are server-maintained and may be initialized on insert. | yes |
+| Achievements | `achievements`, `achievement_categories`, `achievement_category_associations`, `achievement_components`, `achievement_associations`, `achievement_criteria`, `achievement_cast_requirements` | [Achievement inspection](#achievements) shows definitions and dependencies; publication reloads achievements. | yes |
 | Alternate currencies | `alternate_currency` | [Currency lookup](#currency-lookup) shows published definitions and links to their uses. | no |
 | NPCs | `npc_emotes` | Publishing requests an `NPCEmotes` reload in each zone. See [NPC emotes](#npc-emotes). | yes |
 | Spells | `spells_new` | The content feed: zones rewrite the shared spell record (until R3c; from R3c the registry's segments, built by world's adopt), and clients get the row. Running buffs see the new data (see Risks) | yes, flagged in the GUI "affects running buffs" (until content-registry.md R7, or for good if the owner takes its option B); an id above the loaded table is refused (content-feed.md; lifted by R3c) |
@@ -2562,7 +2567,7 @@ code change. A column that no row can be written to (generated, or unknown type)
 | Spells | `horses` | Zone threads cache horse types on first use; restart the affected zone to clear that cache | no; inspection only until cache invalidation is supported |
 | Character data | `start_zones` | World queries rows when creating a character; the next character uses published data | no; starting coordinates need zone-floor and character-combination validation |
 | Character data | `starting_items` | World queries matching rows when creating a character; the next character uses published data | yes |
-| Items | `items` | The registry (content-registry.md R3c: world's adopt builds the segments; R4: items in play follow) | read-only until R3c; then `editable = true` |
+| Items | `items` | The registry (content-registry.md R3c: world's adopt builds the segments; R4: items in play follow) | yes |
 | AAs | `aa_ability`, `aa_ranks`, `aa_rank_effects`, `aa_rank_prereqs` | The registry (content-registry.md R5) | yes (slice 6b; read-only until R5) |
 | Fellowship | `hs_fellowship_kit_categories`, `hs_fellowship_kits` (hailstone-native.md section 5) | The content feed: domain 7 to clients, domain 23 to zones | yes (M6, after hailstone-native.md N7a) |
 | Loot | `loottable`, `loottable_entries`, `lootdrop`, `lootdrop_entries` | `Loot` reload: drops rolled from then on | yes |
@@ -2576,9 +2581,13 @@ code change. A column that no row can be written to (generated, or unknown type)
 | Zones | `graveyard` | Zone construction loads the configured graveyard once; restart affected zones to apply edits. The zone descriptor protects configured graveyards from deletion. | yes |
 | Policy | `hs_client_policy` (hailstone-native.md section 1) | The content feed: domain 6 to clients (capability bit 1 clients get it live), domain 24 (server keys) to world and zones. Validated by `hs::policy::Validate` | yes (slice 6b) |
 
-Decision: items stay read-only until the registry is in (content-registry.md R3c). Publishing them before would
-need `#hotfix`, which step 1 disabled because it frees memory still in use. **Owner's choice:** confirm. The
-alternative is "publish, live at restart", which breaks the "live" constraint.
+Placement publication checks zone versions, destinations, referenced items, door and zone-point numbers,
+ground spawn capacity, and spawn conditions. Nested pet equipment sets must be acyclic.
+Container changes are refused if stored player items remain or their contents cannot be checked.
+A content-only connection in a split database deployment may be unable to read the player database's
+`object_contents` table; in that case container updates and deletes are refused.
+Spawn event schedules are initialized on insertion and omitted from later edits and conflict hashes
+because the running zone rewrites them. A table lacking a usable row key remains unavailable.
 
 Decision: a `spawn2` change goes live by a repop of the zone, chosen per publish, or at the next boot. A live repop
 despawns every NPC in the zone, and also clears every quest timer and zone timer (`quest_manager.ClearAllTimers()`

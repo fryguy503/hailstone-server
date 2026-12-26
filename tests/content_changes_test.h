@@ -89,6 +89,7 @@ public:
 		TEST_ADD(ContentChangesTest::StartingItemsRowsTest);
 		TEST_ADD(ContentChangesTest::GridRowsTest);
 		TEST_ADD(ContentChangesTest::ZoneRowsTest);
+		TEST_ADD(ContentChangesTest::PlacementRowsTest);
 	}
 
 private:
@@ -1331,6 +1332,59 @@ private:
 		TEST_ASSERT(CheckReferences(rows, count).errors.empty());
 		zones_left = 0;
 		TEST_ASSERT(!CheckReferences(rows, count).errors.empty());
+	}
+
+	void PlacementRowsTest()
+	{
+		using namespace hs::content::changes;
+		const auto check = [&](const char* table, RowValues good, const char* field, const char* invalid) {
+			const auto* descriptor = FindTable(table);
+			TEST_ASSERT(descriptor && descriptor->editable && descriptor->check_row);
+			std::vector<std::string> errors,warnings;
+			descriptor->check_row(good,errors,warnings);
+			TEST_ASSERT_MSG(errors.empty(),table);
+			good[field] = invalid;
+			descriptor->check_row(good,errors,warnings);
+			TEST_ASSERT_MSG(!errors.empty(),field);
+		};
+		check("doors",{{"name","DOOR1"},{"doorid","255"},{"opentype","58"},{"version","-1"},{"dest_zone","NONE"}},"doorid","256");
+		check("doors",{{"heading","128"}},"heading","513");
+		check("doors",{{"pos_x","1"}},"pos_x","nan");
+		check("doors",{{"name","DOOR1"}},"name","");
+		check("doors",{{"opentype","58"}},"opentype","256");
+		check("traps",{{"effect","4"},{"effectvalue","5"},{"effectvalue2","10"}},"effectvalue2","4");
+		check("traps",{{"effect","0"},{"effectvalue","5"}},"effectvalue","-1");
+		check("traps",{{"chance","10"}},"chance","101");
+		check("traps",{{"effect","1"},{"effectvalue","10"},{"effectvalue2","20"}},"effect","5");
+		check("traps",{{"effect","1"},{"effectvalue","10"},{"effectvalue2","1"}},"effectvalue","46341");
+		check("traps",{{"effect","2"},{"effectvalue","5"},{"effectvalue2","1"}},"effectvalue2","-1");
+		check("traps",{{"effect","3"},{"effectvalue","5"},{"effectvalue2","1"}},"effectvalue","0");
+		check("traps",{{"respawn_time","1000"},{"respawn_var","0"}},"respawn_var","4294967295");
+		check("zone_points",{{"target_heading","999"},{"target_x","999999"},{"number","10"}},"number","65536");
+		check("ground_spawns",{{"name","IT63_ACTORDEF"},{"min_x","-10"},{"max_x","10"},{"item","1"}},"max_x","-11");
+		check("ground_spawns",{{"min_expansion","2"},{"max_expansion","3"}},"max_expansion","1");
+		check("object",{{"objectname","IT63_ACTORDEF"},{"type","0"},{"version","-1"}},"objectname","12345678901234567890123456789012");
+		check("pets",{{"type","SumPet1"},{"petpower","-1"},{"petcontrol","2"},{"petnaming","3"}},"petcontrol","6");
+		check("pets_equipmentset",{{"set_id","0"},{"nested_set","-1"}},"nested_set","-2");
+		check("pets_equipmentset_entries",{{"slot","0"},{"item_id","100"}},"slot","-1");
+		check("spawn_conditions",{{"id","1"},{"value","0"},{"onchange","10"}},"onchange","5");
+		check("spawn_events",{{"period","10"},{"action","4"},{"argument","1"}},"argument","0");
+		check("spawn_events",{{"period","10"}},"period","0");
+		check("npc_scale_global_base",{{"type","2"},{"level","65"},{"min_dmg","10"},{"max_dmg","20"}},"level","256");
+		check("dynamic_zone_templates",{{"min_players","1"},{"max_players","6"},{"duration_seconds","300"}},"max_players","0");
+		std::string error;
+		TEST_ASSERT(InstallColumns("spawn_events",{Col("id","int(11)"),Col("next_hour","tinyint(3) unsigned"),
+			Col("period","int(11)")},{"id"},error));
+		const auto& event = *FindTable("spawn_events");
+		RowValues key{{"id","1"}}, given{{"id","1"},{"period","10"},{"next_hour","2"}}, row;
+		TEST_ASSERT(event.server_maintained.count("next_hour"));
+		TEST_ASSERT(!RowFromRequest(event,key,given,row,error));
+		TEST_ASSERT(RowFromRequest(event,key,given,row,error,true));
+		TEST_ASSERT(CheckRow(event,row).empty());
+		TEST_ASSERT(InsertSql(event,row,{},Esc).find("`next_hour`") != std::string::npos);
+		TEST_ASSERT(UpdateSql(event,key,row,{},Esc).find("`next_hour`") == std::string::npos);
+		TEST_ASSERT(!InstallColumns("npc_scale_global_base",{Col("type","int(11)")},{},error));
+		TEST_ASSERT(!FindTable("npc_scale_global_base")->loaded);
 	}
 
 	void OrphansTest()

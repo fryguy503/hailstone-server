@@ -828,7 +828,7 @@ Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req, 
 		}
 		document = std::move(canonical);
 	}
-	else if (!deleting && !req.partial && !cc::RowFromRequest(*t, key, req.row, row, error)) {
+	else if (!deleting && !req.partial && !cc::RowFromRequest(*t, key, req.row, row, error, t->name == "spawn_events")) {
 		return Answer::Error(400, "invalid", error);
 	}
 	auto key_json = cc::KeyJson(key);
@@ -979,9 +979,13 @@ Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req, 
 		}
 		cc::RowValues whole;
 		if (!cc::FillRow(*t, given, from, op == Op::Insert && !from, whole, error) ||
-			!cc::RowFromRequest(*t, key, whole, row, error)) {
+			!cc::RowFromRequest(*t, key, whole, row, error, op == Op::Insert)) {
 			return fail(Answer::Error(400, "invalid", error));
 		}
+	}
+	if (op == Op::Update && t->name == "spawn_events") {
+		for (const auto& name : t->maintained)
+			if (row.count(name)) return fail(Answer::Error(400,"invalid","Spawn event schedule is kept by the server."));
 	}
 	if (op != Op::Delete && !t->document) {
 		// the column checks (types, ranges, lengths, NOT NULL, enum members): refused at once
@@ -1023,7 +1027,7 @@ Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req, 
 	}
 	const auto new_row = op == Op::Delete ? std::optional<std::string>()
 	                   : t->document      ? document
-	                                      : std::optional<std::string>(cc::CanonicalJson(row, t->server_maintained));
+	                                      : std::optional<std::string>(op == Op::Insert && t->name == "spawn_events" ? cc::CanonicalJson(row) : cc::CanonicalJson(row, t->server_maintained));
 
 	int seq = prev ? prev->seq : 1;
 	if (!prev) {
@@ -1716,7 +1720,8 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		const auto refs        = cc::CheckReferences(rows, count, count_composite);
 		const auto grid_spawns = cc::CheckGridSpawns(db, rows);
 		const auto zone_rows   = cc::CheckZoneRows(db, rows);
-		for (const auto* result : {&refs, &grid_spawns, &zone_rows}) {
+		const auto placement_rows = cc::CheckPlacementRows(db, rows);
+		for (const auto* result : {&refs, &grid_spawns, &zone_rows, &placement_rows}) {
 			for (const auto& w : result->warnings) {
 				validation["warnings"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", w}, {"error", false}});
 			}
@@ -1724,7 +1729,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 				validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", e}, {"error", true}});
 			}
 		}
-		if (!refs.errors.empty() || !grid_spawns.errors.empty() || !zone_rows.errors.empty()) {
+		if (!refs.errors.empty() || !grid_spawns.errors.empty() || !zone_rows.errors.empty() || !placement_rows.errors.empty()) {
 			rollback();
 			return refuse(422, "validation_failed", "references do not hold");
 		}
@@ -2065,6 +2070,14 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		const auto& cur   = current[c];
 		e.before          = cur.canonical;
 		e.after           = published[c];
+		if (c->table == "spawn_events" && c->op == Op::Insert && c->new_row && e.after) {
+			cc::RowValues initial, stored;
+			if (cc::ParseCanonical(*c->new_row,initial) && cc::ParseCanonical(*e.after,stored)) {
+				for (const auto& field : cc::FindTable(c->table)->maintained)
+					if (initial.count(field)) stored[field] = initial.at(field);
+				e.after = cc::CanonicalJson(stored);
+			}
+		}
 		e.message         = cc::OpName(c->op);
 		if (!hs::audit::Write(db, e, &error)) {
 			rollback();

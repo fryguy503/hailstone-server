@@ -2726,7 +2726,7 @@ void TestZoneMap(WorkerContext& ctx, bool split)
 	Check(cc::LoadColumns(ctx.Content(),error), "load zone catalog");
 	for (const char* name : {"zone","doors","traps","zone_points","spawn2"}) {
 		const auto* t = cc::FindTable(name);
-		const bool writable = std::string_view(name) == "zone" || std::string_view(name) == "spawn2";
+		const bool writable = true;
 		Check(t && t->loaded && t->editable == writable, "zone editor write boundary");
 	}
 }

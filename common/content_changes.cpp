@@ -20,12 +20,14 @@
 #include "common/database/engine_ddl.h"
 #include "common/dbcore.h"
 #include "common/json/json.hpp"
+#include "common/strings.h"
 
 #include "fmt/format.h"
 #include "sodium.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <cctype>
 #include <tuple>
 
 namespace hs::content::changes {
@@ -299,10 +301,14 @@ std::string KeyJson(const RowValues& key)
 	return CanonicalJson(key);
 }
 
-bool RowFromRequest(const TableInfo& t, const RowValues& key, const RowValues& given, RowValues& row, std::string& error)
+bool RowFromRequest(const TableInfo& t, const RowValues& key, const RowValues& given, RowValues& row, std::string& error, bool insert)
 {
 	row.clear();
 	for (const auto& [name, value] : given) {
+		if (insert && t.name == "spawn_events" && t.maintained.count(name) && t.Column(name)) {
+			row[name] = value;
+			continue;
+		}
 		if (t.server_maintained.count(name)) {
 			error = fmt::format("{}.{} is kept by the server", t.name, name);
 			return false;
@@ -395,6 +401,14 @@ std::string InsertSql(
 		}
 		cols += (cols.empty() ? "" : ", ") + Quoted(c);
 		values += (values.empty() ? "" : ", ") + Literal(it->second, esc);
+	}
+	if (t.name == "spawn_events") {
+		for (const auto& [name, value] : row) {
+			if (t.maintained.count(name) && t.Column(name)) {
+				cols += ", " + Quoted(name);
+				values += ", " + Literal(value, esc);
+			}
+		}
 	}
 	for (const auto& [name, value] : extra) {
 		cols += ", " + Quoted(name);
@@ -1071,19 +1085,20 @@ RefResult CheckZoneRows(DBcore& db, const std::vector<RowChange>& rows)
 				out.errors.push_back(fmt::format("zone {}: version 0 is the zone itself and cannot be deleted", c.key));
 				continue;
 			}
-			auto r = db.QueryDatabase(fmt::format(
-				"SELECT COUNT(*) FROM `spawn2` WHERE LOWER(`zone`) = LOWER('{}') AND `version` = '{}'",
-				db.Escape(*name), db.Escape(*version)
-			), false);
-			if (!r.Success() || !r.RowCount() || !r.begin()[0]) {
-				out.ok = false;
-				out.errors.emplace_back("spawn2 could not be read");
-			}
-			else if (std::string(r.begin()[0]) != "0") {
-				out.errors.push_back(fmt::format(
-					"zone {} is deleted, but {} spawn points use {} version {}: delete or change them in this change set too",
-					c.key, r.begin()[0], *name, *version
-				));
+			for (const char* table : {"spawn2","doors","traps","zone_points","ground_spawns","object"}) {
+				const bool numeric = std::string_view(table) == "ground_spawns" || std::string_view(table) == "object";
+				const auto zone = numeric ? ValueOf(c.base_row, "zoneidnumber") : name;
+				auto r = db.QueryDatabase(fmt::format(
+					"SELECT 1 FROM {} WHERE {} AND `version` = '{}' LIMIT 1",
+					Quoted(table), numeric ? "`zoneid` = '" + db.Escape(zone.value_or("")) + "'" :
+						"LOWER(`zone`) = LOWER('" + db.Escape(zone.value_or("")) + "')", db.Escape(*version)
+				), false);
+				if (!r.Success()) {
+					out.ok = false;
+					out.errors.push_back(fmt::format("{} could not be read", table));
+				} else if (r.RowCount()) {
+					out.errors.push_back(fmt::format("zone {} is deleted, but {} rows use {} version {}", c.key, table, *name, *version));
+				}
 			}
 			continue;
 		}
@@ -1119,6 +1134,189 @@ RefResult CheckZoneRows(DBcore& db, const std::vector<RowChange>& rows)
 		else if (std::string(row[1]) == "0") {
 			out.errors.push_back(fmt::format("zone {}: add version 0 of this zone first", c.key));
 		}
+	}
+	return out;
+}
+
+RefResult CheckPlacementRows(DBcore& db, const std::vector<RowChange>& rows)
+{
+	RefResult out;
+	const Escape esc = [&db](const std::string& value) { return db.Escape(value); };
+	const auto literal = [&](const std::string& value) { return Literal(value, esc); };
+	for (const auto& c : rows) {
+		const auto& table = c.table;
+		if (table != "doors" && table != "traps" && table != "zone_points" && table != "ground_spawns" &&
+		    table != "object" && table != "pets" && table != "pets_equipmentset" &&
+		    table != "pets_equipmentset_entries" && table != "spawn_conditions" && table != "spawn_events" &&
+		    table != "dynamic_zone_templates" && table != "npc_scale_global_base")
+			continue;
+		const auto error = [&](const std::string& message) {
+			out.errors.push_back(fmt::format("{} {}: {}", table, c.key, message));
+		};
+		const auto exists = [&](const std::string& sql) -> bool {
+			auto result = db.QueryDatabase(sql, false);
+			if (!result.Success()) {
+				out.ok = false;
+				error("Could not verify database references.");
+				return false;
+			}
+			return result.RowCount() != 0;
+		};
+		RowValues key;
+		const auto* descriptor = FindTable(table);
+		if (!descriptor || !ParseCanonical(c.key,key)) {
+			error("Cannot read row key.");
+			continue;
+		}
+		if (table == "object" && c.op != Op::Insert) {
+			const auto old_id = ValueOf(c.base_row,"id");
+			const auto old_type = ValueOf(c.base_row,"type");
+			if (!old_id || !old_type) {
+				error("Cannot verify object container identity.");
+			} else {
+				auto contents = db.QueryDatabase(fmt::format(
+					"SELECT 1 FROM object_contents WHERE parentid={} LIMIT 1 FOR UPDATE",
+					literal(*old_id)), false);
+				if (contents.Success() && contents.RowCount()) error("Object still holds players' items in object_contents.");
+				if (!contents.Success() && *old_type != "0" && *old_type != "1")
+					error("Cannot verify players' items in object_contents in the player database; container change refused.");
+			}
+		}
+		if (c.op == Op::Delete) {
+			if (table == "pets_equipmentset") {
+				const auto id = ValueOf(c.base_row,"set_id").value_or("");
+				for (const auto& ref : {std::pair{"pets","equipmentset"}, std::pair{"pets_equipmentset","nested_set"}}) {
+					if (exists(fmt::format("SELECT 1 FROM {} WHERE {}={} LIMIT 1", ref.first, ref.second,literal(id))))
+						error("Equipment set is still in use.");
+				}
+				// Stock npc_types has no equipmentset column. Protect it on schemas that add one.
+				if (const auto* npc = FindTable("npc_types"); npc && npc->Column("equipmentset") &&
+				    exists("SELECT 1 FROM npc_types WHERE equipmentset=" + literal(id) + " LIMIT 1"))
+					error("NPC types still use this equipment set.");
+			}
+			if (table == "spawn_conditions" && exists(fmt::format(
+				"SELECT 1 FROM spawn2 WHERE zone={} AND `_condition`={} LIMIT 1",
+				literal(ValueOf(c.base_row,"zone").value_or("")),literal(ValueOf(c.base_row,"id").value_or("")))))
+				error("Spawn points still use this condition.");
+			if (table == "spawn_conditions" && exists(fmt::format(
+				"SELECT 1 FROM spawn_events WHERE zone={} AND cond_id={} LIMIT 1",
+				literal(ValueOf(c.base_row,"zone").value_or("")),literal(ValueOf(c.base_row,"id").value_or("")))))
+				error("Spawn events still use this condition.");
+			continue;
+		}
+		bool ok = false;
+		const auto row = ReadRow(db,*descriptor,key,false,ok);
+		if (!ok || !row) {
+			error("Cannot read the written row.");
+			continue;
+		}
+		const auto value = [&](const char* column) {
+			const auto it = row->find(column);
+			return it != row->end() && it->second ? *it->second : std::string();
+		};
+		const auto has = [&](const char* column) { return row->count(column) != 0; };
+		const auto check_zone = [&](const char* column, const char* version, bool numeric, bool optional) {
+			if (!has(column)) return;
+			const auto name = value(column);
+			auto lower = name;
+			std::transform(lower.begin(),lower.end(),lower.begin(),[](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+			if (optional && (lower.empty() || lower == "none" || lower == "0")) return;
+			auto sql = fmt::format("SELECT 1 FROM zone WHERE {}={}", numeric ? "zoneidnumber" : "short_name",literal(name));
+			if (version && has(version) && value(version) != "-1") sql += " AND version=" + literal(value(version));
+			if (!exists(sql + " LIMIT 1")) error(fmt::format("{} names a missing zone or version.",column));
+		};
+		check_zone("zone","version",false,false);
+		check_zone("zoneid","version",true,false);
+		if (table == "doors") check_zone("dest_zone",nullptr,false,true);
+		if (table == "zone_points") check_zone("target_zone_id",nullptr,true,true);
+		if (table == "dynamic_zone_templates") {
+			check_zone("zone_id","zone_version",true,false);
+			check_zone("return_zone_id",nullptr,true,true);
+			check_zone("compass_zone_id",nullptr,true,true);
+		}
+		if (table == "npc_scale_global_base" && has("zone_id_list") && has("instance_version_list")) {
+			for (const auto& zone : Strings::Split(value("zone_id_list"),'|')) {
+				if (zone == "0" || zone.empty()) continue;
+				for (const auto& version : Strings::Split(value("instance_version_list"),'|')) {
+					if (!version.empty() && !exists(fmt::format(
+						"SELECT 1 FROM zone WHERE zoneidnumber={} AND version={} LIMIT 1",literal(zone),literal(version))))
+						error("Scaling row names a missing zone version.");
+				}
+			}
+		}
+		for (const char* col : {"keyitem","item","itemid","item_id"}) {
+			if (has(col) && value(col) != "0" && !exists("SELECT 1 FROM items WHERE id=" + literal(value(col)) + " LIMIT 1"))
+				error(fmt::format("{} names a missing item.",col));
+		}
+		if (table == "doors" || table == "zone_points") {
+			const auto field = table == "doors" ? "doorid" : "number";
+			const auto scope = fmt::format("zone={} AND (version={} OR version=-1 OR {}='-1')",
+				literal(value("zone")), literal(value("version")),literal(value("version")));
+			const auto candidates = fmt::format(" FROM {} WHERE {} AND {}={} AND NOT ({})",
+				Quoted(table),scope,Quoted(field),literal(value(field)),WhereKey(*descriptor,key,esc));
+			if (has(field) && exists("SELECT 1" + candidates + " LIMIT 1")) {
+				auto overlaps = "SELECT 1" + candidates;
+				if (has("min_expansion") && has("max_expansion")) {
+					overlaps += fmt::format(" AND (max_expansion=-1 OR {}=-1 OR max_expansion>={})"
+						" AND (min_expansion=-1 OR {}=-1 OR min_expansion<={})",
+						literal(value("min_expansion")),literal(value("min_expansion")),
+						literal(value("max_expansion")),literal(value("max_expansion")));
+				}
+				if (has("content_flags") && has("content_flags_disabled")) {
+					// The SQL content filter accepts any listed flag. Only opposing
+					// single flags prove the two rows cannot load together.
+					for (const auto& pair : {std::pair{"content_flags","content_flags_disabled"},std::pair{"content_flags_disabled","content_flags"}}) {
+						const auto flag = value(pair.first);
+						if (!flag.empty() && flag.find(',') == std::string::npos)
+							overlaps += fmt::format(" AND COALESCE({},'') <> {}",Quoted(pair.second),literal(flag));
+					}
+				}
+				if (exists(overlaps + " LIMIT 1")) error(fmt::format("Duplicate {} in this zone and version.",field));
+				else out.warnings.push_back(fmt::format("{} {}: duplicate {} separated by content filters.",table,c.key,field));
+			}
+			if (table == "doors" && has("triggerdoor") && value("triggerdoor") != "0" &&
+			    !exists("SELECT 1 FROM doors WHERE " + scope + " AND doorid=" + literal(value("triggerdoor")) + " LIMIT 1"))
+				out.warnings.push_back("Door trigger names a missing door in this zone and version.");
+		}
+		if (table == "traps" && has("effectvalue")) {
+			const auto effect = value("effect");
+			const auto target = effect == "0" ? "spells_new" : (effect == "2" || effect == "3") ? "npc_types" : nullptr;
+			if (target && !exists(fmt::format("SELECT 1 FROM {} WHERE id={} LIMIT 1",target,literal(value("effectvalue")))))
+				error("Trap effect names a missing spell or NPC type.");
+		}
+		if (table == "ground_spawns" && (c.op == Op::Insert ||
+		    ValueOf(c.base_row,"zoneid") != ValueOf(c.new_row,"zoneid") ||
+		    ValueOf(c.base_row,"version") != ValueOf(c.new_row,"version")) && exists(fmt::format(
+			"SELECT 1 FROM zone z WHERE z.zoneidnumber={} AND "
+			"(SELECT COUNT(*) FROM ground_spawns g WHERE g.zoneid=z.zoneidnumber AND (g.version=z.version OR g.version=-1))>50 LIMIT 1",
+			literal(value("zoneid")))))
+			error("A zone version can load at most 50 ground spawn rows.");
+		if (table == "pets_equipmentset_entries" && has("set_id") &&
+		    !exists("SELECT 1 FROM pets_equipmentset WHERE set_id=" + literal(value("set_id")) + " LIMIT 1"))
+			error("Equipment entry names a missing set.");
+		if (table == "pets" && has("equipmentset") && value("equipmentset") != "-1" &&
+		    !exists("SELECT 1 FROM pets_equipmentset WHERE set_id=" + literal(value("equipmentset")) + " LIMIT 1"))
+			error("Pet equipment set does not exist.");
+		if (table == "pets_equipmentset") {
+			std::set<std::string> seen{value("set_id")};
+			auto next = value("nested_set");
+			while (!next.empty() && next != "-1") {
+				if (!seen.insert(next).second) {
+					error("Nested equipment sets form a cycle.");
+					break;
+				}
+				auto result = db.QueryDatabase("SELECT nested_set FROM pets_equipmentset WHERE set_id=" + literal(next),false);
+				if (!result.Success() || result.RowCount()!=1 || !result.begin()[0]) {
+					error("Nested equipment set does not exist or could not be read.");
+					break;
+				}
+				next = result.begin()[0];
+			}
+			if (seen.size() > 5) out.warnings.push_back("Pet equipment loader reads at most five nested sets.");
+		}
+		if (table == "spawn_events" && !exists(fmt::format(
+			"SELECT 1 FROM spawn_conditions WHERE zone={} AND id={} LIMIT 1",literal(value("zone")),literal(value("cond_id")))))
+			error("Spawn event names a missing condition in its zone.");
 	}
 	return out;
 }
