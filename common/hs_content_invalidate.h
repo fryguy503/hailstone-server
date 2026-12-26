@@ -46,9 +46,19 @@
 // link negotiated servertalk kGtidServertalk or later (SERVERTALK_VERSION 2 came with it); a packet without one is
 // byte for byte format 1. A reader of format 2 or later reads the fields it knows and ignores bytes after them
 // (later formats only add at the end). A position that does not parse is dropped (the zone then reads the primary's).
+//
+// Format 3 adds the reloads only some zones run, after the position (whose length may be 0):
+//
+//   ...  u16 zone_count       at most kMaxZones
+//   ...  zone_count x { u8 name_length, the zone's short name, u64 reload_mask }
+//
+// Every zone gets the same bytes and takes its own entry, so a published door does not respawn every door of the
+// server. World sends it where it sends format 2. A zone built before format 3 reads it as format 2 and leaves the
+// entries out: those rows apply at its next boot.
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -60,11 +70,14 @@ namespace hs::content::invalidate {
 constexpr uint32_t kMagic      = 0x49435348; // "HSCI" little-endian
 constexpr uint16_t kFormat     = 1; // without a GTID position
 constexpr uint16_t kFormatGtid = 2; // with one (D5-13)
+constexpr uint16_t kFormatZones = 3; // with reloads of single zones
 // The servertalk version (SERVERTALK_VERSION) from which a zone reads format 2. World sends format 2 only on links
 // that negotiated at least this, format 1 (no position) on older ones: a zone built before D5-13 drops format 2.
 constexpr int kGtidServertalk = 2;
 constexpr size_t   kHeaderSize = 28;
 constexpr uint32_t kMaxIds     = 65536; // per list
+constexpr size_t   kMaxZones   = 512;
+constexpr size_t   kMaxZoneName = 32;
 
 constexpr uint16_t kFlagQuests      = 1u << 0;
 constexpr uint16_t kFlagResetTimers = 1u << 1;
@@ -77,18 +90,22 @@ struct Invalidate {
 	uint64_t           reload_mask = 0;
 	std::set<uint32_t> npc_types;
 	std::set<uint32_t> spawn_groups;
+	std::map<std::string, uint64_t> zone_reloads; // zone short name -> the reloads only that zone runs (format 3)
 	std::string        gtid; // the publish's GTID position, "" when none (format 1)
 	bool               gtid_incomplete = false; // not sent: a packet merged in carried no position (D5-13)
 
 	// Nothing for a zone to do (the version and the position alone are no work).
 	bool Empty() const;
+	// What the zone `short_name` reloads: reload_mask and its own entry.
+	uint64_t ReloadsFor(std::string_view short_name) const;
 	// Another packet on top of this one: ids united, mask and flags OR'd, version the higher, positions merged
 	// (hs::db::gtid::Merge); a packet without a position marks the result gtid_incomplete.
 	void Merge(const Invalidate& other);
 };
 
-// The packet's bytes: format 1, or format 2 when `gtid` is set. False (nothing written) when a list is over kMaxIds,
-// the mask holds a type ReloadAllowed refuses, or the position does not parse.
+// The packet's bytes: format 1, format 2 when `gtid` is set, or format 3 when `zone_reloads` is. False (nothing
+// written) when a list is over its limit, a mask holds a type ReloadAllowed refuses, a zone name is empty or too
+// long, or the position does not parse.
 bool Encode(const Invalidate& in, std::string& out, std::string* error = nullptr);
 // False with `error` set when the packet is malformed (see above); the caller drops and logs it. Unknown flag bits and
 // mask bits of types this build refuses are dropped from `out` (logged by the caller through Describe), not refused:

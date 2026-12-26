@@ -4902,7 +4902,7 @@ void WorldServer::RunInvalidate(const hs::content::invalidate::Invalidate &in, u
 		return;
 	}
 
-	for (const auto type : inv::RunTypes(in.reload_mask)) {
+	for (const auto type : inv::RunTypes(in.ReloadsFor(zone->GetShortName()))) {
 		ServerReload::Request r;
 		r.type                 = type;
 		r.requires_zone_booted = true;

@@ -1402,6 +1402,18 @@ std::set<uint32_t> SpawnGroupIdsOf(const std::vector<RowChange>& rows)
 	return out;
 }
 
+std::set<uint32_t> ZoneNumbersOf(const std::vector<RowChange>& rows)
+{
+	std::set<uint32_t> out;
+	for (const auto& c : rows) {
+		const auto* t = FindTable(c.table);
+		if (t && t->zone_reload && !t->zone_id_column.empty()) {
+			IdsOf(c, t->zone_id_column, out);
+		}
+	}
+	return out;
+}
+
 std::vector<std::string> SpawnZonesOf(const std::vector<RowChange>& rows)
 {
 	std::vector<std::string> out;
@@ -1438,8 +1450,26 @@ protocol::Published EffectsOf(const std::vector<RowChange>& rows, const EffectOp
 			}
 			break;
 		case Live::Reload:
-			if (t->reload_type > 0 && t->reload_type < 64) {
+			if (t->reload_type <= 0 || t->reload_type >= 64) {
+				break;
+			}
+			if (!t->zone_reload) {
 				p.reload_mask |= 1ull << t->reload_type;
+				break;
+			}
+			// before and after: a row moved to another zone leaves the first one
+			for (const auto* row : {&r.base_row, &r.new_row}) {
+				std::string zone;
+				if (!t->zone_column.empty()) {
+					zone = ValueOf(*row, t->zone_column).value_or("");
+				}
+				else if (const auto name = o.zone_names.find(ValueOf(*row, t->zone_id_column).value_or("")); name != o.zone_names.end()) {
+					zone = name->second;
+				}
+				std::transform(zone.begin(), zone.end(), zone.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if (protocol::ValidShortName(zone)) {
+					p.zone_reloads[zone] |= 1ull << t->reload_type;
+				}
 			}
 			break;
 		case Live::NpcTint:

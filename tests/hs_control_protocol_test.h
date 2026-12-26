@@ -464,6 +464,24 @@ private:
 		TEST_ASSERT_EQUALS(proto::PublishedJson(p)["op"].get<std::string>(), std::string("content.published"));
 		TEST_ASSERT(proto::PublishedJson(p)["reloads"] == json::array({"Loot", "NPCSpells"}));
 
+		// reloads of single zones, there and back, merged and refused
+		{
+			proto::Published zones, back;
+			TEST_ASSERT(proto::ParsePublished(json::parse(R"({"zone_reloads":{"qeynos2":["Doors","Traps"],"arena":["Objects"]}})"), zones, error));
+			TEST_ASSERT(zones.reload_mask == 0 && zones.zone_reloads.size() == 2);
+			TEST_ASSERT(zones.zone_reloads["qeynos2"] == ((1ull << ServerReload::Type::Doors) | (1ull << ServerReload::Type::Traps)));
+			TEST_ASSERT(proto::ParsePublished(proto::PublishedJson(zones), back, error) && back.zone_reloads == zones.zone_reloads);
+			TEST_ASSERT(!proto::PublishedJson(p).contains("zone_reloads"));
+			proto::Published more;
+			more.zone_reloads["arena"] = 1ull << ServerReload::Type::Doors;
+			TEST_ASSERT(proto::MergePublished(more, zones));
+			TEST_ASSERT(more.zone_reloads["arena"] == ((1ull << ServerReload::Type::Doors) | (1ull << ServerReload::Type::Objects)));
+			TEST_ASSERT(proto::PublishedSummary(zones, 1).find("in 2 zones") != std::string::npos);
+			TEST_ASSERT(!proto::ParsePublished(json::parse(R"({"zone_reloads":{"Not A Zone":["Doors"]}})"), back, error));
+			TEST_ASSERT(!proto::ParsePublished(json::parse(R"({"zone_reloads":{"arena":["Rules"]}})"), back, error));
+			TEST_ASSERT(!proto::ParsePublished(json::parse(R"({"zone_reloads":["arena"]})"), back, error));
+		}
+
 		// next_boot: the zones are not repopped
 		TEST_ASSERT(proto::ParsePublished(json::parse(R"({"spawn_zones":["qeynos2"]})"), p, error));
 		TEST_ASSERT(p.repop_zones.empty());

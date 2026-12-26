@@ -125,13 +125,22 @@ std::string Plural(size_t n, const char* one, const char* many)
 
 bool Invalidate::Empty() const
 {
-	return flags == 0 && reload_mask == 0 && npc_types.empty() && spawn_groups.empty();
+	return flags == 0 && reload_mask == 0 && npc_types.empty() && spawn_groups.empty() && zone_reloads.empty();
+}
+
+uint64_t Invalidate::ReloadsFor(std::string_view short_name) const
+{
+	const auto it = zone_reloads.find(std::string(short_name));
+	return it == zone_reloads.end() ? reload_mask : reload_mask | it->second;
 }
 
 void Invalidate::Merge(const Invalidate& other)
 {
 	flags |= other.flags;
 	reload_mask |= other.reload_mask;
+	for (const auto& [zone, mask] : other.zone_reloads) {
+		zone_reloads[zone] |= mask;
+	}
 	version = std::max(version, other.version);
 	if (!other.gtid.empty()) {
 		gtid = hs::db::gtid::Merge(gtid, other.gtid);
@@ -155,6 +164,17 @@ bool Encode(const Invalidate& in, std::string& out, std::string* error)
 	if (in.reload_mask & ~AllowedMask()) {
 		return fail(fmt::format("reload mask {:#x} holds a type a publish may not ask for", in.reload_mask & ~AllowedMask()));
 	}
+	if (in.zone_reloads.size() > kMaxZones) {
+		return fail(fmt::format("at most {} zones with reloads of their own", kMaxZones));
+	}
+	for (const auto& [zone, mask] : in.zone_reloads) {
+		if (zone.empty() || zone.size() > kMaxZoneName) {
+			return fail(fmt::format("a zone short name is 1 to {} bytes", kMaxZoneName));
+		}
+		if (!mask || (mask & ~AllowedMask())) {
+			return fail(fmt::format("reload mask {:#x} of zone {} is empty or holds a type a publish may not ask for", mask, zone));
+		}
+	}
 	if (in.flags & ~kKnownFlags) {
 		return fail(fmt::format("unknown flags {:#x}", in.flags & ~kKnownFlags));
 	}
@@ -163,7 +183,7 @@ bool Encode(const Invalidate& in, std::string& out, std::string* error)
 	}
 	out.assign(kHeaderSize, '\0');
 	PutU32(out, 0, kMagic);
-	PutU16(out, 4, in.gtid.empty() ? kFormat : kFormatGtid);
+	PutU16(out, 4, !in.zone_reloads.empty() ? kFormatZones : in.gtid.empty() ? kFormat : kFormatGtid);
 	PutU16(out, 6, in.flags);
 	PutU32(out, 8, in.version);
 	PutU64(out, 12, in.reload_mask);
@@ -177,11 +197,22 @@ bool Encode(const Invalidate& in, std::string& out, std::string* error)
 			out += id;
 		}
 	}
-	if (!in.gtid.empty()) {
-		std::string len(2, '\0');
-		PutU16(len, 0, static_cast<uint16_t>(in.gtid.size()));
-		out += len;
+	std::string number(2, '\0');
+	if (!in.gtid.empty() || !in.zone_reloads.empty()) {
+		PutU16(number, 0, static_cast<uint16_t>(in.gtid.size()));
+		out += number;
 		out += in.gtid;
+	}
+	if (!in.zone_reloads.empty()) {
+		PutU16(number, 0, static_cast<uint16_t>(in.zone_reloads.size()));
+		out += number;
+		std::string bits(8, '\0');
+		for (const auto& [zone, mask] : in.zone_reloads) {
+			out += static_cast<char>(zone.size());
+			out += zone;
+			PutU64(bits, 0, mask);
+			out += bits;
+		}
 	}
 	return true;
 }
@@ -211,6 +242,7 @@ bool Decode(const void* data, size_t size, Invalidate& out, std::string& error)
 	}
 	const size_t want = kHeaderSize + 4 * (static_cast<size_t>(npcs) + groups);
 	std::string  gtid;
+	std::map<std::string, uint64_t> zone_reloads;
 	if (format == kFormat) {
 		if (size != want) {
 			error = fmt::format("{} bytes, but the counts say {}", size, want);
@@ -232,11 +264,37 @@ bool Decode(const void* data, size_t size, Invalidate& out, std::string& error)
 		if (!hs::db::gtid::Valid(gtid)) {
 			gtid.clear(); // the zone reads the primary's position instead
 		}
+		if (format >= kFormatZones) {
+			size_t at = want + 2 + len;
+			if (size - at < 2) {
+				error = fmt::format("format {}: no zone count", format);
+				return false;
+			}
+			const uint16_t zones = GetU16(p + at);
+			at += 2;
+			if (zones > kMaxZones) {
+				error = fmt::format("{} zones, over the {} limit", zones, kMaxZones);
+				return false;
+			}
+			for (uint16_t i = 0; i < zones; ++i) {
+				const size_t name = at < size ? p[at] : 0;
+				if (!name || name > kMaxZoneName || size - at < 1 + name + 8) {
+					error = fmt::format("format {}: zone {} of {} is cut short or has a bad name", format, i + 1, zones);
+					return false;
+				}
+				const auto mask = GetU64(p + at + 1 + name) & AllowedMask();
+				if (mask) {
+					zone_reloads[std::string(reinterpret_cast<const char*>(p + at + 1), name)] |= mask;
+				}
+				at += 1 + name + 8;
+			}
+		}
 	}
 	out.flags       = GetU16(p + 6) & kKnownFlags;
 	out.version     = GetU32(p + 8);
 	out.reload_mask = GetU64(p + 12) & AllowedMask();
 	out.gtid        = std::move(gtid);
+	out.zone_reloads = std::move(zone_reloads);
 	const unsigned char* at = p + kHeaderSize;
 	for (uint32_t i = 0; i < npcs; ++i, at += 4) {
 		out.npc_types.insert(GetU32(at));
@@ -330,6 +388,13 @@ std::string Describe(const Invalidate& in)
 	std::string out = fmt::format("version {}", in.version);
 	if (in.reload_mask) {
 		out += fmt::format(", reloads [{}]", ReloadNames(in.reload_mask));
+	}
+	if (!in.zone_reloads.empty()) {
+		uint64_t mask = 0;
+		for (const auto& [zone, zone_mask] : in.zone_reloads) {
+			mask |= zone_mask;
+		}
+		out += fmt::format(", reloads [{}] in {}", ReloadNames(mask), Plural(in.zone_reloads.size(), "zone", "zones"));
 	}
 	if (!in.npc_types.empty()) {
 		out += ", " + Plural(in.npc_types.size(), "NPC type", "NPC types");

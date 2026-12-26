@@ -1858,6 +1858,20 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 				effect_options.more_npc_types.insert(static_cast<uint32_t>(std::strtoul(row[0], nullptr, 10)));
 			}
 		}
+		if (const auto numbers = cc::ZoneNumbersOf(rows); !numbers.empty()) {
+			auto r = db.QueryDatabase(
+				fmt::format("SELECT DISTINCT zoneidnumber, short_name FROM zone WHERE zoneidnumber IN ({})", in_list(numbers)), false
+			);
+			if (!r.Success()) {
+				rollback();
+				return refuse(500, "db_error", "Could not resolve the zones affected by object edits");
+			}
+			for (auto row = r.begin(); row != r.end(); ++row) {
+				if (row[0] && row[1]) {
+					effect_options.zone_names.emplace(row[0], row[1]);
+				}
+			}
+		}
 		auto zones   = cc::SpawnZonesOf(rows);
 		const auto groups = cc::SpawnGroupIdsOf(rows);
 		if (!groups.empty() && cc::FindTable("spawn2") && cc::FindTable("spawn2")->loaded) {

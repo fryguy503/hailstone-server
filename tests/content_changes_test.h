@@ -1380,6 +1380,16 @@ private:
 			Change("spells_new", "{\"id\":\"3\"}", Op::Update, std::string("{\"id\":\"3\"}"), std::string("{\"id\":\"3\"}")),
 			Change("npc_types_tint", "{\"id\":\"4\"}", Op::Update, std::string("{\"id\":\"4\"}"), std::string("{\"id\":\"4\"}")),
 		};
+		// a door reloads the zones it was and is in, and no other
+		{
+			const auto door = EffectsOf({
+				Change("doors", "{\"id\":\"1\"}", Op::Update, std::string("{\"id\":\"1\",\"zone\":\"qeynos2\"}"), std::string("{\"id\":\"1\",\"zone\":\"FreportE\"}")),
+				Change("traps", "{\"id\":\"2\"}", Op::Delete, std::string("{\"id\":\"2\",\"zone\":\"qeynos2\"}"), std::nullopt),
+			}, false);
+			TEST_ASSERT(door.reload_mask == 0 && door.zone_reloads.size() == 2);
+			TEST_ASSERT(door.zone_reloads.at("qeynos2") == ((1ull << ServerReload::Doors) | (1ull << ServerReload::Traps)));
+			TEST_ASSERT(door.zone_reloads.at("freporte") == (1ull << ServerReload::Doors));
+		}
 		auto e = EffectsOf(rows, false);
 		TEST_ASSERT(e.npc_types == std::set<uint32_t>({9}));
 		TEST_ASSERT(e.spawn_groups == std::set<uint32_t>({12, 13}));

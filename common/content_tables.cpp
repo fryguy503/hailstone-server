@@ -1170,6 +1170,7 @@ std::deque<TableInfo> Build()
 		table.editable = false;
 		table.read_only_why = "Zone geometry and destination checks are required before editing.";
 		table.zone_column = "zone";
+		table.zone_reload = true; // a reload respawns every door and object of a zone: only the zones edited
 		t.push_back(std::move(table));
 	};
 	// A zone thread reads the zone list when it starts, so an edit applies at the zone's next boot. The live

@@ -372,6 +372,7 @@ void ContentPublished(const json& body, const Replier& reply)
 			inv::Invalidate invalidate;
 			invalidate.version     = std::max(published.version, r.version);
 			invalidate.reload_mask = published.reload_mask;
+			invalidate.zone_reloads = published.zone_reloads;
 			invalidate.npc_types   = published.npc_types;
 			invalidate.spawn_groups = published.spawn_groups;
 			// the publishes' GTID position (D5-13): a zone reading content from a replica waits for it
@@ -396,12 +397,14 @@ void ContentPublished(const json& body, const Replier& reply)
 			// loot and caches)
 			auto with_repop = invalidate;
 			with_repop.flags |= inv::kFlagRepop;
-			// format 2 (with the position) only to zones that speak servertalk 2 (D5-13); an older zone gets format 1
-			// without it, which it reads (a rolling patch's overlap)
+			// format 2 or 3 (with the position, the reloads of single zones) only to zones that speak servertalk 2
+			// (D5-13); an older zone gets format 1 without them, which it reads (a rolling patch's overlap)
 			auto old_plain = invalidate;
 			auto old_repop = with_repop;
 			old_plain.gtid.clear();
 			old_repop.gtid.clear();
+			old_plain.zone_reloads.clear();
+			old_repop.zone_reloads.clear();
 			std::string bytes, repop_bytes, old_bytes, old_repop_bytes, why;
 			const bool  encoded = inv::Encode(invalidate, bytes, &why) && inv::Encode(with_repop, repop_bytes, &why) &&
 				inv::Encode(old_plain, old_bytes, &why) && inv::Encode(old_repop, old_repop_bytes, &why);

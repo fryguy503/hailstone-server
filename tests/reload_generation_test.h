@@ -242,6 +242,8 @@ private:
 		TEST_ASSERT(rg::CatchUpTypes(rg::kContentInvalidate, true) == V{rg::kContentInvalidate});
 		TEST_ASSERT(rg::Covers(T::WorldRepop, T::Quests));
 		TEST_ASSERT(rg::Covers(T::Objects, T::Doors));
+		TEST_ASSERT(rg::Covers(T::StaticZoneData, T::Doors));
+		TEST_ASSERT(!rg::Covers(T::Doors, T::StaticZoneData)); // the running header stays with Doors
 		TEST_ASSERT(rg::Covers(T::StaticZoneData, T::ZonePoints)); // ReloadStaticData re-reads them
 		TEST_ASSERT(!rg::Covers(T::ZonePoints, T::StaticZoneData));
 		TEST_ASSERT(rg::Covers(rg::kContentInvalidate, rg::kContentInvalidate));

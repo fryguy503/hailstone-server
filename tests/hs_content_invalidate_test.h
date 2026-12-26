@@ -25,6 +25,7 @@ public:
 		TEST_ADD(HsContentInvalidateTest::DecodeDropsUnknownBitsTest);
 		TEST_ADD(HsContentInvalidateTest::DescribeTest);
 		TEST_ADD(HsContentInvalidateTest::RunTypesTest);
+		TEST_ADD(HsContentInvalidateTest::ZoneReloadsTest);
 		TEST_ADD(HsContentInvalidateTest::RepopFlagTest);
 		TEST_ADD(HsContentInvalidateTest::SpawnEntriesQueryTest);
 	}
@@ -286,6 +287,55 @@ private:
 		Invalidate none;
 		none.version = 4;
 		TEST_ASSERT_EQUALS(hs::content::invalidate::Describe(none), std::string("version 4, nothing to reload"));
+	}
+
+	// format 3: every zone gets the same bytes and takes its own entry
+	void ZoneReloadsTest()
+	{
+		namespace inv = hs::content::invalidate;
+		const auto doors = Bit(ServerReload::Type::Doors);
+		const auto traps = Bit(ServerReload::Type::Traps);
+		const auto loot  = Bit(ServerReload::Type::Loot);
+		Invalidate in;
+		in.version      = 7;
+		in.reload_mask  = loot;
+		in.zone_reloads = {{"qeynos2", doors | traps}, {"freporte", traps}};
+		TEST_ASSERT(!in.Empty());
+		for (const std::string gtid : {"", "0-1-4711"}) {
+			in.gtid = gtid;
+			const auto bytes = Bytes(in);
+			TEST_ASSERT_EQUALS(static_cast<int>(static_cast<unsigned char>(bytes[4])), static_cast<int>(inv::kFormatZones));
+			Invalidate out;
+			TEST_ASSERT(DecodeOk(bytes, out));
+			TEST_ASSERT(out.zone_reloads == in.zone_reloads && out.gtid == gtid && out.reload_mask == loot);
+			TEST_ASSERT(out.ReloadsFor("qeynos2") == (loot | doors | traps));
+			TEST_ASSERT(out.ReloadsFor("freporte") == (loot | traps));
+			TEST_ASSERT(out.ReloadsFor("arena") == loot);
+			// every cut inside the zone entries is refused, and leaves nothing behind
+			for (size_t cut = 1; cut <= 2 + 1 + 7 + 8 + 1 + 8 + 8; ++cut) {
+				TEST_ASSERT(!DecodeOk(bytes.substr(0, bytes.size() - cut), out));
+				TEST_ASSERT(out.Empty());
+			}
+			TEST_ASSERT(DecodeOk(bytes + "later", out)); // a later format's bytes
+			// a zone built before format 3 reads the part it knows
+			auto older = bytes;
+			older[4]   = 2;
+			TEST_ASSERT(DecodeOk(older, out));
+			TEST_ASSERT(out.zone_reloads.empty() && out.reload_mask == loot && out.gtid == gtid);
+		}
+		Invalidate more;
+		more.zone_reloads = {{"freporte", doors}, {"arena", doors}};
+		more.Merge(in);
+		TEST_ASSERT(more.ReloadsFor("freporte") == (loot | doors | traps) && more.zone_reloads.size() == 3);
+
+		std::string bytes;
+		Invalidate bad;
+		bad.zone_reloads = {{"", doors}};
+		TEST_ASSERT(!inv::Encode(bad, bytes));
+		bad.zone_reloads = {{std::string(33, 'a'), doors}};
+		TEST_ASSERT(!inv::Encode(bad, bytes));
+		bad.zone_reloads = {{"arena", Bit(ServerReload::Type::Rules)}};
+		TEST_ASSERT(!inv::Encode(bad, bytes));
 	}
 
 	// the static-data types are one Zone::ReloadStaticData: a merged publish runs it once, and only an asked for

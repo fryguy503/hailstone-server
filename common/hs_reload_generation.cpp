@@ -203,8 +203,9 @@ bool Covers(int ran, int queued)
 		return ReloadsQuests(ran);
 	}
 	if (IsStaticData(ran)) {
-		// ProcessReload runs ReloadStaticData for all four, which re-reads the data-only types too
-		return IsStaticData(queued) ||
+		// ProcessReload runs ReloadStaticData for all four, which re-reads the data-only types too. Only StaticZoneData
+		// also reads the zone's header, so the others do not stand for it.
+		return (IsStaticData(queued) && queued != ServerReload::Type::StaticZoneData) ||
 		       std::find(StaticDataOnly().begin(), StaticDataOnly().end(), queued) != StaticDataOnly().end();
 	}
 	return false;
@@ -227,15 +228,22 @@ bool InvalidateForCatchUp(std::string_view bytes, bool held, bool repop, hs::con
 	if (out.flags & inv::kFlagResetTimers) {
 		out.flags = static_cast<uint16_t>((out.flags & ~inv::kFlagResetTimers) | inv::kFlagQuests);
 	}
-	uint64_t mask = 0;
-	for (int t : inv::ReloadTypes(out.reload_mask)) {
-		for (int c : CatchUpTypes(t, true)) {
-			if (inv::ReloadAllowed(c)) {
-				mask |= 1ull << c;
+	const auto held_part = [](uint64_t asked) {
+		uint64_t mask = 0;
+		for (int t : inv::ReloadTypes(asked)) {
+			for (int c : CatchUpTypes(t, true)) {
+				if (inv::ReloadAllowed(c)) {
+					mask |= 1ull << c;
+				}
 			}
 		}
+		return mask;
+	};
+	out.reload_mask = held_part(out.reload_mask);
+	for (auto it = out.zone_reloads.begin(); it != out.zone_reloads.end();) {
+		it->second = held_part(it->second);
+		it         = it->second ? std::next(it) : out.zone_reloads.erase(it);
 	}
-	out.reload_mask = mask;
 	return true;
 }
 

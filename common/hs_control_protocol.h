@@ -150,7 +150,8 @@ bool ParseActor(const nlohmann::json& body, Actor& out, std::string& error);
 //
 //   {"op": "content.published", "changesets": [ids], "version": N, "reloads": ["Loot", ...], "npc_types": [ids],
 //    "spawn_groups": [ids], "spawn_zones": ["qeynos2", ...], "spawns": "next_boot" | "repop", "quests": bool,
-//    "reset_quest_timers": bool, "summary": "one line", "gtid": "0-1-4711"}
+//    "reset_quest_timers": bool, "summary": "one line", "gtid": "0-1-4711",
+//    "zone_reloads": {"qeynos2": ["Doors"]}}
 //
 // `gtid` (slice D5-13, hot-patch-ops.md 12.7): a GTID position at or after the publishes' commits (hs-control reads
 // @@global.gtid_binlog_pos when it sends the request); world passes it to the zones in ServerOP_HsContentInvalidate,
@@ -159,13 +160,15 @@ bool ParseActor(const nlohmann::json& body, Actor& out, std::string& error);
 // Every field but op is optional. `reloads` are the names common/hs_content_invalidate's ReloadTypeByName knows (the
 // content reload types only). `spawn_zones` matter only with "spawns": "repop" (those zones are repopped); with
 // next_boot the invalidated spawn groups take effect at each next respawn, so the zones are not kept.
-// `reset_quest_timers` implies `quests`.
+// `reset_quest_timers` implies `quests`. `zone_reloads` are reloads only the zones named run (doors, objects, traps):
+// optional, and a world built before it leaves them for each zone's next boot.
 struct Published {
 	std::set<uint32_t>       changesets;
 	uint32_t                 version = 0;   // the highest journal version the publishes wrote; 0: none named
 	uint64_t                 reload_mask = 0; // bit t: ServerReload::Type t
 	std::set<uint32_t>       npc_types;
 	std::set<uint32_t>       spawn_groups;
+	std::map<std::string, uint64_t> zone_reloads; // zone short name -> reload types only that zone runs
 	std::vector<std::string> repop_zones; // in order of first appearance, distinct
 	bool                     quests             = false;
 	bool                     reset_quest_timers = false;

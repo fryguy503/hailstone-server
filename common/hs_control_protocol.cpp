@@ -382,12 +382,12 @@ bool ParsePublished(const nlohmann::json& body, Published& out, std::string& err
 		}
 		out.version = static_cast<uint32_t>(it->get<uint64_t>());
 	}
-	if (auto it = body.find("reloads"); it != body.end() && !it->is_null()) {
-		if (!it->is_array() || it->size() > kMaxReloads) {
+	const auto read_reloads = [&error](const nlohmann::json& list, uint64_t& mask) {
+		if (!list.is_array() || list.size() > kMaxReloads) {
 			error = fmt::format("reloads must be a list of at most {} reload type names", kMaxReloads);
 			return false;
 		}
-		for (const auto& v : *it) {
+		for (const auto& v : list) {
 			const auto type = v.is_string() ? hs::content::invalidate::ReloadTypeByName(v.get<std::string>())
 			                                : std::nullopt;
 			if (!type) {
@@ -405,7 +405,32 @@ bool ParsePublished(const nlohmann::json& body, Published& out, std::string& err
 				);
 				return false;
 			}
-			out.reload_mask |= 1ull << *type;
+			mask |= 1ull << *type;
+		}
+		return true;
+	};
+	if (auto it = body.find("reloads"); it != body.end() && !it->is_null()) {
+		if (!read_reloads(*it, out.reload_mask)) {
+			return false;
+		}
+	}
+	if (auto it = body.find("zone_reloads"); it != body.end() && !it->is_null()) {
+		if (!it->is_object() || it->size() > kMaxZones) {
+			error = fmt::format("zone_reloads must be an object of at most {} zones", kMaxZones);
+			return false;
+		}
+		for (const auto& [zone, list] : it->items()) {
+			if (!ValidShortName(zone)) {
+				error = "zone_reloads: a zone short name is 1 to 32 of a-z, 0-9 and _";
+				return false;
+			}
+			uint64_t mask = 0;
+			if (!read_reloads(list, mask)) {
+				return false;
+			}
+			if (mask) {
+				out.zone_reloads[zone] = mask;
+			}
 		}
 	}
 	std::string spawns = "next_boot";
@@ -459,15 +484,18 @@ bool ParsePublished(const nlohmann::json& body, Published& out, std::string& err
 
 nlohmann::json PublishedJson(const Published& in)
 {
-	nlohmann::json reloads = nlohmann::json::array();
-	for (const auto t : hs::content::invalidate::ReloadTypes(in.reload_mask)) {
-		reloads.push_back(hs::content::invalidate::ReloadName(t));
-	}
+	const auto names = [](uint64_t mask) {
+		nlohmann::json list = nlohmann::json::array();
+		for (const auto t : hs::content::invalidate::ReloadTypes(mask)) {
+			list.push_back(hs::content::invalidate::ReloadName(t));
+		}
+		return list;
+	};
 	nlohmann::json j{
 		{"op", op::kContentPublished},
 		{"changesets", in.changesets},
 		{"version", in.version},
-		{"reloads", reloads},
+		{"reloads", names(in.reload_mask)},
 		{"npc_types", in.npc_types},
 		{"spawn_groups", in.spawn_groups},
 		{"spawn_zones", in.repop_zones},
@@ -478,6 +506,9 @@ nlohmann::json PublishedJson(const Published& in)
 	};
 	if (!in.gtid.empty()) {
 		j["gtid"] = in.gtid;
+	}
+	for (const auto& [zone, mask] : in.zone_reloads) {
+		j["zone_reloads"][zone] = names(mask);
 	}
 	return j;
 }
@@ -493,7 +524,10 @@ bool MergePublished(Published& into, const Published& from)
 			m.repop_zones.push_back(z);
 		}
 	}
-	if (m.changesets.size() > kMaxChangeSets || m.npc_types.size() > kMaxPublishIds ||
+	for (const auto& [zone, mask] : from.zone_reloads) {
+		m.zone_reloads[zone] |= mask;
+	}
+	if (m.zone_reloads.size() > kMaxZones || m.changesets.size() > kMaxChangeSets || m.npc_types.size() > kMaxPublishIds ||
 		m.spawn_groups.size() > kMaxPublishIds || m.repop_zones.size() > kMaxZones) {
 		return false;
 	}
@@ -549,6 +583,16 @@ std::string PublishedSummary(const Published& in, uint32_t served_version)
 	std::vector<std::string> what;
 	if (in.reload_mask) {
 		what.push_back(hs::content::invalidate::ReloadNames(in.reload_mask));
+	}
+	if (!in.zone_reloads.empty()) {
+		uint64_t mask = 0;
+		for (const auto& [zone, zone_mask] : in.zone_reloads) {
+			mask |= zone_mask;
+		}
+		what.push_back(fmt::format(
+			"{} in {}", hs::content::invalidate::ReloadNames(mask), in.zone_reloads.size() == 1
+				? in.zone_reloads.begin()->first : fmt::format("{} zones", in.zone_reloads.size())
+		));
 	}
 	if (!in.npc_types.empty()) {
 		what.push_back(fmt::format("{} NPC type{}", in.npc_types.size(), in.npc_types.size() == 1 ? "" : "s"));

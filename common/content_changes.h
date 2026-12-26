@@ -173,6 +173,8 @@ struct TableInfo {
 	int                      reload_type = 0;   // Live::Reload
 	std::string              id_column;         // Live::NpcTypes, Live::SpawnGroups
 	std::string              zone_column;       // the zone short name column (spawn2): repop zones, the zone filter
+	std::string              zone_id_column;    // the same as a zone number (ground_spawns, object)
+	bool                     zone_reload = false; // Live::Reload: only the zones its rows name reload (doors)
 	uint8_t                  journal_domain = 0; // Live::Feed: the content journal's domain of its rows (0 none);
 	                                             // its journal key is the journal_key columns' values joined by ':'
 	std::vector<std::string> journal_key;       // the columns of the journal key (empty: `key`). aa_rank_effects and
@@ -435,6 +437,7 @@ struct EffectOptions {
 	bool                     reset_quest_timers = false;
 	bool                     repop              = false;
 	std::set<uint32_t>       more_npc_types;  // resolved by the publish: NPC types naming a changed tint
+	std::map<std::string, std::string> zone_names; // resolved by the publish: zone number -> short name (ZoneNumbersOf)
 	std::vector<std::string> more_zones;      // resolved by the publish (repop only): zones whose spawn points use a changed spawn group
 };
 protocol::Published EffectsOf(const std::vector<RowChange>& rows, const EffectOptions& o);
@@ -445,6 +448,8 @@ protocol::Published EffectsOf(const std::vector<RowChange>& rows, bool reset_que
 std::set<uint32_t> RecipeIdsOf(const std::vector<RowChange>& rows);
 std::string RecipeProblem(bool enabled, bool quest, uint64_t containers, uint64_t components, uint64_t products);
 
+// The zone numbers in the changed rows of zone_reload tables that name their zone by number (before and after).
+std::set<uint32_t>       ZoneNumbersOf(const std::vector<RowChange>& rows);
 std::set<uint32_t>       TintIdsOf(const std::vector<RowChange>& rows);
 std::set<uint32_t>       SpawnGroupIdsOf(const std::vector<RowChange>& rows);
 std::vector<std::string> SpawnZonesOf(const std::vector<RowChange>& rows);

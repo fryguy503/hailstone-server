@@ -3591,7 +3591,10 @@ from the text above:
 - **Zone.** The reload types run in ascending order. `Doors`, `GroundSpawns` and `Objects` run as one
   `ReloadStaticData` (`RunTypes`), which leaves the running zone's header alone: fog, weather and limits a quest or
   GM changed stay. `StaticZoneData` does the same work and also reads the `zone` row again, replacing them. `Traps`
-  reads the rows again, so added and deleted traps count. Only groups the zone holds are re-read (others load when a spawn needs them),
+  reads the rows again, so added and deleted traps count. A publish that changes doors, traps, zone points,
+  ground spawns or objects names the zones of its rows (`zone_reloads`), and only those zones reload them: every
+  zone gets the same packet and takes its own entry. A zone or world built before this leaves them for the zone's
+  next boot. Only groups the zone holds are re-read (others load when a spawn needs them),
   with the boot load's entry query (`SpawnEntriesQuery`: `npc_types.spawn_limit` per entry, the content filter;
   not the stock `LoadSpawnGroupsByID`, whose entry query reads `spawngroup.spawn_limit` from an unjoined
   `spawngroup` and skips the filter), and swapped in only once read: a failed read keeps the old group, a group
