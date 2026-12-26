@@ -951,7 +951,10 @@ Verified. The first column uses component names from the [v6 beta router](https:
 Repeated routes for a component share a row.
 
 The new workflows below have unit and database test coverage across the changes.
-They have yet to be compared side by side with Spire or checked live.
+Most were also exercised once on a local test server through the dashboard or its
+API. Webhook delivery, rolling host replacement, World handover, host shutdown,
+ruleset switching and the smaller table edits were not. None has been compared
+side by side with Spire.
 
 This pass deliberately leaves out editing currency IDs, full server startup
 settings, moving characters between accounts, and editing tribute and horse
