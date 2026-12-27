@@ -473,7 +473,7 @@ BatchResult RunBatches(const std::function<bool(uint64_t* rows, std::string* err
 
 const std::string& AppliedTableSql()
 {
-	static const std::string sql = R"(CREATE TABLE IF NOT EXISTS `hs_migrations_applied` (
+	static const std::string sql = R"(CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `set` varchar(16) NOT NULL COMMENT 'server, bots or custom',
   `version` int(11) NOT NULL,
   `phase` varchar(16) NOT NULL COMMENT 'expand, data, contract or offline',

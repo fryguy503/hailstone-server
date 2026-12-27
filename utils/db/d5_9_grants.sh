@@ -143,17 +143,19 @@ for a in $accounts; do
   fi
 done
 granted=$(echo "$grants" | sed -n "s/^GRANT .* ON \`$logs\`\.\`\([A-Za-z0-9_]*\)\` TO .*/\1/p" | sort -u)
+# External history is owned by QueryServ or Spire. Never grant it to game accounts by default.
+external=$(in_server "$WORLD_BIN" database:grants --list-external | sed -n 's/^external-log //p')
 present=$(echo "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$logs' ORDER BY 1;" | root_sql)
 stray=$(echo "$present" | while read -r t; do
   [ -n "$t" ] || continue
-  echo "$granted" | grep -qxF -- "$t" || echo "$t"
+  echo "$granted" | grep -qxF -- "$t" || echo "$external" | grep -qxF -- "$t" || echo "$t"
 done)
 if [ -n "$stray" ]; then
   echo "FAIL [$logs] holds tables outside kLogs, which the game user would lose: $(echo "$stray" | paste -sd, -); move or drop them, or grant them by hand after this script" >&2
   pre=1
 fi
 [ "$pre" = 0 ] || { echo "FAIL checks before applying: nothing changed" >&2; exit 1; }
-echo "checks before applying: ok (no global privileges; every table in [$logs] is granted)"
+echo "checks before applying: ok (no global privileges; every table in [$logs] is granted or externally owned)"
 
 if [ "$dry" = 1 ]; then
   echo "$grants"

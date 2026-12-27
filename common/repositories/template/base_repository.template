@@ -40,11 +40,13 @@ public:
 {{TABLE_STRUCT_COLUMNS}}
 	};
 
+{{#SINGLE}}
 	static std::string PrimaryKey()
 	{
 		return std::string("{{PRIMARY_KEY_STRING}}");
 	}
 
+{{/SINGLE}}
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -71,7 +73,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("{{TABLE_NAME_VAR}}");
+		return std::string("{{PHYSICAL_TABLE}}");
 	}
 
 	static std::string BaseSelect()
@@ -101,9 +103,10 @@ public:
 		return e;
 	}
 
+{{#SINGLE_ACCESS}}
 	static {{TABLE_NAME_STRUCT}} Get{{TABLE_NAME_STRUCT}}(
 		const std::vector<{{TABLE_NAME_STRUCT}}> &{{TABLE_NAME_VAR}}s,
-		int {{TABLE_NAME_VAR}}_id
+		{{PRIMARY_KEY_TYPE}} {{TABLE_NAME_VAR}}_id
 	)
 	{
 		for (auto &{{TABLE_NAME_VAR}} : {{TABLE_NAME_VAR}}s) {
@@ -117,7 +120,7 @@ public:
 
 	static {{TABLE_NAME_STRUCT}} FindOne(
 		Database& db,
-		int {{TABLE_NAME_VAR}}_id
+		{{PRIMARY_KEY_TYPE}} {{TABLE_NAME_VAR}}_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -142,7 +145,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int {{TABLE_NAME_VAR}}_id
+		{{PRIMARY_KEY_TYPE}} {{TABLE_NAME_VAR}}_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -157,6 +160,34 @@ public:
 		return (results.Success() ? results.RowsAffected() : 0);
 	}
 
+{{/SINGLE_ACCESS}}
+{{#COMPOSITE}}
+	static std::string KeyFilter(const {{TABLE_NAME_STRUCT}}& key)
+	{
+		return fmt::format("{{KEY_FILTER}}", {{KEY_VALUES}});
+	}
+
+	static {{TABLE_NAME_STRUCT}} Get{{TABLE_NAME_STRUCT}}(const std::vector<{{TABLE_NAME_STRUCT}}>& rows, const {{TABLE_NAME_STRUCT}}& key)
+	{
+		for (const auto& row : rows) {
+			if ({{KEY_MATCH}}) return row;
+		}
+		return NewEntity();
+	}
+
+	static {{TABLE_NAME_STRUCT}} FindOne(Database& db, const {{TABLE_NAME_STRUCT}}& key)
+	{
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
+	}
+
+	static int DeleteOne(Database& db, const {{TABLE_NAME_STRUCT}}& key)
+	{
+		return DeleteWhere(db, KeyFilter(key));
+	}
+
+{{/COMPOSITE}}
+{{#UPDATE}}
 	static int UpdateOne(
 		Database& db,
 		const {{TABLE_NAME_STRUCT}} &e
@@ -170,17 +201,26 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
+{{#SINGLE_UPDATE}}
 				"UPDATE {} SET {} WHERE {} = {}",
 				TableName(),
 				Strings::Implode(", ", v),
 				PrimaryKey(),
 				e.{{PRIMARY_KEY_STRING}}
+{{/SINGLE_UPDATE}}
+{{#COMPOSITE_UPDATE}}
+				"UPDATE {} SET {} WHERE {}",
+				TableName(),
+				Strings::Implode(", ", v),
+				KeyFilter(e)
+{{/COMPOSITE_UPDATE}}
 			)
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
 	}
 
+{{/UPDATE}}
 	static {{TABLE_NAME_STRUCT}} InsertOne(
 		Database& db,
 		{{TABLE_NAME_STRUCT}} e
@@ -199,7 +239,9 @@ public:
 		);
 
 		if (results.Success()) {
-			e.{{PRIMARY_KEY_STRING}} = results.LastInsertedID();
+{{#AUTO_INCREMENT}}
+			e.{{AUTO_COLUMN}} = results.LastInsertedID();
+{{/AUTO_INCREMENT}}
 			return e;
 		}
 
@@ -310,6 +352,7 @@ public:
 		return (results.Success() ? results.RowsAffected() : 0);
 	}
 
+{{#SINGLE_MAX}}
 	static int64 GetMaxId(Database& db)
 	{
 		auto results = db.QueryDatabase(
@@ -323,6 +366,7 @@ public:
 		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
+{{/SINGLE_MAX}}
 	static int64 Count(Database& db, const std::string &where_filter = "")
 	{
 		auto results = db.QueryDatabase(

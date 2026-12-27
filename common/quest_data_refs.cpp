@@ -17,7 +17,7 @@ const char* TableOf(kinds::Ref ref)
 	switch (ref) {
 	case kinds::Ref::Item: return "items";
 	case kinds::Ref::Faction: return "faction_list";
-	case kinds::Ref::Spell: return "spells_new";
+	case kinds::Ref::Spell: return "spells";
 	case kinds::Ref::Task: return "tasks";
 	case kinds::Ref::NpcType: return "npc_types";
 	case kinds::Ref::None: break;

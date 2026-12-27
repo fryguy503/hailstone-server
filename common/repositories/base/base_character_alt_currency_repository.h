@@ -41,11 +41,6 @@ public:
 		uint32_t amount;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("char_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -76,7 +71,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_alt_currency");
+		return std::string("alt_currency");
 	}
 
 	static std::string BaseSelect()
@@ -108,63 +103,28 @@ public:
 		return e;
 	}
 
-	static CharacterAltCurrency GetCharacterAltCurrency(
-		const std::vector<CharacterAltCurrency> &character_alt_currencys,
-		int character_alt_currency_id
-	)
+	static std::string KeyFilter(const CharacterAltCurrency& key)
 	{
-		for (auto &character_alt_currency : character_alt_currencys) {
-			if (character_alt_currency.char_id == character_alt_currency_id) {
-				return character_alt_currency;
-			}
-		}
+		return fmt::format("`char_id` = {} AND `currency_id` = {}", key.char_id, key.currency_id);
+	}
 
+	static CharacterAltCurrency GetCharacterAltCurrency(const std::vector<CharacterAltCurrency>& rows, const CharacterAltCurrency& key)
+	{
+		for (const auto& row : rows) {
+			if (row.char_id == key.char_id && row.currency_id == key.currency_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterAltCurrency FindOne(
-		Database& db,
-		int character_alt_currency_id
-	)
+	static CharacterAltCurrency FindOne(Database& db, const CharacterAltCurrency& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_alt_currency_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterAltCurrency e{};
-
-			e.char_id     = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.currency_id = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.amount      = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_alt_currency_id
-	)
+	static int DeleteOne(Database& db, const CharacterAltCurrency& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_alt_currency_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -176,17 +136,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.char_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.currency_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.amount));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.char_id
+				KeyFilter(e)
 			)
 		);
 
@@ -213,7 +170,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.char_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -328,19 +284,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

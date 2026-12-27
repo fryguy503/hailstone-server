@@ -21,6 +21,8 @@
 #include "common/eqemu_config.h"
 #include "world/worlddb.h"
 
+#include <cstdlib>
+
 namespace {
 
 bool TableIn(const std::string& schema, const std::string& table)
@@ -41,6 +43,11 @@ void WorldserverCLI::DatabaseSplit(int argc, char **argv, argh::parser &cmd, std
 
 	if (cmd[{"-h", "--help"}]) {
 		return;
+	}
+
+	if (hs::db::V1Configured()) {
+		LogError("database:split and --undo apply only to legacy layouts. Restore the original backup for rollback.");
+		std::exit(1);
 	}
 
 	const auto c          = EQEmuConfig::get();

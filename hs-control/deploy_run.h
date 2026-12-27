@@ -19,11 +19,11 @@
 
 // A running deploy through its canary (docs/server/hot-patch-ops.md 7.2 phases 3-6 and 7.6, slice D5-6b). The plan
 // and the stage (phases 1-2) are D5-6a's (deploy_plan.h, api/deploys.cpp); POST deploys without dry_run records them
-// with the deploy row (active) and hands the run to this class. Its steps, in order, each one row of hs_deploy_steps
+// with the deploy row (active) and hands the run to this class. Its steps, in order, each one row of deployment_steps
 // (phase, target), written when it starts and when it ends:
 //
 //   expand   ""          T's `world database:updates --phase expand` (with T's EnsureDdl statements), a one-shot
-//                        process hs-node starts from T's release folder; the GTID before and after it in hs_deploys
+//                        process hs-node starts from T's release folder; the GTID before and after it in deployments
 //   control  ""          skipped: T's control_api and node_protocol are this hs-control's (POST deploys refuses a plan
 //                        that needs hs-control on T first: hs-node cannot start hs-control from another release yet)
 //   segments "hold"      the publish hold (hs_content_holds, common/hs_content_hold.h) when the content layouts differ
@@ -52,7 +52,7 @@
 //
 // Resume: every step is safe to run twice, and what a step needs to go on (a one-shot's node, process and pid; the T
 // host; the watch's start and the T host's pid) is in its detail. After an hs-control restart, Engine::ResumeFrom
-// rebuilds the run from hs_deploys and hs_deploy_steps (the plan step's detail holds the RunSpec) and goes on at the
+// rebuilds the run from deployments and deployment_steps (the plan step's detail holds the RunSpec) and goes on at the
 // step it was in. The publish hold, being a row, holds throughout.
 //
 // No sockets, clocks or SQL here: everything goes through Io (hs-control/main.cpp; stand-ins in
@@ -144,9 +144,9 @@ public:
 		                   std::function<void(HoldResult, const std::string& message)> done)> content_hold;
 		// @@GLOBAL.gtid_current_pos ("" without a binary log), on a worker
 		std::function<void(std::function<void(const std::string& gtid)> done)> gtid;
-		// hs_deploys' row: {state, active, ended_ms?, gtid_before_expand?, gtid_after_expand?}; in order
+		// deployments' row: {state, active, ended_ms?, gtid_before_expand?, gtid_after_expand?}; in order
 		std::function<void(uint64_t id, const json& row)> save_row;
-		// hs_deploy_steps' row (insert or update by seq); in order
+		// deployment_steps' row (insert or update by seq); in order
 		std::function<void(uint64_t id, int seq, const StepRecord& step)> save_step;
 		// the WebSocket topic deploy/<id>; may be null
 		std::function<void(uint64_t id, const json& event)> publish;
@@ -252,7 +252,7 @@ private:
 	uint32_t    m_generation = 1; // a callback from before a rollback or abort is dropped
 };
 
-// The running deploy of this hs-control (at most one: hs_deploys.active), with the Io every run gets.
+// The running deploy of this hs-control (at most one: deployments.active), with the Io every run gets.
 class Engine {
 public:
 	explicit Engine(Run::Io io) : m_io(std::move(io)) {}

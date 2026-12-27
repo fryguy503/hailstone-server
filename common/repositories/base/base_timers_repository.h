@@ -43,11 +43,6 @@ public:
 		int8_t   enable;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("char_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -116,65 +111,28 @@ public:
 		return e;
 	}
 
-	static Timers GetTimers(
-		const std::vector<Timers> &timerss,
-		int timers_id
-	)
+	static std::string KeyFilter(const Timers& key)
 	{
-		for (auto &timers : timerss) {
-			if (timers.char_id == timers_id) {
-				return timers;
-			}
-		}
+		return fmt::format("`char_id` = {} AND `type` = {}", key.char_id, key.type);
+	}
 
+	static Timers GetTimers(const std::vector<Timers>& rows, const Timers& key)
+	{
+		for (const auto& row : rows) {
+			if (row.char_id == key.char_id && row.type == key.type) return row;
+		}
 		return NewEntity();
 	}
 
-	static Timers FindOne(
-		Database& db,
-		int timers_id
-	)
+	static Timers FindOne(Database& db, const Timers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				timers_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			Timers e{};
-
-			e.char_id  = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.type     = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.start    = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.duration = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.enable   = row[4] ? static_cast<int8_t>(atoi(row[4])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int timers_id
-	)
+	static int DeleteOne(Database& db, const Timers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				timers_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -186,19 +144,16 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.char_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.type));
 		v.push_back(columns[2] + " = " + std::to_string(e.start));
 		v.push_back(columns[3] + " = " + std::to_string(e.duration));
 		v.push_back(columns[4] + " = " + std::to_string(e.enable));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.char_id
+				KeyFilter(e)
 			)
 		);
 
@@ -227,7 +182,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.char_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -348,19 +302,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

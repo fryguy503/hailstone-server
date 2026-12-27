@@ -74,8 +74,8 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"SELECT c.name, COUNT(p.id), c.id FROM character_data c "
-				"LEFT JOIN character_parcels p ON p.char_id = c.id "
+				"SELECT c.name, COUNT(p.id), c.id FROM characters c "
+				"LEFT JOIN parcel_deliveries p ON p.char_id = c.id "
 				"WHERE c.name = '{}' "
 				"LIMIT 1",
 				character_name)

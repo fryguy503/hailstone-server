@@ -83,6 +83,7 @@ set(world_headers
 	login_server_list.h
 	queryserv.h
 	shared_task_manager.h
+	shared_task_restore.h
 	shared_task_world_messaging.h
 	trophy_tribute.h
 	ucs.h

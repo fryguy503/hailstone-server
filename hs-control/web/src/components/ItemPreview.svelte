@@ -87,7 +87,7 @@
 			{#each item.effects as e (e.kind + ':' + e.spellId)}
 				<li>
 					<strong>{e.kind}:</strong>
-					<a href={href('/content/spells_new/row', { key: keyParam({ id: e.spellId }) })}>Spell #{e.spellId}</a>
+					<a href={href('/content/spells/row', { key: keyParam({ id: e.spellId }) })}>Spell #{e.spellId}</a>
 					{#if e.name} ({e.name}){/if}
 					{#if e.type} <span class="muted">· {e.type}</span>{/if}
 					{#if e.detail} <span class="muted">· {e.detail}</span>{/if}

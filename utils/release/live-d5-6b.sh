@@ -36,7 +36,7 @@
 # Environment: C (default hailstorm-server), DB_CONTAINER (hailstorm-db), TS (the test-server folder beside eqemu),
 # HSCTL_URL (default http://<the container's address>:3010), OWNER (the owner the API token is made for), WT (the
 # worktree of /server/bin), RELEASE_KEY, TO, CANARY (qeynos), CANARY_MIN (2), PLAN_ARGS (extra deploy flags, default
-# --cold-ok: zones outside zone hosts only matter at the roll, D5-6c), HOLD_SPELL (a spells_new id whose name gets
+# --cold-ok: zones outside zone hosts only matter at the roll, D5-6c), HOLD_SPELL (a spells id whose name gets
 # " d5-6b" for the held-publish check, put back after; unset: that check is skipped), POLICY_EDIT / POLICY_UNDO (for
 # `policy`; unset: skipped), TIMEOUT (600 s per wait).
 # Secrets: the API token is made with `hs-control admin:token` (1 day) and kept in a mode-0600 file under $SCRATCH
@@ -281,9 +281,9 @@ step_fail() {
 held_edit() { # set|put: HOLD_SPELL's name with " d5-6b" appended, or put back
 	[ -n "${HOLD_SPELL:-}" ] || return 0
 	if [ "$1" = set ]; then
-		cq "UPDATE spells_new SET name = CONCAT(name, ' d5-6b') WHERE id = $HOLD_SPELL AND name NOT LIKE '% d5-6b'"
+		cq "UPDATE spells SET name = CONCAT(name, ' d5-6b') WHERE id = $HOLD_SPELL AND name NOT LIKE '% d5-6b'"
 	else
-		cq "UPDATE spells_new SET name = LEFT(name, CHAR_LENGTH(name) - 6) WHERE id = $HOLD_SPELL AND name LIKE '% d5-6b'"
+		cq "UPDATE spells SET name = LEFT(name, CHAR_LENGTH(name) - 6) WHERE id = $HOLD_SPELL AND name LIKE '% d5-6b'"
 	fi
 }
 

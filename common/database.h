@@ -81,7 +81,7 @@ public:
 	~Database();
 
 	/* Character Creation */
-	bool DeleteCharacter(const std::string& name);
+	bool DeleteCharacter(const std::string& name, uint32 account_id);
 	bool MoveCharacterToZone(const std::string& name, uint32 zone_id);
 	bool MoveCharacterToZone(uint32 character_id, uint32 zone_id);
 	bool ReserveName(uint32 account_id, const std::string& name);

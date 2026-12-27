@@ -9,7 +9,7 @@ SELECT
 	(SELECT se.npcID FROM spawn2 s JOIN spawnentry se ON se.spawngroupID = s.spawngroupID
 		JOIN npc_types n ON n.id = se.npcID WHERE s.zone = '@ZONE@' AND n.bodytype <> 11
 		ORDER BY n.level, n.id LIMIT 1),
-	(SELECT MIN(id) FROM spells_new WHERE effectid1 = 69 AND effect_base_value1 > 0 AND goodEffect = 1
+	(SELECT MIN(id) FROM spells WHERE effectid1 = 69 AND effect_base_value1 > 0 AND goodEffect = 1
 		AND buffduration >= 50 AND effectid2 IN (254, 69, 0, 1, 79) AND id > 0 AND targettype = 5),
-	(SELECT MIN(id) FROM spells_new WHERE effectid1 = 3 AND effect_base_value1 < 0 AND goodEffect = 0
+	(SELECT MIN(id) FROM spells WHERE effectid1 = 3 AND effect_base_value1 < 0 AND goodEffect = 0
 		AND buffduration >= 50 AND effectid2 IN (254, 3) AND id > 0);

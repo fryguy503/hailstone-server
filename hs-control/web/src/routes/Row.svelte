@@ -83,7 +83,7 @@
 	let busy = $state(false);
 	let conflict = $state(false);
 
-	const legacySlot = $derived(table === 'merchantlist' && stored && (!stored.editable || Object.keys(merchantProblems(stored.row)).length > 0));
+	const legacySlot = $derived(table === 'merchant_stock' && stored && (!stored.editable || Object.keys(merchantProblems(stored.row)).length > 0));
 	const legacyLoot = $derived(lootTables.includes(table) && stored && (!stored.editable || invalidLootRow(table, stored.row)));
 	const editable = $derived(!!t && t.editable && can('changes.edit') && !legacySlot && !legacyLoot);
 	const deleted = $derived(draftRow?.op === 'delete');
@@ -146,7 +146,7 @@
 						maxlevel: '255', manacost: '-1', recast_delay: '-1', priority: '1', min_hp: '0', max_hp: '0' };
 				}
 				if (!like && table === 'npc_spells') values.parent_list = '0';
-				if (!like && table === 'merchantlist') values = merchantDefaults(values, query);
+				if (!like && table === 'merchant_stock') values = merchantDefaults(values, query);
 				if (!like && lootTables.includes(table)) values = lootDefaults(table, values, query);
 				if (!like && table === 'spawnentry') {
 					values = { ...values, spawngroupID: query.spawngroupID ?? '', npcID: query.npcID ?? '', chance: '100' };
@@ -220,7 +220,7 @@
 		suggesting = true;
 		suggestionNotice = '';
 		try {
-			const spell = await api.contentRow('spells_new', { id });
+			const spell = await api.contentRow('spells', { id });
 			if (ticket !== suggestionRequest || busy || draft !== app.draft || values[field] !== id || inputDisabled(column)) return;
 			if (Number(spell.key.id) !== Number(id)) throw new Error('Spell selection changed. Try again.');
 			const type = bot ? suggestBotSpellType(spell.row) : suggestNpcSpellType(spell.row);
@@ -494,7 +494,7 @@
 				<a href={href('/loot', { id: values.loottable_id })}>Loot editor</a>
 			{/if}
 			{#if Number(values.merchant_id) > 0}
-				<a href={href('/content/merchantlist', { merchantid: values.merchant_id })}>Merchant inventory</a>
+				<a href={href('/content/merchant_stock', { merchantid: values.merchant_id })}>Merchant inventory</a>
 				<a href={href('/merchants', { id: values.merchant_id })}>Merchant lists</a>
 			{/if}
 			{#if Number(values.npc_faction_id) > 0}
@@ -584,7 +584,7 @@
 			<p class="notice">The zone raises the drop limit to the minimum.</p>
 		{/if}
 	{/if}
-	{#if table === 'merchantlist'}
+	{#if table === 'merchant_stock'}
 		{@const itemColumn = t.columns.find(c => c.name === 'item')}
 		{@const classes = t.columns.find(c => c.name === 'classes_required')}
 		<p><a href={href('/merchants', { id: mode === 'update' ? values.merchantid : undefined })}>Merchant lists</a></p>
@@ -652,7 +652,7 @@
 		{#if Number(values.type) > 16384}<p class="notice">The NPC casting switch has no handler for this spell type.</p>{/if}
 		{@const spellColumn = t.columns.find(c => c.name === 'spellid')}
 		{#if spellColumn && !inputDisabled(spellColumn)}
-			<ContentPicker table="spells_new" pick={id => setValue(spellColumn, id)} />
+			<ContentPicker table="spells" pick={id => setValue(spellColumn, id)} />
 			<button type="button" disabled={busy || suggesting || !values.spellid || !!problems.spellid} onclick={suggestType}>Suggest spell type</button>
 			{#if suggestionNotice}<p role="status">{suggestionNotice}</p>{/if}
 		{/if}
@@ -669,7 +669,7 @@
 		{/if}
 		{@const spellColumn = t.columns.find((c) => c.name === 'spell_id')}
 		{#if spellColumn && !inputDisabled(spellColumn)}
-			<ContentPicker table="spells_new" pick={(id) => setValue(spellColumn, id)} />
+			<ContentPicker table="spells" pick={(id) => setValue(spellColumn, id)} />
 			<button type="button" disabled={busy || suggesting || !values.spell_id || !!problems.spell_id} onclick={suggestType}>Suggest spell type</button>
 			{#if suggestionNotice}<p role="status">{suggestionNotice}</p>{/if}
 		{/if}
@@ -713,7 +713,7 @@
 			<CurrencyReplacement currency={stored.key.id} />
 		{/key}
 	{/if}
-	{#if (table === 'db_str' || table === 'spells_new') && mode === 'update' && stored && editable &&
+	{#if (table === 'db_str' || table === 'spells') && mode === 'update' && stored && editable &&
 		can('changes.publish') && can('content.read') && !busy && !conflict && !deleted && !changed.length}
 		<ClientImport table={t} current={values} apply={(next) => {
 			values = next;
@@ -738,7 +738,7 @@
 			<pre>{stored?.row.document ?? ''}</pre>
 		</div>
 	{:else}
-		{#if table === 'spells_new'}<SpellSlots row={values} />{/if}
+		{#if table === 'spells'}<SpellSlots row={values} />{/if}
 		{#if table === 'aa_ability' && values.first_rank_id && mode === 'update'}
 			<AaRankChain firstRankId={values.first_rank_id} />
 		{/if}
@@ -757,7 +757,7 @@
 							{@const botType = table === 'bot_spells_entries' && c.name === 'type'}
 							{@const evolutionKind = table === evolutionTable && c.name === 'sub_type' &&
 								(values.type === '3' ? 'race' : values.type === '4' ? 'zone' : null)}
-							{@const comparison = (table === 'bot_spells_entries' || table === 'merchantlist') && c.name === 'bucket_comparison'}
+							{@const comparison = (table === 'bot_spells_entries' || table === 'merchant_stock') && c.name === 'bucket_comparison'}
 							{@const multiline = isLongText(c) || (table === 'db_str' && c.name === 'value')}
 							{@const options = table === evolutionTable && c.name === 'sub_type' && values.type === '1' ? experienceTypes : table === 'auras' ? auraChoices[c.name] : comparison ? comparisons : !g.readOnly && flag ? ['No', 'Yes'] : table === 'npc_emotes' && !g.readOnly ? choices(c.name) : null}
 							{@const p = g.readOnly ? '' : (problems[c.name] ?? '')}

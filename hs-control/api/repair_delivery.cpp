@@ -118,7 +118,7 @@ std::optional<Response> LockCharacter(WorkerContext& ctx, uint32_t character, Re
 	std::string* name_out = nullptr)
 {
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT name FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
+		"SELECT name FROM characters WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
 	if (!owner.Success()) return unavailable;
 	if (!owner.RowCount()) return NotFound("Character not found.");
 	if (owner.RowCount() != 1 || !owner.begin()[0]) return unavailable;
@@ -315,7 +315,7 @@ http::Response RepairParcel(WorkerContext& ctx, const json& input, hs::audit::En
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return ParcelUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "character_parcels"))
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "parcel_deliveries"))
 			return ParcelUnavailable();
 		if (!parsed) return Invalid(error);
 		if (!item.readable || !limit.readable) return ParcelUnavailable();
@@ -337,7 +337,7 @@ http::Response RepairParcel(WorkerContext& ctx, const json& input, hs::audit::En
 		}
 		if (auto refused = LockCharacter(ctx, req.character, ParcelUnavailable())) return *refused;
 		auto slots = ctx.db.QueryDatabase(fmt::format(
-			"SELECT slot_id FROM character_parcels WHERE char_id={} ORDER BY slot_id FOR UPDATE", req.character), false);
+			"SELECT slot_id FROM parcel_deliveries WHERE char_id={} ORDER BY slot_id FOR UPDATE", req.character), false);
 		if (!slots.Success()) return ParcelUnavailable();
 		std::vector<int64_t> used;
 		for (auto row = slots.begin(); row != slots.end(); ++row) {
@@ -357,7 +357,7 @@ http::Response RepairParcel(WorkerContext& ctx, const json& input, hs::audit::En
 		if (slot > limit.limit)
 			return Conflict("That character's mailbox is full. Ask them to collect a parcel first.");
 		auto inserted = ctx.db.QueryDatabase(fmt::format(
-			"INSERT INTO character_parcels(char_id,item_id,aug_slot_1,aug_slot_2,aug_slot_3,aug_slot_4,aug_slot_5,"
+			"INSERT INTO parcel_deliveries(char_id,item_id,aug_slot_1,aug_slot_2,aug_slot_3,aug_slot_4,aug_slot_5,"
 			"aug_slot_6,slot_id,quantity,evolve_amount,from_name,note,sent_date) VALUES({},{},0,0,0,0,0,0,{},{},0,{},{},NOW())",
 			req.character, req.item_id, slot, req.quantity, Quote(ctx.db, req.from), Quote(ctx.db, req.note)), false);
 		if (!inserted.Success()) {
@@ -369,7 +369,7 @@ http::Response RepairParcel(WorkerContext& ctx, const json& input, hs::audit::En
 		if (inserted.RowsAffected() != 1 || !inserted.LastInsertedID()) return ParcelUnavailable();
 		const uint64_t parcel_id = inserted.LastInsertedID();
 		auto saved = ctx.db.QueryDatabase(fmt::format(
-			"SELECT char_id,item_id,slot_id,quantity,from_name,note FROM character_parcels WHERE id={}", parcel_id), false);
+			"SELECT char_id,item_id,slot_id,quantity,from_name,note FROM parcel_deliveries WHERE id={}", parcel_id), false);
 		if (!saved.Success() || saved.RowCount() != 1) return ParcelUnavailable();
 		auto row = saved.begin();
 		int64_t saved_character = 0, saved_item = 0, saved_slot = 0, saved_quantity = 0;
@@ -419,7 +419,7 @@ http::Response RepairMail(WorkerContext& ctx, const json& input, hs::audit::Entr
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return MailUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "mail"))
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "mail"))
 			return MailUnavailable();
 		if (!parsed) return Invalid(error);
 		std::string name;
@@ -477,7 +477,7 @@ void RegisterRepairDelivery(http::Router& router, Services& s, const EQEmuConfig
 			const auto reason = StringField(*body, "reason").value_or("");
 			if (!ReasonText(reason))
 				return reply(Invalid("Provide a reason of up to 200 bytes."));
-			auto entry = Actor(req, "repair.parcel.send", "character_parcels", reason);
+			auto entry = Actor(req, "repair.parcel.send", "parcel_deliveries", reason);
 			s.workers.Then<Response>(s.loop, [input = std::move(*body), entry](WorkerContext& ctx) {
 				return RepairParcel(ctx, input, entry);
 			}, reply);

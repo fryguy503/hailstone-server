@@ -68,7 +68,7 @@ Response Events(WorkerContext& ctx, const json& input)
 		if (value) sql += fmt::format(" AND {}={}", key, *value);
 	}
 	if (!name->empty()) {
-		auto characters = ctx.db.QueryDatabase(fmt::format("SELECT id FROM character_data WHERE name='{}' LIMIT 2", ctx.db.Escape(*name)));
+		auto characters = ctx.db.QueryDatabase(fmt::format("SELECT id FROM characters WHERE name='{}' LIMIT 2", ctx.db.Escape(*name)));
 		if (!characters.Success()) return Unavailable();
 		if (characters.RowCount() != 1) return Ok({{"rows", json::array()}, {"more", false}});
 		uint32_t id;

@@ -48,11 +48,6 @@ public:
 		double  end_fac;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("level");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -136,70 +131,28 @@ public:
 		return e;
 	}
 
-	static BaseData GetBaseData(
-		const std::vector<BaseData> &base_datas,
-		int base_data_id
-	)
+	static std::string KeyFilter(const BaseData& key)
 	{
-		for (auto &base_data : base_datas) {
-			if (base_data.level == base_data_id) {
-				return base_data;
-			}
-		}
+		return fmt::format("`level` = {} AND `class` = {}", key.level, key.class_);
+	}
 
+	static BaseData GetBaseData(const std::vector<BaseData>& rows, const BaseData& key)
+	{
+		for (const auto& row : rows) {
+			if (row.level == key.level && row.class_ == key.class_) return row;
+		}
 		return NewEntity();
 	}
 
-	static BaseData FindOne(
-		Database& db,
-		int base_data_id
-	)
+	static BaseData FindOne(Database& db, const BaseData& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				base_data_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			BaseData e{};
-
-			e.level     = row[0] ? static_cast<uint8_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.class_    = row[1] ? static_cast<uint8_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.hp        = row[2] ? strtod(row[2], nullptr) : 0;
-			e.mana      = row[3] ? strtod(row[3], nullptr) : 0;
-			e.end       = row[4] ? strtod(row[4], nullptr) : 0;
-			e.hp_regen  = row[5] ? strtod(row[5], nullptr) : 0;
-			e.end_regen = row[6] ? strtod(row[6], nullptr) : 0;
-			e.hp_fac    = row[7] ? strtod(row[7], nullptr) : 0;
-			e.mana_fac  = row[8] ? strtod(row[8], nullptr) : 0;
-			e.end_fac   = row[9] ? strtod(row[9], nullptr) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int base_data_id
-	)
+	static int DeleteOne(Database& db, const BaseData& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				base_data_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -211,8 +164,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.level));
-		v.push_back(columns[1] + " = " + std::to_string(e.class_));
 		v.push_back(columns[2] + " = " + std::to_string(e.hp));
 		v.push_back(columns[3] + " = " + std::to_string(e.mana));
 		v.push_back(columns[4] + " = " + std::to_string(e.end));
@@ -224,11 +175,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.level
+				KeyFilter(e)
 			)
 		);
 
@@ -262,7 +212,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.level = results.LastInsertedID();
 			return e;
 		}
 
@@ -398,19 +347,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

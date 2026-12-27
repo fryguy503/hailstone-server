@@ -72,11 +72,6 @@ public:
 		float       healscale;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("merc_npc_type_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -229,93 +224,28 @@ public:
 		return e;
 	}
 
-	static MercStats GetMercStats(
-		const std::vector<MercStats> &merc_statss,
-		int merc_stats_id
-	)
+	static std::string KeyFilter(const MercStats& key)
 	{
-		for (auto &merc_stats : merc_statss) {
-			if (merc_stats.merc_npc_type_id == merc_stats_id) {
-				return merc_stats;
-			}
-		}
+		return fmt::format("`merc_npc_type_id` = {} AND `clientlevel` = {}", key.merc_npc_type_id, key.clientlevel);
+	}
 
+	static MercStats GetMercStats(const std::vector<MercStats>& rows, const MercStats& key)
+	{
+		for (const auto& row : rows) {
+			if (row.merc_npc_type_id == key.merc_npc_type_id && row.clientlevel == key.clientlevel) return row;
+		}
 		return NewEntity();
 	}
 
-	static MercStats FindOne(
-		Database& db,
-		int merc_stats_id
-	)
+	static MercStats FindOne(Database& db, const MercStats& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				merc_stats_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			MercStats e{};
-
-			e.merc_npc_type_id  = static_cast<uint32_t>(strtoul(row[0], nullptr, 10));
-			e.clientlevel       = static_cast<uint8_t>(strtoul(row[1], nullptr, 10));
-			e.level             = static_cast<uint8_t>(strtoul(row[2], nullptr, 10));
-			e.hp                = static_cast<int32_t>(atoi(row[3]));
-			e.mana              = static_cast<int32_t>(atoi(row[4]));
-			e.AC                = static_cast<int16_t>(atoi(row[5]));
-			e.ATK               = static_cast<int32_t>(atoi(row[6]));
-			e.STR               = static_cast<uint32_t>(strtoul(row[7], nullptr, 10));
-			e.STA               = static_cast<uint32_t>(strtoul(row[8], nullptr, 10));
-			e.DEX               = static_cast<uint32_t>(strtoul(row[9], nullptr, 10));
-			e.AGI               = static_cast<uint32_t>(strtoul(row[10], nullptr, 10));
-			e._INT              = static_cast<uint32_t>(strtoul(row[11], nullptr, 10));
-			e.WIS               = static_cast<uint32_t>(strtoul(row[12], nullptr, 10));
-			e.CHA               = static_cast<uint32_t>(strtoul(row[13], nullptr, 10));
-			e.MR                = static_cast<int16_t>(atoi(row[14]));
-			e.CR                = static_cast<int16_t>(atoi(row[15]));
-			e.DR                = static_cast<int16_t>(atoi(row[16]));
-			e.FR                = static_cast<int16_t>(atoi(row[17]));
-			e.PR                = static_cast<int16_t>(atoi(row[18]));
-			e.Corrup            = static_cast<int16_t>(atoi(row[19]));
-			e.mindmg            = static_cast<uint32_t>(strtoul(row[20], nullptr, 10));
-			e.maxdmg            = static_cast<uint32_t>(strtoul(row[21], nullptr, 10));
-			e.attack_count      = static_cast<int16_t>(atoi(row[22]));
-			e.attack_speed      = static_cast<int8_t>(atoi(row[23]));
-			e.attack_delay      = static_cast<uint8_t>(strtoul(row[24], nullptr, 10));
-			e.special_abilities = row[25] ? row[25] : "";
-			e.Accuracy          = static_cast<int32_t>(atoi(row[26]));
-			e.hp_regen_rate     = static_cast<uint32_t>(strtoul(row[27], nullptr, 10));
-			e.mana_regen_rate   = static_cast<uint32_t>(strtoul(row[28], nullptr, 10));
-			e.runspeed          = strtof(row[29], nullptr);
-			e.statscale         = static_cast<int32_t>(atoi(row[30]));
-			e.spellscale        = strtof(row[31], nullptr);
-			e.healscale         = strtof(row[32], nullptr);
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int merc_stats_id
-	)
+	static int DeleteOne(Database& db, const MercStats& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				merc_stats_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -327,8 +257,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.merc_npc_type_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.clientlevel));
 		v.push_back(columns[2] + " = " + std::to_string(e.level));
 		v.push_back(columns[3] + " = " + std::to_string(e.hp));
 		v.push_back(columns[4] + " = " + std::to_string(e.mana));
@@ -363,11 +291,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.merc_npc_type_id
+				KeyFilter(e)
 			)
 		);
 
@@ -424,7 +351,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.merc_npc_type_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -629,19 +555,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

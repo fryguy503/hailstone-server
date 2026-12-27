@@ -118,7 +118,7 @@ describe('rowform.ts (the row form)', () => {
 	});
 
 	it('flags spells as affecting running buffs', () => {
-		expect(buffNote({ ...npcTypes(), name: 'spells_new' })).toContain('running buffs');
+		expect(buffNote({ ...npcTypes(), name: 'spells' })).toContain('running buffs');
 		expect(buffNote(npcTypes())).toBe('');
 	});
 

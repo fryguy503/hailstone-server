@@ -40,11 +40,6 @@ public:
 		uint32_t trap_id;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -104,87 +99,28 @@ public:
 		return e;
 	}
 
-	static LdonTrapEntries GetLdonTrapEntries(
-		const std::vector<LdonTrapEntries> &ldon_trap_entriess,
-		int ldon_trap_entries_id
-	)
+	static std::string KeyFilter(const LdonTrapEntries& key)
 	{
-		for (auto &ldon_trap_entries : ldon_trap_entriess) {
-			if (ldon_trap_entries.id == ldon_trap_entries_id) {
-				return ldon_trap_entries;
-			}
-		}
+		return fmt::format("`id` = {} AND `trap_id` = {}", key.id, key.trap_id);
+	}
 
+	static LdonTrapEntries GetLdonTrapEntries(const std::vector<LdonTrapEntries>& rows, const LdonTrapEntries& key)
+	{
+		for (const auto& row : rows) {
+			if (row.id == key.id && row.trap_id == key.trap_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static LdonTrapEntries FindOne(
-		Database& db,
-		int ldon_trap_entries_id
-	)
+	static LdonTrapEntries FindOne(Database& db, const LdonTrapEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				ldon_trap_entries_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			LdonTrapEntries e{};
-
-			e.id      = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.trap_id = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int ldon_trap_entries_id
-	)
+	static int DeleteOne(Database& db, const LdonTrapEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				ldon_trap_entries_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int UpdateOne(
-		Database& db,
-		const LdonTrapEntries &e
-	)
-	{
-		std::vector<std::string> v;
-
-		auto columns = Columns();
-
-		v.push_back(columns[0] + " = " + std::to_string(e.id));
-		v.push_back(columns[1] + " = " + std::to_string(e.trap_id));
-
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
-				TableName(),
-				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static LdonTrapEntries InsertOne(
@@ -206,7 +142,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -318,19 +253,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

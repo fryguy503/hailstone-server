@@ -63,11 +63,6 @@ public:
 		uint8_t     list_group;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("taskid");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -196,85 +191,28 @@ public:
 		return e;
 	}
 
-	static TaskActivities GetTaskActivities(
-		const std::vector<TaskActivities> &task_activitiess,
-		int task_activities_id
-	)
+	static std::string KeyFilter(const TaskActivities& key)
 	{
-		for (auto &task_activities : task_activitiess) {
-			if (task_activities.taskid == task_activities_id) {
-				return task_activities;
-			}
-		}
+		return fmt::format("`taskid` = {} AND `activityid` = {}", key.taskid, key.activityid);
+	}
 
+	static TaskActivities GetTaskActivities(const std::vector<TaskActivities>& rows, const TaskActivities& key)
+	{
+		for (const auto& row : rows) {
+			if (row.taskid == key.taskid && row.activityid == key.activityid) return row;
+		}
 		return NewEntity();
 	}
 
-	static TaskActivities FindOne(
-		Database& db,
-		int task_activities_id
-	)
+	static TaskActivities FindOne(Database& db, const TaskActivities& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				task_activities_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			TaskActivities e{};
-
-			e.taskid               = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.activityid           = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.req_activity_id      = row[2] ? static_cast<int32_t>(atoi(row[2])) : -1;
-			e.step                 = row[3] ? static_cast<int32_t>(atoi(row[3])) : 0;
-			e.activitytype         = row[4] ? static_cast<uint8_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.target_name          = row[5] ? row[5] : "";
-			e.goalmethod           = row[6] ? static_cast<uint32_t>(strtoul(row[6], nullptr, 10)) : 0;
-			e.goalcount            = row[7] ? static_cast<int32_t>(atoi(row[7])) : 1;
-			e.description_override = row[8] ? row[8] : "";
-			e.npc_match_list       = row[9] ? row[9] : "";
-			e.item_id_list         = row[10] ? row[10] : "";
-			e.item_list            = row[11] ? row[11] : "";
-			e.dz_switch_id         = row[12] ? static_cast<int32_t>(atoi(row[12])) : 0;
-			e.min_x                = row[13] ? strtof(row[13], nullptr) : 0;
-			e.min_y                = row[14] ? strtof(row[14], nullptr) : 0;
-			e.min_z                = row[15] ? strtof(row[15], nullptr) : 0;
-			e.max_x                = row[16] ? strtof(row[16], nullptr) : 0;
-			e.max_y                = row[17] ? strtof(row[17], nullptr) : 0;
-			e.max_z                = row[18] ? strtof(row[18], nullptr) : 0;
-			e.skill_list           = row[19] ? row[19] : "-1";
-			e.spell_list           = row[20] ? row[20] : "0";
-			e.zones                = row[21] ? row[21] : "";
-			e.zone_version         = row[22] ? static_cast<int32_t>(atoi(row[22])) : -1;
-			e.optional             = row[23] ? static_cast<int8_t>(atoi(row[23])) : 0;
-			e.list_group           = row[24] ? static_cast<uint8_t>(strtoul(row[24], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int task_activities_id
-	)
+	static int DeleteOne(Database& db, const TaskActivities& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				task_activities_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -286,8 +224,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.taskid));
-		v.push_back(columns[1] + " = " + std::to_string(e.activityid));
 		v.push_back(columns[2] + " = " + std::to_string(e.req_activity_id));
 		v.push_back(columns[3] + " = " + std::to_string(e.step));
 		v.push_back(columns[4] + " = " + std::to_string(e.activitytype));
@@ -314,11 +250,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.taskid
+				KeyFilter(e)
 			)
 		);
 
@@ -367,7 +302,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.taskid = results.LastInsertedID();
 			return e;
 		}
 
@@ -548,19 +482,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

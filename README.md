@@ -6,7 +6,7 @@
 
 Hailstone Server is a C++20 game server for the [Hailstone client](https://github.com/projecthailstone/hailstone-client). Built on [EQEmu](https://github.com/EQEmu/Server), it speaks RoF2 and adds support for live content updates, in-game editing and reconnecting to a running zone.
 
-[Build from source](BUILD.md) · [Write a quest](docs/server/quests.md) · [Manage a server](docs/server/management.md) · [Contribute](CONTRIBUTING.md)
+[Build from source](BUILD.md) · [Convert a database](docs/server/database-conversion.md) · [Write a quest](docs/server/quests.md) · [Manage a server](docs/server/management.md) · [Contribute](CONTRIBUTING.md)
 
 > [!IMPORTANT]
 > **Development status** — Ready for controlled playtesting. Large-scale reconnects, world leadership under database stalls and snapshot performance still need work. See the [test results and open checks](docs/server/step5-closeout.md#remaining-verification) before planning a deployment.

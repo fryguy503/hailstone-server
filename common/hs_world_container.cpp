@@ -18,13 +18,13 @@ ALTER TABLE `object_contents` ADD COLUMN IF NOT EXISTS `hs_last_user` int unsign
 std::string StampSql(uint32 zone_id, uint32 parent_id, uint32 character_id)
 {
 	return fmt::format(
-		"UPDATE `object_contents` SET `hs_last_user` = {} WHERE `parentid` = {} AND `zoneid` = {}",
+		"UPDATE `world_container_items` SET `hs_last_user` = {} WHERE `parentid` = {} AND `zoneid` = {}",
 		character_id, parent_id, zone_id);
 }
 
 std::string LastUserSql(uint32 parent_id)
 {
-	return fmt::format("SELECT MAX(`hs_last_user`) FROM `object_contents` WHERE `parentid` = {}", parent_id);
+	return fmt::format("SELECT MAX(`hs_last_user`) FROM `world_container_items` WHERE `parentid` = {}", parent_id);
 }
 
 std::string LastUsersSql(const std::vector<uint32> &parent_ids)
@@ -32,7 +32,7 @@ std::string LastUsersSql(const std::vector<uint32> &parent_ids)
 	if (parent_ids.empty()) {
 		return {};
 	}
-	return fmt::format("SELECT `parentid`, MAX(`hs_last_user`) FROM `object_contents` WHERE `parentid` IN ({}) "
+	return fmt::format("SELECT `parentid`, MAX(`hs_last_user`) FROM `world_container_items` WHERE `parentid` IN ({}) "
 		"GROUP BY `parentid`", fmt::join(parent_ids, ", "));
 }
 

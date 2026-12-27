@@ -34,7 +34,7 @@
 	<p class="muted">Legacy text exports are limited to 64 MiB per file. Embedded delimiters or line breaks can prevent export.</p>
 	{#if can('changes.edit')}
 		<p>To import a single record, open its existing
-			<a href="#/content/spells_new">spell</a> or <a href="#/content/db_str">database string</a>
+			<a href="#/content/spells">spell</a> or <a href="#/content/db_str">database string</a>
 			and select a local file to review the differences before saving a draft.</p>
 	{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}

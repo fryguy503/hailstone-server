@@ -33,7 +33,7 @@
 #include "common/eqemu_config.h"
 #include "common/hs_db_unit.h"
 #include "common/hs_ground_items.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "common/zone_state/format.h"
 #include "common/zone_state/zone_records.h"
 #include "cppunit/cpptest.h"
@@ -264,13 +264,13 @@ private:
 	void MigrationTest()
 	{
 		bool found = false;
-		for (const auto &e : DatabaseUpdate::CustomEntries()) {
+		for (const auto &e : DatabaseUpdate::ImportCustomEntries()) {
 			if (e.check == "SHOW TABLES LIKE 'hs_ground_items'") {
 				found = true;
 				TEST_ASSERT(!e.content_schema_update);
 				TEST_ASSERT(e.phase == MigrationPhase::Expand);
 				TEST_ASSERT(e.sql == hs::ground_items::kCreateSql);
-				TEST_ASSERT(e.version <= CUSTOM_BINARY_DATABASE_VERSION);
+				TEST_ASSERT(e.version <= LEGACY_CUSTOM_DATABASE_VERSION);
 			}
 		}
 		TEST_ASSERT(found);

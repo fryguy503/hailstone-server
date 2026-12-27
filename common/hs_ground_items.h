@@ -56,7 +56,7 @@ inline constexpr const char* kTable = "hs_ground_items";
 //   6 ornament_icon varint   7 ornament_idfile varint   8 ornament_hero_model varint
 //   9-14 augment ids of sockets 0-5 varint   15 serial number sint   16 slot (inside its bag) varint
 //   17 contents nested (kind 1, each an item without the format byte)
-// Evolving item progress stays in character_evolving_items, keyed by the item's serial number (kept here); recast
+// Evolving item progress stays in evolving_items, keyed by the item's serial number (kept here); recast
 // timestamps are the picker's (Object::HandleClick reads them at pickup), so neither is in the format.
 
 inline constexpr uint8 kItemFormat     = 1;

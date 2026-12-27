@@ -861,14 +861,14 @@ private:
 
 		c::Findings f;
 		const std::vector<c::Reference> refs = {
-			{c::kDomainItems, 10, "lootdrop_entries"}, {c::kDomainItems, 10, "merchantlist"},
+			{c::kDomainItems, 10, "lootdrop_entries"}, {c::kDomainItems, 10, "merchant_stock"},
 			{c::kDomainItems, 10, "lootdrop_entries"}, {c::kDomainSpells, 11, "npc_spells_entries"},
 		};
 		TEST_ASSERT_EQUALS(c::CheckRetirements(c::kDomainItems, {10, 11}, refs, f), static_cast<size_t>(1));
 		TEST_ASSERT_EQUALS(f.size(), static_cast<size_t>(1));
 		TEST_ASSERT(f[0].error);
 		TEST_ASSERT_EQUALS(f[0].key, std::string("10"));
-		TEST_ASSERT(f[0].reason.find("lootdrop_entries, merchantlist)") != std::string::npos);
+		TEST_ASSERT(f[0].reason.find("lootdrop_entries, merchant_stock)") != std::string::npos);
 
 		// items through a check: the boot journaled 10, 11 and 12 (slice R3c); 10 and 11 are gone since, and a loot
 		// table names 10
@@ -898,7 +898,7 @@ private:
 		store.source[0] = Spell(40, {{idx.components[0], "11"}});
 		auto by_spell   = hs::content::RunApply(store, Input(Kind::Check));
 		TEST_ASSERT(!by_spell.ok);
-		TEST_ASSERT(Mentions(by_spell.problems, "item 11: cannot be retired while content names it (spells_new (spell 40))"));
+		TEST_ASSERT(Mentions(by_spell.problems, "item 11: cannot be retired while content names it (spells (spell 40))"));
 
 		// nothing names them: both are retirements, and the check passes
 		store.source[0] = Spell(40);
@@ -913,7 +913,7 @@ private:
 		store.source    = {Spell(40, {{idx.recourse, "41"}})};
 		auto named      = hs::content::RunApply(store, Input(Kind::Apply));
 		TEST_ASSERT(!named.ok); // the RecourseLink names a spell that is going too, and blocks the retirement
-		TEST_ASSERT(Mentions(named.problems, "spell 41: cannot be retired while content names it (spells_new (spell 40))"));
+		TEST_ASSERT(Mentions(named.problems, "spell 41: cannot be retired while content names it (spells (spell 40))"));
 		store.source     = {Spell(40)};
 		store.references = {{c::kDomainSpells, 41, "npc_spells_entries"}};
 		auto listed      = hs::content::RunApply(store, Input(Kind::Apply));
@@ -1048,9 +1048,9 @@ private:
 		TEST_ASSERT(have == want);
 
 		// a plain column takes the ids; a list or JSON column is read whole
-		const c::ReferenceSource plain{c::kDomainItems, "merchantlist", "item", false, false};
+		const c::ReferenceSource plain{c::kDomainItems, "merchant_stock", "item", false, false};
 		TEST_ASSERT_EQUALS(
-			c::ReferenceSql(plain, "1,2"), std::string("SELECT DISTINCT `item` FROM `merchantlist` WHERE `item` IN (1,2)")
+			c::ReferenceSql(plain, "1,2"), std::string("SELECT DISTINCT `item` FROM `merchant_stock` WHERE `item` IN (1,2)")
 		);
 	}
 

@@ -2,4 +2,4 @@
 -- Run before server_restore.quest (through server.sh).
 DELETE FROM items WHERE id = 1040000;
 UPDATE items SET Name = 'Cloth Cap', hp = hp - 50 WHERE id = 1001 AND Name = 'Registry Test Cap';
-DELETE FROM spells_new WHERE id = 44994;
+DELETE FROM spells WHERE id = 44994;

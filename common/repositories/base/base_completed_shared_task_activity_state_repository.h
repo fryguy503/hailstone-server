@@ -43,11 +43,6 @@ public:
 		time_t  completed_time;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("shared_task_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -116,65 +111,28 @@ public:
 		return e;
 	}
 
-	static CompletedSharedTaskActivityState GetCompletedSharedTaskActivityState(
-		const std::vector<CompletedSharedTaskActivityState> &completed_shared_task_activity_states,
-		int completed_shared_task_activity_state_id
-	)
+	static std::string KeyFilter(const CompletedSharedTaskActivityState& key)
 	{
-		for (auto &completed_shared_task_activity_state : completed_shared_task_activity_states) {
-			if (completed_shared_task_activity_state.shared_task_id == completed_shared_task_activity_state_id) {
-				return completed_shared_task_activity_state;
-			}
-		}
+		return fmt::format("`shared_task_id` = {} AND `activity_id` = {}", key.shared_task_id, key.activity_id);
+	}
 
+	static CompletedSharedTaskActivityState GetCompletedSharedTaskActivityState(const std::vector<CompletedSharedTaskActivityState>& rows, const CompletedSharedTaskActivityState& key)
+	{
+		for (const auto& row : rows) {
+			if (row.shared_task_id == key.shared_task_id && row.activity_id == key.activity_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static CompletedSharedTaskActivityState FindOne(
-		Database& db,
-		int completed_shared_task_activity_state_id
-	)
+	static CompletedSharedTaskActivityState FindOne(Database& db, const CompletedSharedTaskActivityState& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				completed_shared_task_activity_state_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CompletedSharedTaskActivityState e{};
-
-			e.shared_task_id = row[0] ? strtoll(row[0], nullptr, 10) : 0;
-			e.activity_id    = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.done_count     = row[2] ? static_cast<int32_t>(atoi(row[2])) : 0;
-			e.updated_time   = strtoll(row[3] ? row[3] : "-1", nullptr, 10);
-			e.completed_time = strtoll(row[4] ? row[4] : "-1", nullptr, 10);
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int completed_shared_task_activity_state_id
-	)
+	static int DeleteOne(Database& db, const CompletedSharedTaskActivityState& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				completed_shared_task_activity_state_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -186,19 +144,16 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.shared_task_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.activity_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.done_count));
 		v.push_back(columns[3] + " = FROM_UNIXTIME(" + (e.updated_time > 0 ? std::to_string(e.updated_time) : "null") + ")");
 		v.push_back(columns[4] + " = FROM_UNIXTIME(" + (e.completed_time > 0 ? std::to_string(e.completed_time) : "null") + ")");
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.shared_task_id
+				KeyFilter(e)
 			)
 		);
 
@@ -227,7 +182,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.shared_task_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -348,19 +302,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

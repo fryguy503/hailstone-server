@@ -102,12 +102,12 @@ Response Read(Database& db, const Source& source, const json& input)
 		    !q->empty() || !filter->empty() || offset) return Invalid();
 	}
 	const bool channel = source.table == "chatchannels";
-	const bool owners = source.table == "character_data";
+	const bool owners = source.table == "characters";
 	auto columns = source.columns;
 	if (channel) {
 		// One exact, active character is required by Write. Do not multiply
 		// rows or attribute an ambiguous owner to an arbitrary character.
-		columns += ",(SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) END FROM character_data c "
+		columns += ",(SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) END FROM characters c "
 		           "WHERE c.name=BINARY t.owner AND c.deleted_at IS NULL AND BINARY t.owner<>'*System*') AS owner_id";
 	}
 	auto sql = fmt::format("SELECT {} FROM {} t WHERE 1", columns, source.table);
@@ -294,9 +294,9 @@ Response Write(WorkerContext& ctx, const Source& source, const json& input, hs::
 		if (channel) {
 			const auto owner = after.at("owner").get<std::string>();
 			if (owner != "*System*") {
-				if (!Transactional(db, "character_data")) return abort(Unavailable());
+				if (!Transactional(db, "characters")) return abort(Unavailable());
 				auto character = db.QueryDatabase(fmt::format(
-					"SELECT id FROM character_data WHERE name='{}' AND BINARY name='{}' AND deleted_at IS NULL FOR UPDATE",
+					"SELECT id FROM characters WHERE name='{}' AND BINARY name='{}' AND deleted_at IS NULL FOR UPDATE",
 					owner, owner), false);
 				if (!character.Success()) return abort(Unavailable());
 				if (character.RowCount() != 1)
@@ -365,7 +365,7 @@ http::Response Chat(WorkerContext& ctx, const json& input, hs::audit::Entry entr
 	if (mode == "channels") source = {"chatchannels", "name", "id,name,owner,minstatus,(OCTET_LENGTH(password)>0)"};
 	else if (mode == "reserved") source = {"chatchannel_reserved_names", "name", "id,name"};
 	else if (mode == "saylinks") source = {"saylink", "phrase", "id,phrase"};
-	else if (mode == "owners" && !input.contains("before")) source = {"character_data", "name", "id,name"};
+	else if (mode == "owners" && !input.contains("before")) source = {"characters", "name", "id,name"};
 	else return Invalid();
 	if (input.contains("before")) return Write(ctx, source, input, std::move(entry));
 	if (input.contains("after") || input.contains("reason")) return Invalid();
@@ -392,7 +392,7 @@ Response ChatOwnerAccounts(WorkerContext& ctx, const json& input)
 	}
 	const auto term = ctx.db.Escape(*q);
 	std::string sql = fmt::format(
-		"SELECT c.id,c.name,a.id,a.name FROM character_data c"
+		"SELECT c.id,c.name,a.id,a.name FROM characters c"
 		" LEFT JOIN account a ON c.account_id=a.id"
 		" WHERE c.deleted_at IS NULL"
 		" AND (LOCATE('{0}',c.name)>0 OR LOCATE('{0}',a.name)>0", term);
@@ -447,7 +447,7 @@ Response ChatValidate(WorkerContext& ctx, const json& input)
 		                  "(SELECT COUNT(*) FROM chatchannel_reserved_names WHERE LOWER(name)=LOWER('{}'){}),0,",
 		                  value, channel ? exclude : "", value, channel ? "" : exclude);
 		if (channel && owner != "*System*") {
-			sql += fmt::format("(SELECT COUNT(*)=1 FROM character_data WHERE name='{0}' AND BINARY name='{0}' "
+			sql += fmt::format("(SELECT COUNT(*)=1 FROM characters WHERE name='{0}' AND BINARY name='{0}' "
 			                   "AND deleted_at IS NULL)", ctx.db.Escape(owner));
 		} else sql += "1";
 	}

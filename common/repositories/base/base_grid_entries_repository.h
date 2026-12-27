@@ -47,11 +47,6 @@ public:
 		int8_t  centerpoint;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("gridid");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -132,69 +127,28 @@ public:
 		return e;
 	}
 
-	static GridEntries GetGridEntries(
-		const std::vector<GridEntries> &grid_entriess,
-		int grid_entries_id
-	)
+	static std::string KeyFilter(const GridEntries& key)
 	{
-		for (auto &grid_entries : grid_entriess) {
-			if (grid_entries.gridid == grid_entries_id) {
-				return grid_entries;
-			}
-		}
+		return fmt::format("`zoneid` = {} AND `gridid` = {} AND `number` = {}", key.zoneid, key.gridid, key.number);
+	}
 
+	static GridEntries GetGridEntries(const std::vector<GridEntries>& rows, const GridEntries& key)
+	{
+		for (const auto& row : rows) {
+			if (row.zoneid == key.zoneid && row.gridid == key.gridid && row.number == key.number) return row;
+		}
 		return NewEntity();
 	}
 
-	static GridEntries FindOne(
-		Database& db,
-		int grid_entries_id
-	)
+	static GridEntries FindOne(Database& db, const GridEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				grid_entries_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			GridEntries e{};
-
-			e.gridid      = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.zoneid      = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.number      = row[2] ? static_cast<int32_t>(atoi(row[2])) : 0;
-			e.x           = row[3] ? strtof(row[3], nullptr) : 0;
-			e.y           = row[4] ? strtof(row[4], nullptr) : 0;
-			e.z           = row[5] ? strtof(row[5], nullptr) : 0;
-			e.heading     = row[6] ? strtof(row[6], nullptr) : 0;
-			e.pause       = row[7] ? static_cast<int32_t>(atoi(row[7])) : 0;
-			e.centerpoint = row[8] ? static_cast<int8_t>(atoi(row[8])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int grid_entries_id
-	)
+	static int DeleteOne(Database& db, const GridEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				grid_entries_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -206,9 +160,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.gridid));
-		v.push_back(columns[1] + " = " + std::to_string(e.zoneid));
-		v.push_back(columns[2] + " = " + std::to_string(e.number));
 		v.push_back(columns[3] + " = " + std::to_string(e.x));
 		v.push_back(columns[4] + " = " + std::to_string(e.y));
 		v.push_back(columns[5] + " = " + std::to_string(e.z));
@@ -218,11 +169,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.gridid
+				KeyFilter(e)
 			)
 		);
 
@@ -255,7 +205,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.gridid = results.LastInsertedID();
 			return e;
 		}
 
@@ -388,19 +337,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

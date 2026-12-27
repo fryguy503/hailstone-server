@@ -10,11 +10,11 @@ function baseColumns(header: string): Set<string> {
 	return new Set([...body.matchAll(/"`?([^"`]+)`?"/g)].map((m) => m[1]));
 }
 
-describe('spells_new layout', () => {
+describe('spells layout', () => {
 	const validColumns = baseColumns(repoHeader);
 
-	it('is registered for spells_new', () => {
-		expect(layouts.spells_new).toBe(spellsLayout);
+	it('is registered for spells', () => {
+		expect(layouts.spells).toBe(spellsLayout);
 	});
 
 	it('only names columns that exist in base_spells_new_repository.h', () => {

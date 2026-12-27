@@ -178,7 +178,7 @@ protected:
 	std::vector<SpawnEvent> spawn_events;
 
 	void ExecEvent(SpawnEvent &e, bool send_update);
-	void UpdateSpawnEvent(SpawnEvent &e);
+	bool UpdateSpawnEvent(const SpawnEvent &e);
 	bool LoadSpawnEvent(uint32 event_id, SpawnEvent& event, std::string& zone_short_name);
 	void UpdateSpawnCondition(const std::string& zone_short_name, uint32 instance_id, uint16 condition, int16 condition_value);
 	void FindNearestEvent();

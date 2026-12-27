@@ -30,11 +30,6 @@ public:
 		std::string last_error;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("character_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -77,7 +72,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_achievement_reward_selections");
+		return std::string("achievement_reward_selections");
 	}
 
 	static std::string BaseSelect()
@@ -115,69 +110,28 @@ public:
 		return e;
 	}
 
-	static CharacterAchievementRewardSelections GetCharacterAchievementRewardSelections(
-		const std::vector<CharacterAchievementRewardSelections> &character_achievement_reward_selectionss,
-		int character_achievement_reward_selections_id
-	)
+	static std::string KeyFilter(const CharacterAchievementRewardSelections& key)
 	{
-		for (auto &character_achievement_reward_selections : character_achievement_reward_selectionss) {
-			if (character_achievement_reward_selections.character_id == character_achievement_reward_selections_id) {
-				return character_achievement_reward_selections;
-			}
-		}
+		return fmt::format("`character_id` = {} AND `achievement_id` = {} AND `reward_set_id` = {}", key.character_id, key.achievement_id, key.reward_set_id);
+	}
 
+	static CharacterAchievementRewardSelections GetCharacterAchievementRewardSelections(const std::vector<CharacterAchievementRewardSelections>& rows, const CharacterAchievementRewardSelections& key)
+	{
+		for (const auto& row : rows) {
+			if (row.character_id == key.character_id && row.achievement_id == key.achievement_id && row.reward_set_id == key.reward_set_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterAchievementRewardSelections FindOne(
-		Database& db,
-		int character_achievement_reward_selections_id
-	)
+	static CharacterAchievementRewardSelections FindOne(Database& db, const CharacterAchievementRewardSelections& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_achievement_reward_selections_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterAchievementRewardSelections e{};
-
-			e.character_id       = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.achievement_id     = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.reward_set_id      = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.selected_option_id = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.status             = row[4] ? static_cast<uint8_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.attempt_count      = row[5] ? static_cast<uint32_t>(strtoul(row[5], nullptr, 10)) : 0;
-			e.claimed_at         = row[6] ? static_cast<uint32_t>(strtoul(row[6], nullptr, 10)) : 0;
-			e.last_attempt_at    = row[7] ? static_cast<uint32_t>(strtoul(row[7], nullptr, 10)) : 0;
-			e.last_error         = row[8] ? row[8] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_achievement_reward_selections_id
-	)
+	static int DeleteOne(Database& db, const CharacterAchievementRewardSelections& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_achievement_reward_selections_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -189,9 +143,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.character_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.achievement_id));
-		v.push_back(columns[2] + " = " + std::to_string(e.reward_set_id));
 		v.push_back(columns[3] + " = " + std::to_string(e.selected_option_id));
 		v.push_back(columns[4] + " = " + std::to_string(e.status));
 		v.push_back(columns[5] + " = " + std::to_string(e.attempt_count));
@@ -201,11 +152,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.character_id
+				KeyFilter(e)
 			)
 		);
 
@@ -238,7 +188,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.character_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -371,19 +320,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

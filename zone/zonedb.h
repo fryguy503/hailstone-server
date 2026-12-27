@@ -395,9 +395,9 @@ public:
 	virtual ~ZoneDatabase();
 
 	/* Objects and World Containers  */
-	// Returns the container's last user (object_contents.hs_last_user, slice WC; 0: none or unknown).
+	// Returns the container's last user (world_container_items.hs_last_user, slice WC; 0: none or unknown).
 	uint32	LoadWorldContainer(uint32 parentid, EQ::ItemInstance* container);
-	// hailstorm (slice WC): the DB stamps (object_contents.hs_last_user) of the containers that have rows, by object
+	// hailstorm (slice WC): the DB stamps (world_container_items.hs_last_user) of the containers that have rows, by object
 	// id; false when the player DB did not answer
 	bool	LoadWorldContainerLastUsers(const std::vector<uint32>& parent_ids, std::map<uint32, uint32>& out);
 	void	SaveWorldContainer(uint32 zone_id, uint32 parent_id, const EQ::ItemInstance* container);
@@ -503,7 +503,7 @@ public:
 	void	ParseCharacterInvSnapshot(uint32 character_id, uint32 timestamp, std::list<std::pair<int16, uint32>> &parse_list);
 	void	DivergeCharacterInvSnapshotFromInventory(uint32 character_id, uint32 timestamp, std::list<std::pair<int16, uint32>> &compare_list);
 	void	DivergeCharacterInventoryFromInvSnapshot(uint32 character_id, uint32 timestamp, std::list<std::pair<int16, uint32>> &compare_list);
-	bool	RestoreCharacterInvSnapshot(uint32 character_id, uint32 timestamp);
+	bool	RestoreCharacterInvSnapshot(Client& target, uint32 timestamp);
 
 	/* Corpses  */
 	bool BuryAllCharacterCorpses(uint32 character_id);

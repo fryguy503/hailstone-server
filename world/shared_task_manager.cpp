@@ -31,6 +31,7 @@
 #include "world/clientlist.h"
 #include "world/dynamic_zone_manager.h"
 #include "world/dynamic_zone.h"
+#include "world/shared_task_restore.h"
 #include "world/shared_task_world_messaging.h"
 #include "world/zonelist.h"
 #include "world/zoneserver.h"
@@ -322,166 +323,107 @@ void SharedTaskManager::LoadSharedTaskState()
 {
 	LogTasksDetail("Restoring state from the database");
 
-	// load shared tasks
-	std::vector<SharedTask> shared_tasks = {};
-
-	// eager load all activity state data
-	auto shared_tasks_activity_state_data = SharedTaskActivityStateRepository::All(*m_database);
-
-	// eager load all member state data
-	auto shared_task_members_data = SharedTaskMembersRepository::All(*m_database);
-
-	// load character data for member names
-	std::vector<CharacterDataRepository::CharacterData> shared_task_character_data;
-	if (!shared_task_members_data.empty()) {
-		std::vector<int64_t> character_ids;
-		for (const BaseSharedTaskMembersRepository::SharedTaskMembers& m: shared_task_members_data) {
-			character_ids.emplace_back(m.character_id);
-		}
-
-		shared_task_character_data = CharacterDataRepository::GetWhere(
-			*m_database,
-			fmt::format("id IN ({})", fmt::join(character_ids, ","))
+	// Read active rows once. Members without a character row still belong to the task
+	// and its history, with the same empty display name as before.
+	std::unordered_map<int64_t, std::vector<SharedTaskMember>> members;
+	{
+		auto rows = m_database->QueryDatabase(
+			"SELECT m.shared_task_id, m.character_id, m.is_leader, c.name "
+			"FROM shared_task_members m LEFT JOIN characters c ON c.id = m.character_id"
 		);
+		if (!rows.Success()) {
+			LogError("Cannot restore shared task members. Keeping current task state.");
+			return;
+		}
+		for (auto row : rows) {
+			SharedTaskMember member{};
+			member.character_id   = Strings::ToUnsignedInt(row[1]);
+			member.is_leader      = Strings::ToInt(row[2]) != 0;
+			member.character_name = row[3] ? row[3] : "";
+			members[Strings::ToBigInt(row[0])].emplace_back(std::move(member));
+		}
 	}
 
-	auto shared_task_dynamic_zones_data = SharedTaskDynamicZonesRepository::All(*m_database);
+	auto progress = Tasks::GroupSharedTaskRows(SharedTaskActivityStateRepository::All(*m_database));
+	auto zones    = Tasks::GroupSharedTaskRows(SharedTaskDynamicZonesRepository::All(*m_database));
+	const auto active = SharedTasksRepository::All(*m_database);
 
-	// load shared tasks not already completed
-	auto st = SharedTasksRepository::GetWhere(*m_database, "TRUE");
-	shared_tasks.reserve(st.size());
-	for (auto &s: st) {
-		SharedTask ns = {};
+	// Several instances can share a definition. Order each active definition only
+	// once and keep the same rules as GetSharedTaskActivityDataByTaskId.
+	std::unordered_map<uint32_t, const TasksRepository::Tasks*> definitions;
+	std::unordered_map<uint32_t, std::vector<TaskActivitiesRepository::TaskActivities>> activities;
+	for (const auto& row : active) {
+		activities.try_emplace(row.task_id);
+	}
+	for (const auto& task : m_task_data) {
+		if (task.type == TASK_TYPE_SHARED && activities.contains(task.id)) {
+			definitions.try_emplace(task.id, &task);
+		}
+	}
+	for (const auto& objective : m_task_activity_data) {
+		auto it = activities.find(objective.taskid);
+		if (it != activities.end()) {
+			it->second.emplace_back(objective);
+		}
+	}
+	for (auto& [id, objectives] : activities) {
+		if (!Tasks::OrderActivities(objectives, [](const auto& a) { return a.activityid; })) {
+			LogError("Shared task definition [{}] has invalid activities.", id);
+			objectives.clear();
+		}
+	}
 
-		LogTasksDetail(
-			"Loading shared_task_id [{}] task_id [{}]",
-			s.id,
-			s.task_id
-		);
-
-		// shared task db data
-		ns.SetDbSharedTask(s);
-
-		// set database task data for internal referencing
-		auto task_data = GetSharedTaskDataByTaskId(s.task_id);
-
-		LogTasksDetail("[GetSharedTaskDataByTaskId] task_id [{}]", task_data.id);
-
-		ns.SetTaskData(task_data);
-
-		// set database task data for internal referencing
-		auto activities_data = GetSharedTaskActivityDataByTaskId(s.task_id);
-		ns.SetTaskActivityData(activities_data);
-
-		// load activity state into memory
-		std::vector<SharedTaskActivityStateEntry> shared_task_activity_state = {};
-
-		// loop through shared task activity state data referencing from memory instead of
-		// querying inside this loop each time
-		for (auto &sta: shared_tasks_activity_state_data) {
-
-			// filter by current shared task id
-			if (sta.shared_task_id == s.id) {
-
-				auto e = SharedTaskActivityStateEntry{};
-				e.activity_id = sta.activity_id;
-				e.done_count  = sta.done_count;
-
-				// get max done count from activities data
-				// loop through activities data in memory and grep on task_id, activity_id to pull goalcount
-				for (auto &ad: activities_data) {
-					if (ad.taskid == s.task_id && ad.activityid == sta.activity_id) {
-						LogTasksDetail(
-							"shared_task_id [{}] task_id [{}] activity_id [{}] done_count [{}] max_done_count (goalcount) [{}]",
-							s.id,
-							s.task_id,
-							sta.activity_id,
-							e.done_count,
-							ad.goalcount
-						);
-
-						e.max_done_count = ad.goalcount;
-						e.completed_time = sta.completed_time;
-						e.updated_time   = sta.updated_time;
-						e.step           = ad.step;
-						e.optional       = ad.optional;
-						e.req_activity_id = ad.req_activity_id;
-						e.activity_state = sta.completed_time > 0 ? ActivityCompleted : ActivityHidden;
-					}
-				}
-
-				shared_task_activity_state.emplace_back(e);
+	std::vector<SharedTask> shared_tasks;
+	shared_tasks.reserve(active.size());
+	for (const auto& row : active) {
+		auto& restored = shared_tasks.emplace_back();
+		restored.SetDbSharedTask(row);
+		const auto definition = definitions.find(row.task_id);
+		if (definition != definitions.end()) {
+			restored.SetTaskData(*definition->second);
+		} else {
+			restored.SetTaskData(TasksRepository::NewEntity());
+		}
+		const auto& objectives = activities.at(row.task_id);
+		restored.SetTaskActivityData(objectives);
+		std::vector<SharedTaskActivityStateEntry> states;
+		const auto& saved = progress[row.id];
+		states.reserve(saved.size());
+		for (const auto& entry : saved) {
+			auto& state = states.emplace_back();
+			state.activity_id = entry.activity_id;
+			state.done_count  = entry.done_count;
+			if (entry.activity_id >= 0 && static_cast<size_t>(entry.activity_id) < objectives.size()) {
+				const auto& objective = objectives[entry.activity_id];
+				state.max_done_count = objective.goalcount;
+				state.completed_time = entry.completed_time;
+				state.updated_time   = entry.updated_time;
+				state.step           = objective.step;
+				state.optional       = objective.optional;
+				state.req_activity_id = objective.req_activity_id;
+				state.activity_state = entry.completed_time > 0 ? ActivityCompleted : ActivityHidden;
 			}
 		}
-
-		// Restore by ID even if MariaDB returned the rows in a different order.
-		if (!Tasks::OrderActivities(shared_task_activity_state, [](const auto& a) { return a.activity_id; })) {
-			LogError("Shared task [{}] has invalid activity state. Keeping saved progress.", s.id);
+		if (!Tasks::OrderActivities(states, [](const auto& a) { return a.activity_id; })) {
+			LogError("Shared task [{}] has invalid activity state. Keeping saved progress.", row.id);
 		}
-		ns.SetSharedTaskActivityState(shared_task_activity_state);
+		restored.SetSharedTaskActivityState(states);
 
-		// members
-		std::vector<SharedTaskMember> shared_task_members = {};
-		for (auto                     &m: shared_task_members_data) {
-			if (m.shared_task_id == s.id) {
-				SharedTaskMember member = {};
-				member.character_id = m.character_id;
-				member.is_leader    = (m.is_leader ? 1 : 0);
-
-				auto it = std::find_if(
-					shared_task_character_data.begin(), shared_task_character_data.end(),
-					[&](const CharacterDataRepository::CharacterData &character) {
-						return character.id == m.character_id;
-					}
-				);
-
-				if (it != shared_task_character_data.end()) {
-					member.character_name = it->name;
-				}
-
-				shared_task_members.emplace_back(member);
-
-				LogTasksDetail(
-					"shared_task_id [{}] adding member character_id [{}] character_name [{}] is_leader [{}]",
-					s.id,
-					member.character_id,
-					member.character_name,
-					member.is_leader
-				);
-
-				// add member to history (if restoring state from a world restart we lost real past member history)
-				ns.AddCharacterToMemberHistory(m.character_id);
-			}
+		const auto& roster = members[row.id];
+		for (const auto& member : roster) {
+			restored.AddCharacterToMemberHistory(member.character_id);
 		}
-
-		ns.SetMembers(shared_task_members);
-
-		// dynamic zones
-		for (const auto &dz_entry : shared_task_dynamic_zones_data) {
-			if (dz_entry.shared_task_id == s.id) {
-				ns.dynamic_zone_ids.emplace_back(static_cast<uint32_t>(dz_entry.dynamic_zone_id));
-
-				LogTasksDetail(
-					"shared_task_id [{}] adding dynamic_zone_id [{}]",
-					s.id,
-					dz_entry.dynamic_zone_id
-				);
-			}
+		restored.SetMembers(roster);
+		for (const auto& link : zones[row.id]) {
+			restored.dynamic_zone_ids.emplace_back(static_cast<uint32_t>(link.dynamic_zone_id));
 		}
 
 		LogTasks(
 			"Loaded shared task state | shared_task_id [{}] task_id [{}] task_title [{}] member_count [{}] state_activity_count [{}]",
-			s.id,
-			task_data.id,
-			task_data.title,
-			ns.GetMembers().size(),
-			ns.GetActivityState().size()
+			row.id, row.task_id, restored.GetTaskData().title, roster.size(), states.size()
 		);
-
-		shared_tasks.emplace_back(ns);
 	}
-
-	SetSharedTasks(shared_tasks);
+	m_shared_tasks = std::move(shared_tasks);
 
 	LogTasks(
 		"Loaded [{}] shared tasks",

@@ -61,7 +61,8 @@ void EQEmuConfig::parse_hailstorm_config(const std::string& dir)
 	// Set by hs_layout only after converting an isolated restore. The original layout
 	// and historical migration names remain the default on unsplit installations.
 	hs::db::Configure(DatabaseRuntimeSchema, DatabaseLogsSchema,
-	                  db.isObject() && db["compact_names"].isBool() && db["compact_names"].asBool());
+	                  db.isObject() && db["compact_names"].isBool() && db["compact_names"].asBool(),
+	                  DatabaseDB, ContentDbName);
 	// {"database": {"migrate_at_boot": false}} (docs/server/hot-patch-ops.md 5.2, slice D5-3a)
 	if (db.isObject() && db["migrate_at_boot"].isBool()) {
 		MigrateAtBootSetting = db["migrate_at_boot"].asBool();

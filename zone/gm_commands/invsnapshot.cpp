@@ -388,17 +388,14 @@ void command_invsnapshot(Client *c, const Seperator *sep)
 			return;
 		}
 
-		if (database.SaveCharacterInvSnapshot(tc->CharacterID())) {
-			tc->SetNextInvSnapshot(RuleI(Character, InvSnapshotMinIntervalM));
-		} else {
-			c->Message(
-				Chat::Red, "Failed to take pre-restore inventory snapshot of %s (id: %u).",
-				tc->GetName(), tc->CharacterID());
+		if (tc->LeasePending() || tc->LeaseRetired() || tc->IsShrouded() || tc->IsTrader() ||
+		    tc->IsBuyer() || (tc->trade && tc->trade->state != TradeNone)) {
+			c->Message(Chat::Red, "Restore requires an active character outside a trade, bazaar session or shroud.");
 			return;
 		}
 
-		const auto restored =
-			database.RestoreCharacterInvSnapshot(tc->CharacterID(), timestamp);
+		const auto restored = database.RestoreCharacterInvSnapshot(*tc, timestamp);
+		if (restored) tc->SetNextInvSnapshot(RuleI(Character, InvSnapshotMinIntervalM));
 		// The restore is atomic, but a lost COMMIT response is necessarily
 		// ambiguous. Reconcile achievements from durable rows and force an
 		// inventory reload for both success and failure outcomes.
@@ -410,7 +407,7 @@ void command_invsnapshot(Client *c, const Seperator *sep)
 				timestamp, tc->GetName(), tc->CharacterID());
 		} else {
 			c->Message(
-				Chat::Red, "Failed to apply snapshot %u to %s's (id: %u) inventory.",
+				Chat::Red, "Snapshot %u could not be confirmed for %s (id: %u). Check the saved inventory before retrying.",
 				timestamp, tc->GetName(), tc->CharacterID());
 		}
 

@@ -133,7 +133,7 @@ public:
 
 	static AccountSoulmarks GetAccountSoulmarks(
 		const std::vector<AccountSoulmarks> &account_soulmarkss,
-		int account_soulmarks_id
+		uint64_t account_soulmarks_id
 	)
 	{
 		for (auto &account_soulmarks : account_soulmarkss) {
@@ -147,7 +147,7 @@ public:
 
 	static AccountSoulmarks FindOne(
 		Database& db,
-		int account_soulmarks_id
+		uint64_t account_soulmarks_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -185,7 +185,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int account_soulmarks_id
+		uint64_t account_soulmarks_id
 	)
 	{
 		auto results = db.QueryDatabase(

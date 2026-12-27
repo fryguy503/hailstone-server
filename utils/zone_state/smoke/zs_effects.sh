@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Zone state, slice S5-12 live check at merge (docs/server/zone-state.md 10.1, 16; step5-plan.md S5-12): an item
 # moved into a world container before a kill -9 of the zone process is in exactly one place after the restart. The
-# move (Client::SwapItem: object_contents, the inventory rows and the hs_zone_effects kind 7 row) is one transaction,
+# move (Client::SwapItem: world_container_items, the inventory rows and the hs_zone_effects kind 7 row) is one transaction,
 # the packet's unit with Hailstorm:UnitMode 1 or more and a strict transaction of its own at 0. The takeover part (the
 # same item exists once after a crash takeover) is S5-20's. Run on the Docker host of the test server with world and
 # zones built from the S5-12 branch (custom migration hs_zone_effects applied) and ZoneState:AllowLoadCommand on.
 # Slice WC (zone-state.md 16.13) added the last user by character: world and zones built with it, custom migration
-# object_contents.hs_last_user applied. The same character finds its item after the restart (stock cleared it: a new
+# world_container_items.hs_last_user applied. The same character finds its item after the restart (stock cleared it: a new
 # Client pointer), and with OTHER_CHAR set a second round checks that a different character still clears it.
 #
 #   CONTENT_SQL='docker exec -i <db-container> mariadb -u<user> -p<pass> <content db>' \
@@ -15,7 +15,7 @@
 #
 #   CHAR         a GM of status 255 (#summonitem, #goto, #zonestate container, #nukeitem); it must hold no ITEM
 #   CONTENT_SQL  runs SQL on its stdin against the content database (zone, object). Never printed
-#   PLAYER_SQL   the same for the player database (object_contents, inventory, hs_zone_effects). Never printed
+#   PLAYER_SQL   the same for the player database (world_container_items, inventory, hs_zone_effects). Never printed
 #   ZONE         a zone with a world container (default qeynos2; the first object of type 10 or more with no item)
 #   ITEM         the item moved (default 13073, Bone Chips: droppable, not no-rent, not lore)
 #   SERVER_CONTAINER  the container the zone processes run in (default hailstorm-server): the kill -9 runs there
@@ -29,18 +29,18 @@
 #   0. zs_effects_check.sql finds the container; it must be empty and CHAR must hold no ITEM
 #   1. zs_effects_put.quest: #goto the container, #summonitem ITEM, open it, move the item in (#zonestate container
 #      put 0), read the zone's pid from #zonestate effects. With the container still open (no Object::Close, which
-#      would hand the item back): before the kill, ITEM is in object_contents once, not in the inventory, and a kind 7
+#      would hand the item back): before the kill, ITEM is in world_container_items once, not in the inventory, and a kind 7
 #      row was written; then kill -9 of the zone process
-#   2. after the kill: still exactly one place (object_contents 1, inventory 0)
+#   2. after the kill: still exactly one place (world_container_items 1, inventory 0)
 #   3. zs_effects_after.quest: the zone boots again (another pid); the container holds the item once; taken out to the
 #      cursor; camp
 #   4. ITEM is in the inventory once and gone from the container; a #nukeitem quest cleans up
 #   5. (slice WC review) zs_effects_close.quest: the item put in again and the container closed with it inside
-#      (#zonestate container close: Object::Close hands it back): ITEM in the inventory once and no object_contents
+#      (#zonestate container close: Object::Close hands it back): ITEM in the inventory once and no world_container_items
 #      row left; kill -9; after the restart zs_effects_reopen.quest as CHAR finds the container empty (not the item a
 #      second time), and ITEM is still in the inventory once; a #nukeitem quest cleans up
 #   6. (OTHER_CHAR set; slice WC) steps 1-2 again, then zs_effects_other.quest as OTHER_CHAR: the container opens empty
-#      (a different character clears it, as stock does) and the clear is written back: no object_contents row, ITEM
+#      (a different character clears it, as stock does) and the clear is written back: no world_container_items row, ITEM
 #      in neither character's inventory
 # Prints PASS/FAIL/INFO per check, exits 1 if any failed. Probe logs are copied to ${ZS_LOGS:-/tmp}.
 set -u
@@ -100,7 +100,7 @@ nuke() { # removes ITEM from CHAR (only #nukeitem: zs_effects_after.quest with @
 	[ "$in_inv" = 0 ] && info "clean-up: item $item removed from $char" ||
 		echo "WARN: $char still holds $in_inv row(s) of item $item: #nukeitem $item"
 }
-other_inv() { psql "SELECT COUNT(*) FROM inventory WHERE character_id = (SELECT id FROM character_data WHERE name = '$other') AND item_id = $item"; }
+other_inv() { psql "SELECT COUNT(*) FROM inventory WHERE character_id = (SELECT id FROM characters WHERE name = '$other') AND item_id = $item"; }
 summary() { grep -o 'QUEST SUMMARY: .*' "$work/$1.log" | tail -1; }
 
 cleanup() {
@@ -118,8 +118,8 @@ case $parent in ''|*[!0-9]*) failed "no world container in $zone (or the content
 since=$(psql "SELECT NOW(3)")
 [ -n "$since" ] || { failed "cannot read the player database: $(cat "$work/sql.err")"; exit 1; }
 read -r in_box in_inv k7 all <<<"$(where)"
-case $all in ''|*[!0-9]*) failed "cannot read object_contents/inventory/hs_zone_effects (migration applied?): $(cat "$work/sql.err")"; exit 1 ;; esac
-[ "$all" = 0 ] || { failed "world container $parent in $zone is not empty ($all row(s) in object_contents): empty it or pick another ZONE"; exit 1; }
+case $all in ''|*[!0-9]*) failed "cannot read world_container_items/inventory/hs_zone_effects (migration applied?): $(cat "$work/sql.err")"; exit 1 ;; esac
+[ "$all" = 0 ] || { failed "world container $parent in $zone is not empty ($all row(s) in world_container_items): empty it or pick another ZONE"; exit 1; }
 [ "$in_inv" = 0 ] || { failed "$char holds $in_inv row(s) of item $item: remove them (#nukeitem $item) or pick another ITEM"; exit 1; }
 pass "world container $parent in $zone (zone id $zone_id) at $x $y $z is empty; $char holds no item $item"
 if [ -n "$other" ]; then
@@ -222,8 +222,8 @@ close_round() {
 	fi
 	read -r in_box in_inv k7 all <<<"$(where)"
 	[ "$all" = 0 ] && [ "$in_inv" = 1 ] &&
-		pass "closed with the item inside: item $item back in the inventory once, no object_contents row left" ||
-		failed "closed with the item inside: object_contents $all row(s), inventory $in_inv (want 0 and 1)"
+		pass "closed with the item inside: item $item back in the inventory once, no world_container_items row left" ||
+		failed "closed with the item inside: world_container_items $all row(s), inventory $in_inv (want 0 and 1)"
 	[[ $pid =~ ^[0-9]+$ ]] ||
 		{ failed "close round: no zone pid in the probe's log (#zonestate effects)"; kill "$probe_pid" 2>/dev/null; return; }
 	if docker exec "$server" kill -9 "$pid"; then
@@ -245,8 +245,8 @@ close_round() {
 	fi
 	read -r in_box in_inv k7 all <<<"$(where)"
 	[ "$all" = 0 ] && [ "$in_inv" = 1 ] &&
-		pass "after the reopen: item $item in the inventory once, no object_contents row (not handed back twice)" ||
-		failed "after the reopen: object_contents $all row(s), inventory $in_inv (want 0 and 1)"
+		pass "after the reopen: item $item in the inventory once, no world_container_items row (not handed back twice)" ||
+		failed "after the reopen: world_container_items $all row(s), inventory $in_inv (want 0 and 1)"
 	nuke
 }
 close_round
@@ -270,6 +270,6 @@ fi
 read -r in_box in_inv k7 all <<<"$(where)"
 n=$(other_inv)
 [ "$all" = 0 ] && [ "$in_inv" = 0 ] && [ "$n" = 0 ] &&
-	pass "cleared and written back: no object_contents row for $parent, item $item with neither $char nor $other" ||
-	failed "after $other opened it: object_contents $all row(s), $char holds $in_inv, $other holds ${n:-?} (want 0, 0, 0)"
+	pass "cleared and written back: no world_container_items row for $parent, item $item with neither $char nor $other" ||
+	failed "after $other opened it: world_container_items $all row(s), $char holds $in_inv, $other holds ${n:-?} (want 0, 0, 0)"
 exit $fail

@@ -58,7 +58,7 @@ class LegacySchemaTest(unittest.TestCase):
         ])
 
     def test_spell_targets_match_upstream_manifest(self):
-        manifest = (ROOT / "common/database/database_update_manifest.h").read_text(encoding="utf-8")
+        manifest = (ROOT / "utils/db/legacy/database_update_manifest.h").read_text(encoding="utf-8")
         spell = manifest.split(".version = 9329,", 1)[1].split(".version = 9330,", 1)[0]
         entries = re.findall(r"ALTER TABLE (?:IF EXISTS )?`(\w+)` MODIFY COLUMN `(\w+)` INTEGER (.*?);", spell)
         self.assertEqual({table: (col, "INT " + tail) for table, col, tail in entries}, legacy._SPELL_IDS)

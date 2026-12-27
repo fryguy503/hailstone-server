@@ -1712,7 +1712,7 @@ bool ZoneDatabase::GetTradeRecipe(
 
 void ZoneDatabase::UpdateRecipeMadecount(uint32 recipe_id, uint32 char_id, uint32 madeCount)
 {
-	std::string query = StringFormat("INSERT INTO char_recipe_list "
+	std::string query = StringFormat("INSERT INTO learned_recipes "
                                     "SET recipe_id = %u, char_id = %u, madecount = %u "
                                     "ON DUPLICATE KEY UPDATE madecount = %u;",
                                     recipe_id, char_id, madeCount, madeCount);
@@ -1728,7 +1728,7 @@ void Client::LearnRecipe(uint32 recipe_id)
 			recipe_id,
 			madecount
 				from
-				char_recipe_list
+				learned_recipes
 				where
 				char_id = {}
 				and recipe_id = {}
@@ -1765,7 +1765,7 @@ void Client::LearnRecipe(uint32 recipe_id)
 
 	database.QueryDatabase(
 		fmt::format(
-			"REPLACE INTO char_recipe_list (recipe_id, char_id, madecount) VALUES ({}, {}, 0)",
+			"REPLACE INTO learned_recipes (recipe_id, char_id, madecount) VALUES ({}, {}, 0)",
 			recipe_id,
 			CharacterID()
 		)

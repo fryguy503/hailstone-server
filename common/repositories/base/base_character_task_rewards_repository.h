@@ -29,11 +29,6 @@ public:
 		std::string last_error;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("pending_reward_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -74,7 +69,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_task_rewards");
+		return std::string("task_reward_claims");
 	}
 
 	static std::string BaseSelect()
@@ -111,68 +106,28 @@ public:
 		return e;
 	}
 
-	static CharacterTaskRewards GetCharacterTaskRewards(
-		const std::vector<CharacterTaskRewards> &character_task_rewardss,
-		int character_task_rewards_id
-	)
+	static std::string KeyFilter(const CharacterTaskRewards& key)
 	{
-		for (auto &character_task_rewards : character_task_rewardss) {
-			if (character_task_rewards.pending_reward_id == character_task_rewards_id) {
-				return character_task_rewards;
-			}
-		}
+		return fmt::format("`pending_reward_id` = {} AND `reward_id` = {}", key.pending_reward_id, key.reward_id);
+	}
 
+	static CharacterTaskRewards GetCharacterTaskRewards(const std::vector<CharacterTaskRewards>& rows, const CharacterTaskRewards& key)
+	{
+		for (const auto& row : rows) {
+			if (row.pending_reward_id == key.pending_reward_id && row.reward_id == key.reward_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterTaskRewards FindOne(
-		Database& db,
-		int character_task_rewards_id
-	)
+	static CharacterTaskRewards FindOne(Database& db, const CharacterTaskRewards& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_task_rewards_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterTaskRewards e{};
-
-			e.character_id      = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.pending_reward_id = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.reward_id         = row[2] ? strtoull(row[2], nullptr, 10) : 0;
-			e.status            = row[3] ? static_cast<uint8_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.attempt_count     = row[4] ? static_cast<uint32_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.granted_at        = row[5] ? static_cast<uint32_t>(strtoul(row[5], nullptr, 10)) : 0;
-			e.last_attempt_at   = row[6] ? static_cast<uint32_t>(strtoul(row[6], nullptr, 10)) : 0;
-			e.last_error        = row[7] ? row[7] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_task_rewards_id
-	)
+	static int DeleteOne(Database& db, const CharacterTaskRewards& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_task_rewards_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -185,8 +140,6 @@ public:
 		auto columns = Columns();
 
 		v.push_back(columns[0] + " = " + std::to_string(e.character_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.pending_reward_id));
-		v.push_back(columns[2] + " = " + std::to_string(e.reward_id));
 		v.push_back(columns[3] + " = " + std::to_string(e.status));
 		v.push_back(columns[4] + " = " + std::to_string(e.attempt_count));
 		v.push_back(columns[5] + " = " + std::to_string(e.granted_at));
@@ -195,11 +148,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.pending_reward_id
+				KeyFilter(e)
 			)
 		);
 
@@ -231,7 +183,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.pending_reward_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -361,19 +312,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

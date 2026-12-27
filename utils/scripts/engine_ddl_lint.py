@@ -265,6 +265,11 @@ def lint(root: Path, allow_path: Path, replaced_path: Path) -> Report:
     entries = {a.key: a for a in allows if a.kind == "entry"}
     outside = {a.key: a for a in allows if a.kind == "outside"}
     custom = ML.parse_manifest(root / ML.MANIFESTS["custom"], "custom", root)
+    # The offline importer shares the original SQL constants. Keep their use
+    # subject to the same DDL checks without exposing old entries to releases.
+    legacy = root / "utils/db/legacy/database_update_manifest_custom.h"
+    if legacy.is_file():
+        custom.extend(ML.parse_manifest(legacy, "custom", root))
     manifest_sql: dict[tuple[str, str], str] = {}
     for e in custom:
         if e.sql_from and e.sql:

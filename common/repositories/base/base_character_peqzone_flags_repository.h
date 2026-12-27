@@ -40,11 +40,6 @@ public:
 		int32_t zone_id;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -73,7 +68,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_peqzone_flags");
+		return std::string("peqzone_flags");
 	}
 
 	static std::string BaseSelect()
@@ -104,87 +99,28 @@ public:
 		return e;
 	}
 
-	static CharacterPeqzoneFlags GetCharacterPeqzoneFlags(
-		const std::vector<CharacterPeqzoneFlags> &character_peqzone_flagss,
-		int character_peqzone_flags_id
-	)
+	static std::string KeyFilter(const CharacterPeqzoneFlags& key)
 	{
-		for (auto &character_peqzone_flags : character_peqzone_flagss) {
-			if (character_peqzone_flags.id == character_peqzone_flags_id) {
-				return character_peqzone_flags;
-			}
-		}
+		return fmt::format("`id` = {} AND `zone_id` = {}", key.id, key.zone_id);
+	}
 
+	static CharacterPeqzoneFlags GetCharacterPeqzoneFlags(const std::vector<CharacterPeqzoneFlags>& rows, const CharacterPeqzoneFlags& key)
+	{
+		for (const auto& row : rows) {
+			if (row.id == key.id && row.zone_id == key.zone_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterPeqzoneFlags FindOne(
-		Database& db,
-		int character_peqzone_flags_id
-	)
+	static CharacterPeqzoneFlags FindOne(Database& db, const CharacterPeqzoneFlags& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_peqzone_flags_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterPeqzoneFlags e{};
-
-			e.id      = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.zone_id = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_peqzone_flags_id
-	)
+	static int DeleteOne(Database& db, const CharacterPeqzoneFlags& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_peqzone_flags_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int UpdateOne(
-		Database& db,
-		const CharacterPeqzoneFlags &e
-	)
-	{
-		std::vector<std::string> v;
-
-		auto columns = Columns();
-
-		v.push_back(columns[0] + " = " + std::to_string(e.id));
-		v.push_back(columns[1] + " = " + std::to_string(e.zone_id));
-
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
-				TableName(),
-				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static CharacterPeqzoneFlags InsertOne(
@@ -206,7 +142,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -318,19 +253,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

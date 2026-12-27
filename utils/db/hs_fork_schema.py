@@ -1,6 +1,7 @@
 """Offline checks for forks with independently numbered migrations."""
 
 import re
+import hs_names
 from pathlib import Path
 
 
@@ -44,14 +45,17 @@ def repository_gaps(columns):
     native updater and engine DDL checks own missing tables, types and keys.
     """
     base = Path(__file__).resolve().parents[2] / "common/repositories/base"
+    source_names = {physical: old for old, physical in hs_names.registry().items()}
     checked = 0
     gaps = {}
     for path in sorted(base.glob("base_*_repository.h")):
         source = path.read_text(encoding="utf-8")
         match = re.search(r'TableName\(\)\s*\{\s*return std::string\("([a-z0-9_]+)"\);', source)
-        if not match or match[1] not in columns:
+        if not match:
+            raise ValueError(f"Review generated table name in {path.name}")
+        table = source_names.get(match[1], match[1])
+        if table not in columns:
             continue
-        table = match[1]
         block = re.search(r'\bColumns\(\)\s*\{\s*return\s*\{(.*?)\};', source, re.S)
         if not block or not re.fullmatch(r'[\s",`a-zA-Z0-9_]+', block[1]):
             raise ValueError(f"Review changed repository column list for {table}")

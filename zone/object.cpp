@@ -445,11 +445,11 @@ void Object::Close() {
 			const bool changed = hs::world_container::ReturnItems(*container, [this](EQ::ItemInstance *inst) {
 				return user->MoveItemToInventory(inst, true);
 			});
-			// hailstorm (slice WC): the emptied container written back. Stock left the returned items' object_contents
+			// hailstorm (slice WC): the emptied container written back. Stock left the returned items' world_container_items
 			// rows behind; they were never seen again only because the next opener (a new Client after any restart)
 			// always cleared the container. With the last user kept by character, the same player would get them
 			// a second time after a restart. Only what really left is written: when every hand-back was refused the
-			// rows stay as they are (the object_contents delete is no character write, so nothing would refuse it).
+			// rows stay as they are (the world_container_items delete is no character write, so nothing would refuse it).
 			if (changed && zone && IsWorldContainer()) {
 				database.SaveWorldContainer(zone->GetZoneID(), m_id, container);
 			}
@@ -805,7 +805,7 @@ bool Object::HandleClick(Client* sender, const ClickObject_Struct* click_object)
 			// hailstorm (slice WC, docs/server/zone-state.md 16.13): "different" by character id, not by Client
 			// pointer, so the same character keeps its items across a zone restart, a load, a move or a takeover; and
 			// the cleared container is written back (stock cleared it in memory only, so a restart brought the
-			// cleared items back from object_contents).
+			// cleared items back from world_container_items).
 			if (hs::world_container::ClearsOnOpen(m_last_user_id, sender->CharacterID())) {
 				const size_t before = m_inst->GetContents()->size();
 				m_inst->ClearByFlags(byFlagSet, byFlagSet);

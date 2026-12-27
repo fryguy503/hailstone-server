@@ -43,11 +43,6 @@ public:
 		float   exp_modifier;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("character_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -82,7 +77,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_exp_modifiers");
+		return std::string("exp_modifiers");
 	}
 
 	static std::string BaseSelect()
@@ -116,65 +111,28 @@ public:
 		return e;
 	}
 
-	static CharacterExpModifiers GetCharacterExpModifiers(
-		const std::vector<CharacterExpModifiers> &character_exp_modifierss,
-		int character_exp_modifiers_id
-	)
+	static std::string KeyFilter(const CharacterExpModifiers& key)
 	{
-		for (auto &character_exp_modifiers : character_exp_modifierss) {
-			if (character_exp_modifiers.character_id == character_exp_modifiers_id) {
-				return character_exp_modifiers;
-			}
-		}
+		return fmt::format("`character_id` = {} AND `zone_id` = {} AND `instance_version` = {}", key.character_id, key.zone_id, key.instance_version);
+	}
 
+	static CharacterExpModifiers GetCharacterExpModifiers(const std::vector<CharacterExpModifiers>& rows, const CharacterExpModifiers& key)
+	{
+		for (const auto& row : rows) {
+			if (row.character_id == key.character_id && row.zone_id == key.zone_id && row.instance_version == key.instance_version) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterExpModifiers FindOne(
-		Database& db,
-		int character_exp_modifiers_id
-	)
+	static CharacterExpModifiers FindOne(Database& db, const CharacterExpModifiers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_exp_modifiers_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterExpModifiers e{};
-
-			e.character_id     = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.zone_id          = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.instance_version = row[2] ? static_cast<int32_t>(atoi(row[2])) : -1;
-			e.aa_modifier      = row[3] ? strtof(row[3], nullptr) : 1;
-			e.exp_modifier     = row[4] ? strtof(row[4], nullptr) : 1;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_exp_modifiers_id
-	)
+	static int DeleteOne(Database& db, const CharacterExpModifiers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_exp_modifiers_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -186,19 +144,15 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.character_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.zone_id));
-		v.push_back(columns[2] + " = " + std::to_string(e.instance_version));
 		v.push_back(columns[3] + " = " + std::to_string(e.aa_modifier));
 		v.push_back(columns[4] + " = " + std::to_string(e.exp_modifier));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.character_id
+				KeyFilter(e)
 			)
 		);
 
@@ -227,7 +181,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.character_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -348,19 +301,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

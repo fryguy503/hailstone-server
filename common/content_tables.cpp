@@ -627,7 +627,7 @@ void StartingItemsCheckRow(const RowValues& row, std::vector<std::string>& error
 void MerchantCheckRow(const RowValues& row, std::vector<std::string>& errors, std::vector<std::string>& warnings)
 {
 	const auto range = [&](const char* key, int64_t low, int64_t high) {
-		return CheckedInteger(row, errors, "merchantlist", key, low, high);
+		return CheckedInteger(row, errors, "merchant_stock", key, low, high);
 	};
 	range("merchantid", 1, INT32_MAX);
 	// SendItemPacket uses slot - 1. MerchantList stores level_required as int8.
@@ -641,7 +641,7 @@ void MerchantCheckRow(const RowValues& row, std::vector<std::string>& errors, st
 	optional("level_required", 0, INT8_MAX, 0);
 	const auto min_status = optional("min_status", 0, UINT8_MAX, 0);
 	const auto max_status = optional("max_status", 0, UINT8_MAX, 255);
-	if (max_status < min_status) errors.emplace_back("merchantlist.max_status: below minimum status");
+	if (max_status < min_status) errors.emplace_back("merchant_stock.max_status: below minimum status");
 	optional("alt_currency_cost", 0, UINT16_MAX, 0);
 	if (!optional("classes_required", INT32_MIN, INT32_MAX, 65535))
 		warnings.emplace_back("A zero class mask excludes all classes.");
@@ -649,10 +649,10 @@ void MerchantCheckRow(const RowValues& row, std::vector<std::string>& errors, st
 		warnings.emplace_back("A zero probability prevents this item from appearing.");
 	optional("bucket_comparison", ComparisonType::Equal, ComparisonType::NotBetween, 0);
 	if (ValueOf(row,"bucket_name").empty() != ValueOf(row,"bucket_value").empty())
-		errors.emplace_back("merchantlist: set both bucket name and value or leave both empty");
+		errors.emplace_back("merchant_stock: set both bucket name and value or leave both empty");
 	const auto low = optional("min_expansion", -1, INT8_MAX, -1);
 	const auto high = optional("max_expansion", -1, INT8_MAX, -1);
-	if (high != -1 && low > high) errors.emplace_back("merchantlist.max_expansion: below minimum expansion");
+	if (high != -1 && low > high) errors.emplace_back("merchant_stock.max_expansion: below minimum expansion");
 }
 
 void PlacementCheckRow(const std::string& table, const RowValues& row, std::vector<std::string>& errors,
@@ -1045,14 +1045,14 @@ std::deque<TableInfo> Build()
 	lists.check_row = &NpcSpellListCheckRow;
 	t.push_back(std::move(lists));
 	auto entries = Reloads("npc_spells_entries", "npcs", "", {"npc_spells_id", "spellid"}, 20, ServerReload::NPCSpells, {
-		Ref("npc_spells_id", "npc_spells", "id", false), Ref("spellid", "spells_new", "id", false),
+		Ref("npc_spells_id", "npc_spells", "id", false), Ref("spellid", "spells", "id", false),
 	});
 	entries.check_row = &NpcSpellCheckRow;
 	t.push_back(std::move(entries));
 
 	auto bot_spells = Reloads("bot_spells_entries", "bots", "spell_id", {"id", "npc_spells_id", "spell_id"},
 		20, ServerReload::NPCSpells, {
-			Ref("npc_spells_id", "npc_spells", "id", false), Ref("spell_id", "spells_new", "id", false),
+			Ref("npc_spells_id", "npc_spells", "id", false), Ref("spell_id", "spells", "id", false),
 		});
 	bot_spells.check_row = &BotSpellCheckRow;
 	t.push_back(std::move(bot_spells));
@@ -1065,7 +1065,7 @@ std::deque<TableInfo> Build()
 	t.push_back(std::move(strings));
 
 	// Spells, items: journaled (the feed, the registry's segments built by world's adopt)
-	auto spells           = Content("spells_new", "spells", "name", {"name", "id"}, 10, Live::Feed);
+	auto spells           = Content("spells", "spells", "name", {"name", "id"}, 10, Live::Feed);
 	spells.journal_domain = kDomainSpells;
 	spells.search_prefixes = {{"effectid", 12}};
 	t.push_back(std::move(spells));
@@ -1083,7 +1083,7 @@ std::deque<TableInfo> Build()
 	t.push_back(std::move(skill_caps));
 	// Server-only domain 17: world builds damage-shield types with the registry and never transfers them to clients.
 	auto damage_shields = Content("damageshieldtypes", "spells", "type", {"spellid"}, 20, Live::Feed, {
-		Ref("spellid", "spells_new", "id", false),
+		Ref("spellid", "spells", "id", false),
 	});
 	damage_shields.journal_domain = kDomainSpellServer;
 	damage_shields.journal_key = {"spellid"};
@@ -1121,7 +1121,7 @@ std::deque<TableInfo> Build()
 	t.push_back(std::move(evolution));
 	// Blocked spells are cached per zone when that zone boots.
 	t.push_back(Content("blocked_spells", "spells", "message", {"spellid", "zoneid", "id"}, 30, Live::ZoneBoot, {
-		Ref("spellid", "spells_new"), Ref("zoneid", "zone", "zoneidnumber", false),
+		Ref("spellid", "spells"), Ref("zoneid", "zone", "zoneidnumber", false),
 	}));
 	// Books are looked up from the content database when a client requests one.
 	t.push_back(Content("books", "items", "name", {"name", "id"}, 30, Live::OnDemand));
@@ -1137,7 +1137,7 @@ std::deque<TableInfo> Build()
 
 	// ZoneDatabase::GetAuraEntry reads the definition on each new cast.
 	auto aura = Content("auras", "auras", "name", {"type", "name", "npc_type", "spell_id"}, 40, Live::OnDemand, {
-		Ref("type", "spells_new", "id", false), Ref("spell_id", "spells_new", "id", false),
+		Ref("type", "spells", "id", false), Ref("spell_id", "spells", "id", false),
 		Ref("npc_type", "npc_types", "id", false),
 	});
 	aura.check_row = &AuraCheckRow;
@@ -1218,7 +1218,7 @@ std::deque<TableInfo> Build()
 	categories.journal_domain = kDomainKitCategories;
 	t.push_back(std::move(categories));
 	auto kits           = Content("hs_fellowship_kits", "fellowship", "name", {"name", "kit_id"}, 20, Live::Feed, {
-		Ref("category_id", "hs_fellowship_kit_categories", "id", false), Ref("spell_id", "spells_new"),
+		Ref("category_id", "hs_fellowship_kit_categories", "id", false), Ref("spell_id", "spells"),
 		Ref("material_item_id", "items"),
 	});
 	kits.journal_domain = kDomainKits;
@@ -1249,7 +1249,7 @@ std::deque<TableInfo> Build()
 	t.push_back(std::move(global_loot));
 
 	// Merchants
-	auto merchants = Reloads("merchantlist", "merchants", "", {"merchantid", "item"}, 20, ServerReload::Merchants, {
+	auto merchants = Reloads("merchant_stock", "merchants", "", {"merchantid", "item"}, 20, ServerReload::Merchants, {
 		Ref("item", "items", "id", false),
 	});
 	merchants.check_row = &MerchantCheckRow;

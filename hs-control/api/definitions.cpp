@@ -40,7 +40,7 @@ Response Characters(WorkerContext& ctx, const json& input)
 	const auto q = input.at("q").get<std::string>();
 	if (q.empty()) return Invalid();
 	auto result = ctx.db.QueryDatabase(fmt::format(
-		"SELECT id,name FROM character_data WHERE deleted_at IS NULL AND (LOCATE({},name)>0 OR CAST(id AS CHAR)={}) "
+		"SELECT id,name FROM characters WHERE deleted_at IS NULL AND (LOCATE({},name)>0 OR CAST(id AS CHAR)={}) "
 		"ORDER BY id LIMIT 51 OFFSET {}", Quote(ctx.db, q), Quote(ctx.db, q), input.at("offset").get<uint32_t>()));
 	if (!result.Success()) return Unavailable();
 	json rows = json::array();

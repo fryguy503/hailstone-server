@@ -76,9 +76,9 @@ public:
 				dynamic_zone_members.id,
 				dynamic_zone_members.dynamic_zone_id,
 				dynamic_zone_members.character_id,
-				character_data.name
+				characters.name
 			FROM dynamic_zone_members
-				INNER JOIN character_data ON dynamic_zone_members.character_id = character_data.id
+				INNER JOIN characters ON dynamic_zone_members.character_id = characters.id
 		));
 	}
 

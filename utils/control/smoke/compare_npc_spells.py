@@ -1,7 +1,7 @@
 """Check matching private NPC spell snapshots offline. Keep files outside the checkout.
 
 Beta keys: lists (npc_spells), entries (npc_spells_entries), assignments
-(npc_types id and npc_spells_id), names (spells_new id and name).
+(npc_types id and npc_spells_id), names (spells id and name).
 Control keys: lists and entries (all pages of npc-spell-lists and
 content/npc_spells_entries in ID order), filters (search strings mapped
 to ordered list ID strings). Include both numeric and text searches.

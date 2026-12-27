@@ -28,7 +28,7 @@
 #include "common/hs_host_protocol.h"
 #include "common/hs_process_events.h"
 #include "common/json/json.hpp"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "cppunit/cpptest.h"
 #include "hs-control/api/api.h"
 #include "hs-control/host_links.h"
@@ -37,10 +37,6 @@
 #include <functional>
 #include <string>
 #include <vector>
-
-// Defined in common/database/database_update.cpp (database_update_manifest_custom.h defines it, so it is included in
-// one place only).
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class HsProcessEventsTest : public Test::Suite {
 public:
@@ -195,7 +191,7 @@ private:
 		TEST_ASSERT(hs::db::TableRole("hs_process_events") == hs::db::Role::Logs);
 		const ManifestEntry* found = nullptr;
 		int                  top   = 0;
-		for (const auto& e : manifest_entries_custom) {
+		for (const auto& e : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, e.version);
 			if (e.description.find("hs_process_events") != std::string::npos) {
 				found = &e;
@@ -205,7 +201,7 @@ private:
 		if (!found) {
 			return;
 		}
-		TEST_ASSERT_EQUALS(top, CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT_EQUALS(top, LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT_EQUALS(found->version, 34);
 		TEST_ASSERT(found->phase == MigrationPhase::Expand);
 		TEST_ASSERT(!found->content_schema_update);

@@ -122,7 +122,7 @@ public:
 
 	static BuyerTradeItems GetBuyerTradeItems(
 		const std::vector<BuyerTradeItems> &buyer_trade_itemss,
-		int buyer_trade_items_id
+		uint64_t buyer_trade_items_id
 	)
 	{
 		for (auto &buyer_trade_items : buyer_trade_itemss) {
@@ -136,7 +136,7 @@ public:
 
 	static BuyerTradeItems FindOne(
 		Database& db,
-		int buyer_trade_items_id
+		uint64_t buyer_trade_items_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -167,7 +167,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int buyer_trade_items_id
+		uint64_t buyer_trade_items_id
 	)
 	{
 		auto results = db.QueryDatabase(

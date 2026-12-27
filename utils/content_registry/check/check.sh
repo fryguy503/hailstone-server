@@ -79,7 +79,7 @@ case "$clickeffect" in
   '') echo "FAIL item 1001 is not in the items table: this test needs it"; exit 1 ;;
   44999) clickeffect=; echo "FAIL item 1001's clickeffect is 44999 (a killed run?): put its stock value back (-1) first"; exit 1 ;;
 esac
-if [ "$(q "SELECT COUNT(*) FROM spells_new WHERE id = 44999;")" != 0 ]; then
+if [ "$(q "SELECT COUNT(*) FROM spells WHERE id = 44999;")" != 0 ]; then
   echo "FAIL spell 44999 exists here: refuse.sql needs a spell id that does not"; exit 1
 fi
 

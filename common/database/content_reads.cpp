@@ -20,6 +20,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace hs::db::content_reads {
 
@@ -426,8 +427,13 @@ std::vector<std::string> ReaderGrantSql(
 	// SQL SECURITY INVOKER views require access to both the old name and
 	// its base table. Compute this at grant time, after loading the config.
 	std::set<std::string> targets(ReaderTables().begin(), ReaderTables().end());
-	for (const auto& t : ReaderTables()) {
-		targets.insert(PhysicalName(t));
+	// Only grant aliases of tables on this reader's allowlist. On stock databases
+	// a physical v1 name could be an unrelated custom table.
+	for (const auto& [legacy, physical] : {std::pair{"spells_new", "spells"},
+	                                      std::pair{"merchantlist", "merchant_stock"}}) {
+		if (!targets.contains(physical)) continue;
+		targets.insert(legacy);
+		if (PhysicalName(legacy) != physical) targets.erase(physical);
 	}
 	for (const auto& t : targets) {
 		if (have.contains(t)) {

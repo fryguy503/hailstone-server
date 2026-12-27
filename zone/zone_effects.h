@@ -90,7 +90,7 @@ public:
 private:
 	uint32 prev_ = 0;
 };
-// The character a world container's rows are written for (slice WC, object_contents.hs_last_user): the ContainerUser
+// The character a world container's rows are written for (slice WC, world_container_items.hs_last_user): the ContainerUser
 // in scope, else the container's own user or last user (a quest's Object::PutItem), 0 when none is known.
 uint32 ContainerUserNow(uint32 parent_id);
 

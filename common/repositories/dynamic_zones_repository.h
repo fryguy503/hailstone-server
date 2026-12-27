@@ -411,18 +411,18 @@ public:
 
 		auto results = db.QueryDatabase(fmt::format(SQL(
 			SELECT
-				character_data.id,
-				character_data.name,
+				characters.id,
+				characters.name,
 				MAX(dynamic_zones.id)
-			FROM character_data
+			FROM characters
 				LEFT JOIN dynamic_zone_members
-					ON character_data.id = dynamic_zone_members.character_id
+					ON characters.id = dynamic_zone_members.character_id
 				LEFT JOIN dynamic_zones
 					ON dynamic_zone_members.dynamic_zone_id = dynamic_zones.id
 					AND dynamic_zones.`type` = {0}
-			WHERE character_data.name IN ('{1}')
-			GROUP BY character_data.id
-			ORDER BY FIELD(character_data.name, '{1}')
+			WHERE characters.name IN ('{1}')
+			GROUP BY characters.id
+			ORDER BY FIELD(characters.name, '{1}')
 		),
 			type,
 			fmt::join(names, "','")

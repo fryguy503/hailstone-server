@@ -114,7 +114,7 @@ broken() {
 
 	# (b) a valid dump whose content differs: one account row gone after the data, sums rewritten. Either the checksums
 	# differ, or a later change of that row in the binary log finds no row and the replay stops. (account, not
-	# character_data: character_data has FLOAT columns, so the restore leaves it out of the CHECKSUM TABLE comparison)
+	# characters: characters has FLOAT columns, so the restore leaves it out of the CHECKSUM TABLE comparison)
 	local p=$b/b/dumps/$name/player.sql.zst
 	{ zstd -dc "$p"; printf '\nDELETE FROM `peq`.`account` ORDER BY `id` LIMIT 1;\n'; } | zstd -q -3 -o "$p.new" && mv "$p.new" "$p"
 	(cd "$b/b/dumps/$name" && sha256sum -- *.sql.zst >SHA256SUMS)

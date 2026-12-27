@@ -939,7 +939,7 @@ bool BuildItem(
 
 namespace {
 
-// A spell payload's fields, as LoadSpellRow read a spells_new row: a missing column reads as "".
+// A spell payload's fields, as LoadSpellRow read a spells row: a missing column reads as "".
 struct SpellFields {
 	const std::vector<const char*>& f;
 	const char* operator[](size_t i) const { return i < f.size() && f[i] ? f[i] : ""; }
@@ -1195,11 +1195,11 @@ bool ReadBootSource(Database& db, BootSource& out, std::string& error)
 	}
 
 	if (!SpellsNewRepository::ReadSpellFileLinesById(db, out.spell_lines)) {
-		error = "spells_new could not be read";
+		error = "spells could not be read";
 		return false;
 	}
 	if (out.spell_lines.empty()) {
-		error = "spells_new is empty";
+		error = "spells is empty";
 		return false;
 	}
 
@@ -1429,7 +1429,7 @@ bool PublishBootVersion(
 		max_spell = std::max(max_spell, id);
 	}
 	if (max_spell < 0) {
-		error = "spells_new holds no spell with a usable id";
+		error = "spells holds no spell with a usable id";
 		return false;
 	}
 	report.spell_count = static_cast<uint32>(max_spell) + 1;

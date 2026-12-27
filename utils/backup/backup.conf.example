@@ -15,13 +15,13 @@ DB_HOST=hailstorm-db
 DB_PORT=3306
 DB_DEFAULTS_FILE=/etc/hs-backup/secrets/db.cnf
 
-# Set CONTENT_SCHEMA=peq_content when splitting content, even if player has compatibility views.
+# Use the exact four schema names from the staged v1 configuration.
 # Grant the backup account access to the new schema. Take a fresh dump after the split.
-# Restore content.sql.zst before player.sql.zst so player views resolve.
+# Restore content.sql.zst and runtime.sql.zst before player.sql.zst so player views resolve.
 # Leave CONTENT_SCHEMA=peq only while content shares player. An empty RUNTIME_SCHEMA disables its separate dump.
 PLAYER_SCHEMA=peq
 LOGS_SCHEMA=peq_logs
-CONTENT_SCHEMA=peq
+CONTENT_SCHEMA=peq_content
 RUNTIME_SCHEMA=peq_runtime
 # where hs_backup_runs is (default: the player schema)
 RUNS_SCHEMA=
@@ -43,7 +43,7 @@ RUNTIME_KEEP_DAYS=7
 MIN_FREE_MB=10240
 # CHECKSUM TABLE of these player-schema tables, with their GTID, goes into each dump's MANIFEST.json (the restore test
 # compares them)
-CHECKSUM_TABLES="account character_data"
+CHECKSUM_TABLES="account characters"
 
 # The LAN copy (no cloud: owner answer 4.28/4.29; s3:, b2: and other cloud targets are refused).
 #   LAN_METHOD=restic, LAN_TARGET=sftp:backup@10.0.0.30:/srv/hailstorm-restic  (or /lan/restic: a folder; or
@@ -98,6 +98,6 @@ RESTORE_BUFFER_POOL_MB=512
 RESTORE_MIN_FREE_MB=4096
 RESTORE_FREE_FACTOR=15
 RESTORE_FLOOR_MB=2048
-RESTORE_COUNT_TABLES="character_data inventory character_currency"
+RESTORE_COUNT_TABLES="characters inventory currency"
 RESTORE_COUNT_SLACK_PCT=5
 RESTORE_COUNT_SLACK_ROWS=1000

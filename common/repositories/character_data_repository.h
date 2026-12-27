@@ -115,7 +115,7 @@ public:
 				0 AS instance_id,
 				COUNT(id) AS player_count
 				FROM
-				character_data
+				characters
 			WHERE
 				zone_instance = 0
 				AND zone_id = {}
@@ -153,7 +153,7 @@ public:
 				FROM
 				instance_list  i
 				LEFT           JOIN
-				character_data c
+				characters c
 				ON
 				i.zone = c.zone_id
 				AND i.id = c.zone_instance
@@ -193,7 +193,7 @@ public:
 		std::vector<uint32_t> character_ids;
 
 		auto query = fmt::format(
-			"SELECT id FROM character_data WHERE account_id = {} AND deleted_at IS NULL",
+			"SELECT id FROM characters WHERE account_id = {} AND deleted_at IS NULL",
 			account_id
 		);
 
@@ -212,7 +212,7 @@ public:
 	static uint32_t GetTotalTimePlayed(Database& db, uint32_t account_id)
 	{
 		auto query = fmt::format(
-			"SELECT SUM(time_played) FROM `character_data` WHERE `account_id` = {}",
+			"SELECT SUM(time_played) FROM `characters` WHERE `account_id` = {}",
 			account_id
 		);
 

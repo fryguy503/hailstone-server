@@ -706,7 +706,7 @@ void Client::CompleteConnect()
     // left behind by a previous crashed session.
     // Reconnecting the zone to World does not call
     // CompleteConnect().
-    // zonecore-3: only on the first zone-in after entering the world (character_data.ingame, set by
+    // zonecore-3: only on the first zone-in after entering the world (characters.ingame, set by
     // world when the character leaves character select, cleared on every zone-out). Zoning or /goto
     // keeps the GM's checkouts; OP_Logout and camping release them.
     if (ingame && Admin() >= AccountStatus::QuestTroupe) {
@@ -1659,7 +1659,7 @@ uint64 Client::RetireLease()
 
 // hailstorm (W5-4b, world-ha.md 5.6): "go home", the tutorial, arena, an instance's safe return and the login flags are
 // written here, after this session holds the lease and before the character is read, so an old session's last save
-// (which rewrites the whole character_data row) can no longer undo them. A unit of their own: fenced on this lease.
+// (which rewrites the whole characters row) can no longer undo them. A unit of their own: fenced on this lease.
 void Client::ApplyWorldIntents()
 {
 	auto c = worldserver.TakeIntents(CharacterID(), m_hailstone_session);
@@ -1776,7 +1776,7 @@ void Client::FinishZoneEntry()
 
 	/* Load Character Data */
 	query = fmt::format(
-		"SELECT `lfp`, `lfg`, `xtargets`, `first_login`, `guild_id`, `rank`, `exp_enabled`, `tribute_enable`, `extra_haste`, `illusion_block`, `ingame` FROM `character_data` LEFT JOIN `guild_members` ON `id` = `char_id` WHERE `id` = {}",
+		"SELECT `lfp`, `lfg`, `xtargets`, `first_login`, `guild_id`, `rank`, `exp_enabled`, `tribute_enable`, `extra_haste`, `illusion_block`, `ingame` FROM `characters` LEFT JOIN `guild_members` ON `id` = `char_id` WHERE `id` = {}",
 		cid
 	);
 	auto results = database.QueryDatabase(query);

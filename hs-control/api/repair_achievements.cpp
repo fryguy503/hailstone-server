@@ -17,7 +17,7 @@
 */
 // Player support repairs: Offline achievement credit grants and reward ledger settlement.
 // A zone holds a logged-in character's achievement state in memory and drains pending updates and rewards, so
-// every write here checks world (AskWorldOnline) and locks character_data and the online lease (RefuseOnline).
+// every write here checks world (AskWorldOnline) and locks characters and the online lease (RefuseOnline).
 #include "hs-control/api/repair.h"
 #include "hs-control/api/transactional.h"
 #include "common/achievement_state_updates.h"
@@ -133,7 +133,7 @@ hs::audit::Entry Actor(const http::Request& req, const std::string& action, cons
 std::optional<Response> LockCharacter(WorkerContext& ctx, uint32_t character, Response unavailable)
 {
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
+		"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
 	if (!owner.Success()) return unavailable;
 	if (!owner.RowCount()) return NotFound("Character not found.");
 	if (owner.RowCount() != 1 || !owner.begin()[0]) return unavailable;
@@ -316,7 +316,7 @@ http::Response RepairAchievementsRead(WorkerContext& ctx, uint32_t character)
 		return Invalid("Check the character.");
 	if (!ctx.connected) return AchievementsUnavailable();
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL", character), false);
+		"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL", character), false);
 	if (!owner.Success()) return AchievementsUnavailable();
 	if (!owner.RowCount()) return NotFound("Character not found.");
 
@@ -356,7 +356,7 @@ http::Response RepairAchievementsRead(WorkerContext& ctx, uint32_t character)
 
 	auto reward_res = ctx.db.QueryDatabase(fmt::format(
 		"SELECT achievement_id, reward_id, status, attempt_count, last_attempt_at, last_error "
-		"FROM character_achievement_rewards "
+		"FROM achievement_reward_claims "
 		"WHERE character_id={} AND status<>1 ORDER BY achievement_id, reward_id LIMIT {}",
 		character, kListLimit), false);
 	if (!reward_res.Success()) return AchievementsUnavailable();
@@ -374,7 +374,7 @@ http::Response RepairAchievementsRead(WorkerContext& ctx, uint32_t character)
 
 	auto sel_res = ctx.db.QueryDatabase(fmt::format(
 		"SELECT achievement_id, reward_set_id, selected_option_id, status, attempt_count, last_error "
-		"FROM character_achievement_reward_selections "
+		"FROM achievement_reward_selections "
 		"WHERE character_id={} AND status<>1 ORDER BY achievement_id, reward_set_id LIMIT {}",
 		character, kListLimit), false);
 	if (!sel_res.Success()) return AchievementsUnavailable();
@@ -393,7 +393,7 @@ http::Response RepairAchievementsRead(WorkerContext& ctx, uint32_t character)
 	auto queued_res = ctx.db.QueryDatabase(fmt::format(
 		"SELECT update_id, achievement_id, operation, component_type, component_id, "
 		"requested_value, status, attempt_count, last_error "
-		"FROM character_achievement_pending_updates "
+		"FROM achievement_pending_updates "
 		"WHERE character_id={} ORDER BY update_id LIMIT {}",
 		character, kListLimit), false);
 	if (!queued_res.Success()) return AchievementsUnavailable();
@@ -412,7 +412,7 @@ http::Response RepairAchievementsRead(WorkerContext& ctx, uint32_t character)
 
 	auto comp_res = ctx.db.QueryDatabase(fmt::format(
 		"SELECT achievement_id, completed_at "
-		"FROM character_achievements "
+		"FROM earned_achievements "
 		"WHERE character_id={} ORDER BY completed_at DESC, achievement_id ASC LIMIT {}",
 		character, kListLimit), false);
 	if (!comp_res.Success()) return AchievementsUnavailable();
@@ -531,9 +531,9 @@ http::Response RepairAchievementsGrant(WorkerContext& ctx, const json& input, hs
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return AchievementsUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") ||
-		    !Transactional(ctx.db, "character_achievements") ||
-		    !Transactional(ctx.db, "character_achievement_pending_updates")) {
+		if (!Transactional(ctx.db, "characters") ||
+		    !Transactional(ctx.db, "earned_achievements") ||
+		    !Transactional(ctx.db, "achievement_pending_updates")) {
 			return AchievementsUnavailable();
 		}
 		if (!parsed) return Invalid(error);
@@ -567,7 +567,7 @@ http::Response RepairAchievementsGrant(WorkerContext& ctx, const json& input, hs
 			return *refused;
 
 		auto completed = ctx.db.QueryDatabase(fmt::format(
-			"SELECT achievement_id FROM character_achievements "
+			"SELECT achievement_id FROM earned_achievements "
 			"WHERE character_id={} AND achievement_id={} LIMIT 1 FOR UPDATE",
 			req.character, req.achievement_id), false);
 		if (!completed.Success()) return AchievementsUnavailable();
@@ -575,7 +575,7 @@ http::Response RepairAchievementsGrant(WorkerContext& ctx, const json& input, hs
 			return Conflict("The character has already completed that achievement.");
 
 		auto duplicate = ctx.db.QueryDatabase(fmt::format(
-			"SELECT update_id FROM character_achievement_pending_updates "
+			"SELECT update_id FROM achievement_pending_updates "
 			"WHERE character_id={} AND operation={} AND achievement_id={} "
 			"AND component_type={} AND component_id={} AND requested_value={} "
 			"AND status={} LIMIT 1 FOR UPDATE",
@@ -591,7 +591,7 @@ http::Response RepairAchievementsGrant(WorkerContext& ctx, const json& input, hs
 			return Conflict("An identical achievement update is already queued for this character.");
 
 		auto inserted = ctx.db.QueryDatabase(fmt::format(
-			"INSERT INTO character_achievement_pending_updates "
+			"INSERT INTO achievement_pending_updates "
 			"(character_id, source_target_type, source_target_id, operation, "
 			"achievement_id, component_type, component_id, requested_value, "
 			"`version`, status, attempt_count, created_at, last_attempt_at, last_error) "
@@ -665,9 +665,9 @@ http::Response RepairAchievementsReward(WorkerContext& ctx, const json& input, h
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return AchievementsUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") ||
-		    !Transactional(ctx.db, "character_achievement_rewards") ||
-		    !Transactional(ctx.db, "character_achievement_reward_selections")) {
+		if (!Transactional(ctx.db, "characters") ||
+		    !Transactional(ctx.db, "achievement_reward_claims") ||
+		    !Transactional(ctx.db, "achievement_reward_selections")) {
 			return AchievementsUnavailable();
 		}
 		if (!parsed) return Invalid(error);
@@ -677,7 +677,7 @@ http::Response RepairAchievementsReward(WorkerContext& ctx, const json& input, h
 
 		auto found = ctx.db.QueryDatabase(fmt::format(
 			"SELECT status, attempt_count, granted_at, last_attempt_at, last_error "
-			"FROM character_achievement_rewards "
+			"FROM achievement_reward_claims "
 			"WHERE character_id={} AND achievement_id={} AND reward_id={} FOR UPDATE",
 			req.character, req.achievement_id, req.reward_id), false);
 		if (!found.Success()) return AchievementsUnavailable();
@@ -697,12 +697,12 @@ http::Response RepairAchievementsReward(WorkerContext& ctx, const json& input, h
 
 		auto updated = req.resend
 			? ctx.db.QueryDatabase(fmt::format(
-				"UPDATE character_achievement_rewards "
+				"UPDATE achievement_reward_claims "
 				"SET status=2, last_error='released by staff' "
 				"WHERE character_id={} AND achievement_id={} AND reward_id={} AND status=0",
 				req.character, req.achievement_id, req.reward_id), false)
 			: ctx.db.QueryDatabase(fmt::format(
-				"UPDATE character_achievement_rewards "
+				"UPDATE achievement_reward_claims "
 				"SET status=1, granted_at=UNIX_TIMESTAMP(), last_error='' "
 				"WHERE character_id={} AND achievement_id={} AND reward_id={} AND status=0",
 				req.character, req.achievement_id, req.reward_id), false);
@@ -710,7 +710,7 @@ http::Response RepairAchievementsReward(WorkerContext& ctx, const json& input, h
 
 		// If no status-0 reward row remains for this character+achievement, reopen any blocked selection.
 		auto remaining = ctx.db.QueryDatabase(fmt::format(
-			"SELECT reward_id FROM character_achievement_rewards "
+			"SELECT reward_id FROM achievement_reward_claims "
 			"WHERE character_id={} AND achievement_id={} AND status=0 LIMIT 1 FOR UPDATE",
 			req.character, req.achievement_id), false);
 		if (!remaining.Success()) return AchievementsUnavailable();
@@ -719,7 +719,7 @@ http::Response RepairAchievementsReward(WorkerContext& ctx, const json& input, h
 		if (remaining.RowCount() == 0) {
 			auto sel = ctx.db.QueryDatabase(fmt::format(
 				"SELECT reward_set_id, selected_option_id, status "
-				"FROM character_achievement_reward_selections "
+				"FROM achievement_reward_selections "
 				"WHERE character_id={} AND achievement_id={} "
 				"AND (status=3 OR (status=0 AND selected_option_id<>0)) FOR UPDATE",
 				req.character, req.achievement_id), false);
@@ -731,7 +731,7 @@ http::Response RepairAchievementsReward(WorkerContext& ctx, const json& input, h
 					reopened_sets.push_back(set_id);
 				}
 				auto sel_updated = ctx.db.QueryDatabase(fmt::format(
-					"UPDATE character_achievement_reward_selections "
+					"UPDATE achievement_reward_selections "
 					"SET status=2, last_error='released by staff' "
 					"WHERE character_id={} AND achievement_id={} "
 					"AND (status=3 OR (status=0 AND selected_option_id<>0))",
@@ -804,9 +804,9 @@ http::Response RepairAchievementsSelection(WorkerContext& ctx, const json& input
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return AchievementsUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") ||
-		    !Transactional(ctx.db, "character_achievement_rewards") ||
-		    !Transactional(ctx.db, "character_achievement_reward_selections")) {
+		if (!Transactional(ctx.db, "characters") ||
+		    !Transactional(ctx.db, "achievement_reward_claims") ||
+		    !Transactional(ctx.db, "achievement_reward_selections")) {
 			return AchievementsUnavailable();
 		}
 		if (!parsed) return Invalid(error);
@@ -818,7 +818,7 @@ http::Response RepairAchievementsSelection(WorkerContext& ctx, const json& input
 
 		auto found = ctx.db.QueryDatabase(fmt::format(
 			"SELECT selected_option_id, status, attempt_count, last_error "
-			"FROM character_achievement_reward_selections "
+			"FROM achievement_reward_selections "
 			"WHERE character_id={} AND achievement_id={} AND reward_set_id={} FOR UPDATE",
 			req.character, req.achievement_id, req.reward_set_id), false);
 		if (!found.Success()) return AchievementsUnavailable();
@@ -839,14 +839,14 @@ http::Response RepairAchievementsSelection(WorkerContext& ctx, const json& input
 		}
 
 		auto unconfirmed = ctx.db.QueryDatabase(fmt::format(
-			"SELECT reward_id FROM character_achievement_rewards "
+			"SELECT reward_id FROM achievement_reward_claims "
 			"WHERE character_id={} AND achievement_id={} AND status=0 LIMIT 1 FOR UPDATE",
 			req.character, req.achievement_id), false);
 		if (!unconfirmed.Success()) return AchievementsUnavailable();
 		if (unconfirmed.RowCount() > 0) return Conflict("Settle the unconfirmed rewards first.");
 
 		auto updated = ctx.db.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_reward_selections "
+			"UPDATE achievement_reward_selections "
 			"SET status=2, last_error='released by staff' "
 			"WHERE character_id={} AND achievement_id={} AND reward_set_id={} AND status=3",
 			req.character, req.achievement_id, req.reward_set_id), false);
@@ -918,7 +918,7 @@ void RegisterRepairAchievements(http::Router& router, Services& s, const EQEmuCo
 			int64_t character = 0;
 			if (!ReadInt(*body, "character", 1, INT32_MAX, character))
 				return reply(Invalid("Check the character."));
-			auto entry = Actor(req, "repair.achievements.grant", "character_achievement_pending_updates", reason);
+			auto entry = Actor(req, "repair.achievements.grant", "achievement_pending_updates", reason);
 			const uint32_t id = static_cast<uint32_t>(character);
 			AskWorldOnline(s, id, reply, [&s, input = std::move(*body), entry, holder_dead_s, reply](bool online) mutable {
 				s.workers.Then<Response>(s.loop, [input = std::move(input), entry, holder_dead_s, online](WorkerContext& ctx) {
@@ -936,7 +936,7 @@ void RegisterRepairAchievements(http::Router& router, Services& s, const EQEmuCo
 			int64_t character = 0;
 			if (!ReadInt(*body, "character", 1, INT32_MAX, character))
 				return reply(Invalid("Check the character."));
-			auto entry = Actor(req, "repair.achievements.reward", "character_achievement_rewards", reason);
+			auto entry = Actor(req, "repair.achievements.reward", "achievement_reward_claims", reason);
 			const uint32_t id = static_cast<uint32_t>(character);
 			AskWorldOnline(s, id, reply, [&s, input = std::move(*body), entry, holder_dead_s, reply](bool online) mutable {
 				s.workers.Then<Response>(s.loop, [input = std::move(input), entry, holder_dead_s, online](WorkerContext& ctx) {
@@ -954,7 +954,7 @@ void RegisterRepairAchievements(http::Router& router, Services& s, const EQEmuCo
 			int64_t character = 0;
 			if (!ReadInt(*body, "character", 1, INT32_MAX, character))
 				return reply(Invalid("Check the character."));
-			auto entry = Actor(req, "repair.achievements.selection", "character_achievement_reward_selections", reason);
+			auto entry = Actor(req, "repair.achievements.selection", "achievement_reward_selections", reason);
 			const uint32_t id = static_cast<uint32_t>(character);
 			AskWorldOnline(s, id, reply, [&s, input = std::move(*body), entry, holder_dead_s, reply](bool online) mutable {
 				s.workers.Then<Response>(s.loop, [input = std::move(input), entry, holder_dead_s, online](WorkerContext& ctx) {

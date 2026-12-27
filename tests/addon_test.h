@@ -363,10 +363,10 @@ private:
 		TEST_ASSERT(ok("ALTER TABLE addon_quest_log_entries ADD COLUMN seen INT"));
 		TEST_ASSERT(ok("DROP TABLE IF EXISTS addon_quest_log_entries"));
 
-		TEST_ASSERT(no("SELECT * FROM character_data"));
+		TEST_ASSERT(no("SELECT * FROM characters"));
 		TEST_ASSERT(no("SELECT * FROM addon_quest_log_entries, account"));
 		TEST_ASSERT(no("SELECT * FROM addon_quest_log_entries WHERE id IN (SELECT id FROM account)"));
-		TEST_ASSERT(no("SELECT * FROM addon_quest_log_entries JOIN character_data c ON c.id = 1"));
+		TEST_ASSERT(no("SELECT * FROM addon_quest_log_entries JOIN characters c ON c.id = 1"));
 		TEST_ASSERT(no("SELECT * FROM other_db.addon_quest_log_entries"));
 		TEST_ASSERT(no("SELECT * FROM addon_quest_log_entries; DROP TABLE account"));
 		TEST_ASSERT(no("SELECT * FROM addon_quest_log_entries -- x"));

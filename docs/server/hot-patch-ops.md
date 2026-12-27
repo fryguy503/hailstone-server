@@ -1,5 +1,11 @@
 # Step 5, area D: how changes go live, and operations
 
+> **Version 1 deployment prerequisite**
+> Complete the [offline conversion](database-conversion.md) first. This document includes
+> historical rollout exercises and old migration numbers. The active track begins at 1.
+> Import creates a fresh release and deployment history. Register a v1 release before
+> deploying. A rollback across this boundary requires the original backup and binaries.
+
 **Status:** design (phase two step 5, branch `phase2/step5-zone-hosts`). **D5-1 (releases) is built** (branch
 `phase2/s5-d5-1`; what differs from this design is in 3.6). **D5-2a (the servertalk hello, `struct_abi.py`) is built**
 (what differs is in 4.2.1; its TSan lifetime fix D5-2aF too). **D5-3a (migration phases and the boot check) is built** (differences in 5.2.1).
@@ -668,7 +674,7 @@ release can run (the whole deploy, and the observe window), the old build keeps 
 entry would refuse to boot until that entry ran, and the contract entry can only run once no older process is left:
 the release could never start. So:
 
-- New table `hs_migrations_applied` (player DB: `set`, `version` PK together, `phase`, `state` `applied` or `stale`,
+- New table `schema_migrations` (player DB: `set`, `version` PK together, `phase`, `state` `applied` or `stale`,
   `applied_at`, `release`, `gtid_after`). The runner writes a row per entry in the same step as the entry.
   `db_version.custom_version` keeps being updated to the highest version below which every entry is applied, so
   stock tools that read it still see a sensible number.
@@ -683,7 +689,7 @@ the release could never start. So:
   name `needs` (earlier versions it depends on); the runner refuses it until they are applied. The linter refuses
   an expand entry that touches a table or column that a pending earlier contract entry drops or renames.
 - A contract entry runs only when its `after_release` is committed, no process of an older release runs, and the
-  rollback release (3.4) is `after_release` or newer (hs-control's process table and `hs_deploys` answer that).
+  rollback release (3.4) is `after_release` or newer (hs-control's process table and `deployments` answer that).
 
 **Two settings instead of one flag.** Today one flag, `server.auto_database_updates` in `eqemu_config.json`
 (`common/eqemu_config.cpp:128-130`), both makes world migrate at boot and turns on zone's "DB is behind" refusal
@@ -699,7 +705,7 @@ the release could never start. So:
 `world database:updates --phase expand` in the "expand" phase, and `--phase data` as described in 5.1.
 
 The backup that `UpdateManifest` takes before migrating (`database_update.cpp:241-247`, a full dump) is replaced in
-cluster mode by "the last nightly dump plus the binary log" (12.2), and a GTID mark recorded in `hs_deploys`, so a
+cluster mode by "the last nightly dump plus the binary log" (12.2), and a GTID mark recorded in `deployments`, so a
 migration can be undone to the exact point before it.
 
 ### 5.2.1 As built (D5-3a)
@@ -711,7 +717,7 @@ Code: `common/database/migration_runner.{h,cpp}` (`hs::migrations`: the rules wi
 on `ManifestEntry`, `CUSTOM_REQUIRED_EXPAND` in `common/version.h`; test `tests/database_update_test.h`; live test
 `utils/scripts/server/migration_boot_refusal.sh`.
 
-- **Only the custom track is a set.** `hs_migrations_applied` holds the custom entries (`set` = `custom`). The
+- **Only the custom track is a set.** `schema_migrations` holds the custom entries (`set` = `custom`). The
   upstream and bots tracks stay one integer each in `db_version`: their entries run in version order, and since
   every one counts as offline unless reviewed and marked `expand` (owner answer 4.36), a pass that doesn't run
   `offline` stops the track below the first such entry (logged). The `set` column is there for when a reviewed
@@ -733,7 +739,7 @@ on `ManifestEntry`, `CUSTOM_REQUIRED_EXPAND` in `common/version.h`; test `tests/
 - **The contract gate** (`hs::migrations::ContractRefusal`) checks `after_release` against the committed release
   (`/server/current`) and the rollback release (`/server/state/previous-release`): both must be `after_release` or
   later (either may be the older one: after a rollback deploy, 7.6, `current` is the older). Without a release history D5-3a only knows "the same commit" (a sha prefix of 7 or
-  more); the gate takes an `at_or_after` answer, which D5-6c gives from `hs_releases`, and D5-6c also checks that no
+  more); the gate takes an `at_or_after` answer, which D5-6c gives from `releases`, and D5-6c also checks that no
   process of an older release runs before it asks for `--phase contract`.
 - **Data entries:** `--data-warmup` runs them without recording them (rule 2); without it they run **in full** and
   are recorded, whatever their check query says (rules 3 and 4: a check can't see rows the old build changed after
@@ -1117,8 +1123,8 @@ audits it. No link or no permission: refused with the reason. All three start th
 ### 7.2 Phases
 
 The deploy is a job in hs-control (the M5 job runner, `hs-control/jobs.{h,cpp}`). One at a time cluster-wide: a
-unique key on `hs_deploys.active` (set while a deploy is not finished), not a GET_LOCK, for the same reason as 4.5.
-Each phase is recorded in `hs_deploy_steps` before and after, so an hs-control restart resumes at the step it was
+unique key on `deployments.active` (set while a deploy is not finished), not a GET_LOCK, for the same reason as 4.5.
+Each phase is recorded in `deployment_steps` before and after, so an hs-control restart resumes at the step it was
 in (each step is written to be safe to run twice).
 
 | # | Phase | What happens | Back out |
@@ -1146,7 +1152,7 @@ the estimate, `hailstorm.json`'s `deploy` block), `hs-control/deploys.{h,cpp}` (
 picture from the node tables and world's zone list, the records), `hs-control/api/deploys.cpp` (`GET releases`,
 `GET releases/{sha}`, `POST releases/{sha}/verify`, `POST deploys`, `GET deploys`, `GET deploys/{id}`, WebSocket topic
 `deploy/<id>` with `deploy.read`), `hsctl release ls|show|verify`, `hsctl deploy plan|start|ls|status`, custom migration
-20 (`hs_releases`, `hs_deploys`, `hs_deploy_steps`, 13.3), world's `release.caps` and `caps.held` on the HsControl
+20 (`releases`, `deployments`, `deployment_steps`, 13.3), world's `release.caps` and `caps.held` on the HsControl
 link (`world/world_control_link.cpp`; the CLE keeps the session's caps), hs-node's `release.fetch` by a whole folder
 name. Tests: `tests/deploy_plan_test.h`. Live test: `utils/release/live-d5-6a.sh`. Differences from 4.7 and 7.2, all
 small:
@@ -1187,10 +1193,10 @@ small:
 - **Stage** is `release.fetch` to every node hs-control may command (not only those that will run T: one machine now),
   which hs-node already answered by verifying a release on its machine (6.6); it now also takes a whole folder name,
   so a dev release can be named. No node connected: the stage step fails ("nothing staged"). `POST
-  releases/{sha}/verify` is the same check alone, recorded in `hs_releases.verified_at` and `verify_detail`.
+  releases/{sha}/verify` is the same check alone, recorded in `releases.verified_at` and `verify_detail`.
 - **R** is the body's `from`, else `<server>/current`, else the release hs-control runs from; else 409. `GET releases`
   lists the folders here and on the nodes, marks `current`, `rollback` (`state/previous-release`) and `running` (a
-  node process's release), and refreshes their `hs_releases` rows.
+  node process's release), and refreshes their `releases` rows.
 - **`release.caps`** is sent at each world hello: the intersection of `hailstone.caps` over the running releases (node
   processes' and the committed one). Nothing is sent while no release is known (the test server before D5-4b), and
   world then offers what its build offers. World applies the mask to new handshakes only. **`caps.held`** is a request
@@ -1232,7 +1238,7 @@ A rollback between releases with genuinely different layouts remains untested li
 hs-control holds no game state and has no children (6.1), so restarting it costs nothing in game
 (management.md:104-106). hs-node starts `releases/$(cat state/control-release)/bin/hs-control`. To move hs-control
 to T, the job writes T into `state/control-release` and hs-control exits 0; hs-node starts T's, which resumes the job
-from `hs_deploys`/`hs_deploy_steps`. This happens in phase
+from `deployments`/`deployment_steps`. This happens in phase
 4 when T's API or node protocol is new (after phase 3 has applied T's expand entries: T's hs-control makes the boot
 check of 5.2 and exits 1 on a database behind it), or at commit otherwise. The GUI is served by hs-control from its own release
 (`web/`), so the GUI and hs-control always match. hs-node moves to T by re-exec in place (6.1), at commit, only when
@@ -1719,7 +1725,7 @@ allowed by naming it in `LAN_TRUST_HOST` (one host). A folder (`/lan/...`, `loca
 
 **`hs_backup_runs`** (player schema): `kind` `stream`, `dump`, `archive` (the LAN copy), `restore_test` (D5-11);
 `state` `requested`, `running`, `done`; `pending` (the kind while requested or running, unique: one of each kind at a
-time, like `hs_deploys.active`); `requested_by`, `requested_at`, `started_at`, `ended_at`, `updated_at` (the stream's
+time, like `deployments.active`); `requested_by`, `requested_at`, `started_at`, `ended_at`, `updated_at` (the stream's
 heartbeat every `STREAM_STATUS_S`, 60 s: its file, bytes and `lag_bytes` against `SHOW BINARY LOGS`), `ok`, `detail`
 (JSON: the dump's manifest, the copy's summary, the error). Scheduled LAN copies share one row an hour (`detail.count`);
 failures always get their own. A gap (the server purged files the stream had not copied) or a reset (the server's
@@ -2288,7 +2294,7 @@ hs-control: per-bit count of live sessions, 4.1 rule 5). `HsNode` ops: section 6
 
 | Lock or hold | Holder | Slice |
 |---|---|---|
-| `hs_deploys.active` unique key | the running deploy (7.2) | D5-6a |
+| `deployments.active` unique key | the running deploy (7.2) | D5-6a |
 | `hs_content_holds` row `deploy` | the deploy, from the segments phase to commit, when build hashes differ (4.5); taken and removed under a short `GET_LOCK('hs_content_publish', 10)` | D5-6b |
 | world leader lock and epoch | W 3 | W5-1b, W5-2 |
 | `GET_LOCK('hs_migrations', 600)` | every migration runner pass and `world database:updates --mark-stale` (5.2.1): two worlds booting, or a world and the deploy's `world database:updates`, never run one entry at once | D5-3a |
@@ -2297,10 +2303,10 @@ hs-control: per-bit count of live sessions, 4.1 rule 5). `HsNode` ops: section 6
 
 | Table | DB | Columns (main) | What | Made by |
 |---|---|---|---|---|
-| `hs_releases` | player | `sha` PK, `manifest` JSON, `added_at`, `verified_at`, `state` (`present`, `current`, `rollback`, `pruned`) | releases hs-control knows | expand migration |
-| `hs_deploys` | player | `id` PK, `from_sha`, `to_sha`, `state` (`planned`, `running`, `paused`, `rolling_back`, `observing`, `committed`, `rolled_back`, `failed`), `active` (unique, NULL when finished), `options` JSON, `started_by`, `source`, `started_at`, `ended_at`, `gtid_before_expand`, `gtid_after_expand` | one row per deploy | expand migration |
-| `hs_deploy_steps` | player | `deploy_id`, `seq`, `phase`, `target`, `state`, `started_at`, `ended_at`, `detail` JSON | every step, for resume and the GUI | expand migration |
-| `hs_migrations_applied` | player | `set`, `version` (PK together), `phase`, `state` (`applied`, `stale`), `applied_at`, `release`, `gtid_after` | the applied set (5.2) | the runner, first thing |
+| `releases` | player | `sha` PK, `manifest` JSON, `added_at`, `verified_at`, `state` (`present`, `current`, `rollback`, `pruned`) | releases hs-control knows | expand migration |
+| `deployments` | player | `id` PK, `from_sha`, `to_sha`, `state` (`planned`, `running`, `paused`, `rolling_back`, `observing`, `committed`, `rolled_back`, `failed`), `active` (unique, NULL when finished), `options` JSON, `started_by`, `source`, `started_at`, `ended_at`, `gtid_before_expand`, `gtid_after_expand` | one row per deploy | expand migration |
+| `deployment_steps` | player | `deploy_id`, `seq`, `phase`, `target`, `state`, `started_at`, `ended_at`, `detail` JSON | every step, for resume and the GUI | expand migration |
+| `schema_migrations` | player | `set`, `version` (PK together), `phase`, `state` (`applied`, `stale`), `applied_at`, `release`, `gtid_after` | the applied set (5.2) | the runner, first thing |
 | `hs_content_holds` | content | `name` PK, `reason`, `deploy_id`, `since` | publish holds (4.5) | expand migration |
 | `hs_backup_runs` | player | `id`, `kind` (`stream`, `dump`, `archive`, `restore_test`), `state`, `pending` (unique), `requested_by`, `requested_at`, `started_at`, `ended_at`, `updated_at`, `ok`, `detail` JSON (12.3.1) | Database page, the backup container | expand migration (custom 27) |
 | `hs_event_summaries` | logs | `day`, `character_id`, `event_type_id` (PK together), `events`, `coin_in`, `coin_out`, `items_in`, `items_out`, `summarised_at` | per-day event summaries, kept for good (12.10) | expand migration (custom 28, + `kLogs`) |
@@ -2389,12 +2395,12 @@ designs.
 | D5-1 (built) | Releases: `common/build_id.cmake` and `HS_BUILD_ID` in every binary (world's `Build()` too), `utils/release/hs-release` with submodules at their recorded revisions and vcpkg per manifest hash, `assets/` per release and the `PatchDir`/`OpcodeDir` override, `release.json`, `SHA256SUMS` and signature, debug split, retention script | - | server, tools | `release_manifest_test` (each field equals its constant); `hs-release` twice on one sha refused; a dirty tree refused without `--dev`; a release of a commit with a different submodule revision builds against that revision (checked in `release.json` and the build log). Live: build a release of the step 5 branch, point `runtime/bin` at `releases/<sha>/bin`, run the live smoke set unchanged; two releases whose `patch_RoF2.conf` differ (a test opcode renamed) run one zone each side by side, and each logs its own file |
 | D5-2a (built) | Servertalk: `ServerOP_HsPeerHello`, `SERVERTALK_VERSION`/`MIN_PEER`, refusing out-of-range peers on all servertalk servers; `utils/scripts/struct_abi.py` in CI; R-H1 agreed with H | D5-1 | server, tools | `servertalk_hello_test` (in range, out of range both ways, no message before hello); ABI tool on step 4 vs step 5 (reports the known grown structs). Live: a zone of an older release refused with a clear log line; a release with `min_peer` one below runs beside the current one |
 | D5-2b (built, 4.5.1) | Content registry per build: layout hash header and its CI check, zones check their own `BuildHash`, `current.<hash>`, `world content:build-segments`, `world content:retire-layout` | D5-1, D5-2a (the probe tool) | server | `content_registry_test` (a zone refuses another build's segments; per-build current; a field reorder with equal size changes the hash). Live: two releases with different `BuildHash` boot side by side from their own segments |
-| D5-3a (built) | Migration runner: `phase`, `after_release`, `needs`, `hs_migrations_applied`, `CUSTOM_REQUIRED_EXPAND`, the always-on boot check, `migrate_at_boot` split from `auto_database_updates` | D5-1 | server | `database_update_test`: runs only the asked phases and skips the others (a pending contract doesn't block a later expand); contract refused before its release; **a release whose newest entry is a contract boots on a DB where only its expand entries ran**; data entries never block boot. Live: with `migrate_at_boot` off and the DB one expand entry behind, world and a zone both refuse to start with a log line naming the entry; with it on, world migrates and both start |
+| D5-3a (built) | Migration runner: `phase`, `after_release`, `needs`, `schema_migrations`, `CUSTOM_REQUIRED_EXPAND`, the always-on boot check, `migrate_at_boot` split from `auto_database_updates` | D5-1 | server | `database_update_test`: runs only the asked phases and skips the others (a pending contract doesn't block a later expand); contract refused before its release; **a release whose newest entry is a contract boots on a DB where only its expand entries ran**; data entries never block boot. Live: with `migrate_at_boot` off and the DB one expand entry behind, world and a zone both refuse to start with a log line naming the entry; with it on, world migrates and both start |
 | D5-3b | Linter: `migration_lint.py`, generated `replaced_tables.txt` (multi-line, case-insensitive), `engine_ddl_lint.py` and `EnsureDdl` with check mode | D5-3a | server, tools | linter fixtures for each rule; the `raid_leaders` fixture; `EnsureDdl` in check mode fails boot on a missing column. Live: an expand migration adding a column to a table not in `replaced_tables.txt` is applied while the old release's zones run the live smoke set, which passes; with `migrate_at_boot` off, no process runs DDL at boot (general log shows none) |
 | D5-4a (built, 6.6) | hs-node: process table, back-off, crash-loop stop, node link, pipe watchdog (SIGABRT then SIGKILL), crash record and tick page read, empty restart of crashed hosts, spare port blocks, re-exec upgrade, the processes API; hs-control's servertalk listener on port 3011 (THSC on 0x47B0-0x47B2) with the `HsNode` identity; drain timing | D5-1 | server | `hs_node_test` (back-off, crash window, 75/76 not counted, port leases with spare blocks, watchdog kill, crash record parsing, re-exec keeps children and their exit statuses). Live, in a scratch container beside the test server: start a plain zone under hs-node, `kill -STOP` it (aborted at 3 s), re-exec hs-node to a new build (the zone's pid unchanged), measure a 20-zone drain time once H5-6 is in |
 | D5-4b (built, 6.7) | Test-server cutover: the container's main process becomes hs-node (hs-control, world, login, UCS, zone hosts as its children), every test-server configuration change of the cutover in one change: compose `command:`, Spire's launcher off (`spire.launcher_start: false`, `minZoneProcesses: 0`) in `test-server/runtime/eqemu_config.json` and `test-server/scripts/hst-setup`, `node.ports` 7000-7099 (all four blocks; no legacy processes remain), `world.leader.fence` true; documented way back (`docs/server/runbook-cutover.md`: the old command and config, restored by one script) | D5-4a, H5-6 | test server compose, docs | Live: kill world, login, ucs, a zone host, hs-control in turn; each comes back and nothing else restarts; a binary that exits at once stops after the crash-loop limit; exactly one process binds UDP 9000 and no Spire-launched zone process runs; a world exit 75 is restarted and not counted; the live smoke set passes; then the way-back script restores Spire and the smoke set passes again |
 | D5-5 | **Built (8.5).** World restarts in deploys: R-W1 to R-W4 checked and wired (standby start through hs-node, ready wait, handover with result, UCS and login restart), `POST world/handover` and `hsctl world handover` | D5-2a, D5-4b, W5-1b, W5-3 | server | `world_restart_steps_test` (fake node link: order and timeouts). Live: during a playprobe session in a zone, handover through `hsctl` (under 5 s, probe keeps playing, a tell sent during it arrives or fails cleanly); also re-runs W5-1b's handover case (players in zones keep playing). Chaos case 10 (standby churn while zones boot) needs the harness and runs in D5-12 |
-| D5-6a (built, 7.2.1) | Deploy plan and stage: `hs_releases`, `hs_deploys`, `hs_deploy_steps`, the compatibility table (4.7) incl. caps held and port blocks, host pairing, dry run, `release.caps` to world, API and `hsctl deploy plan` | D5-2b, D5-3a, D5-4a | server | `deploy_plan_test` (every row of 4.7; a full port pool refuses or sequences the patch; no T host above `max_zones`; one-way detection from per-section majors). Live: `hsctl deploy plan` between two releases shows the table; a dry run stages the release on every supervisor |
+| D5-6a (built, 7.2.1) | Deploy plan and stage: `releases`, `deployments`, `deployment_steps`, the compatibility table (4.7) incl. caps held and port blocks, host pairing, dry run, `release.caps` to world, API and `hsctl deploy plan` | D5-2b, D5-3a, D5-4a | server | `deploy_plan_test` (every row of 4.7; a full port pool refuses or sequences the patch; no T host above `max_zones`; one-way detection from per-section majors). Live: `hsctl deploy plan` between two releases shows the table; a dry run stages the release on every supervisor |
 | D5-6b | Deploy phases through canary: expand, control, segments with the publish hold (its rollback retires T's layout, 4.5.1), canary, rollback before commit, resume | D5-6a, D5-5, H5-8, S5-17 (R-S1) | server | `deploy_resume_test` (restart at every phase up to canary). Live: canary moves a zone to T with two probes playing, then rollback; a publish during the hold is refused; **restart hs-control during the canary: the publish is still held**; checks whether a policy publish makes a registry version (4.5) |
 | D5-6c | Roll, world, observe, commit: pairwise roll, automatic pause and rollback (7.4), data entries' full pass and `stale` marking, contract entries, prune, retiring R's content layout when it differs (4.5.1) | D5-6b | server | `deploy_resume_test` (all phases). Live: full deploy with two probes; rollback before commit; again and commit; a release that crashes a zone after 1 minute (pauses and moves back); a data entry with a row changed on R after its batch reads correctly on T after commit |
 | D5-7 | **Built (Wave 18).** `#hotpatch` through the linked admin account and `deploy.run`, rules `Deploy:*`, GUI Deploy page and Dashboard tiles | D5-6c | server (GUI) | vitest for the pages; `gui.md` checklist section. Live: `#hotpatch status` and `#hotpatch <sha>` in game by a character whose linked admin has `deploy.run`; refused without a link, without the permission, and below the status. Also runs D5-12's chaos cases 11-12, which need D5-6c |

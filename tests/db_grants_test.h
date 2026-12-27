@@ -11,7 +11,7 @@
 #include "common/database/engine_ddl.h"
 #include "common/hs_audit.h"
 #include "common/latency_histogram.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "cppunit/cpptest.h"
 #include "hs-control/control_config.h"
 
@@ -21,8 +21,6 @@
 #include <set>
 #include <string>
 #include <vector>
-
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class DbGrantsTest : public Test::Suite {
 public:
@@ -478,13 +476,13 @@ private:
 	{
 		int top = 0;
 		std::map<std::string, const ManifestEntry*> found;
-		for (const auto& e : manifest_entries_custom) {
+		for (const auto& e : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, e.version);
 			if (e.description.find("keyless_tables_primary_key_") != std::string::npos) {
 				found[e.description.substr(e.description.rfind("primary_key_") + 12)] = &e;
 			}
 		}
-		TEST_ASSERT(top == CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT(top == LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT_EQUALS(found.size(), (size_t) 6);
 		for (const char* t : {"trader_audit", "raid_leaders", "db_version", "eqtime", "profanity_list",
 			"inventory_versions"}) {

@@ -43,11 +43,6 @@ public:
 		int16_t  instance_id;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -116,65 +111,28 @@ public:
 		return e;
 	}
 
-	static RespawnTimes GetRespawnTimes(
-		const std::vector<RespawnTimes> &respawn_timess,
-		int respawn_times_id
-	)
+	static std::string KeyFilter(const RespawnTimes& key)
 	{
-		for (auto &respawn_times : respawn_timess) {
-			if (respawn_times.id == respawn_times_id) {
-				return respawn_times;
-			}
-		}
+		return fmt::format("`id` = {} AND `instance_id` = {}", key.id, key.instance_id);
+	}
 
+	static RespawnTimes GetRespawnTimes(const std::vector<RespawnTimes>& rows, const RespawnTimes& key)
+	{
+		for (const auto& row : rows) {
+			if (row.id == key.id && row.instance_id == key.instance_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static RespawnTimes FindOne(
-		Database& db,
-		int respawn_times_id
-	)
+	static RespawnTimes FindOne(Database& db, const RespawnTimes& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				respawn_times_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			RespawnTimes e{};
-
-			e.id          = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.start       = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.duration    = row[2] ? static_cast<int32_t>(atoi(row[2])) : 0;
-			e.expire_at   = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.instance_id = row[4] ? static_cast<int16_t>(atoi(row[4])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int respawn_times_id
-	)
+	static int DeleteOne(Database& db, const RespawnTimes& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				respawn_times_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -186,19 +144,16 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.id));
 		v.push_back(columns[1] + " = " + std::to_string(e.start));
 		v.push_back(columns[2] + " = " + std::to_string(e.duration));
 		v.push_back(columns[3] + " = " + std::to_string(e.expire_at));
-		v.push_back(columns[4] + " = " + std::to_string(e.instance_id));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
+				KeyFilter(e)
 			)
 		);
 
@@ -227,7 +182,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -348,19 +302,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

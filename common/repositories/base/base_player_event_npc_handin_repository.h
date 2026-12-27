@@ -150,7 +150,7 @@ public:
 
 	static PlayerEventNpcHandin GetPlayerEventNpcHandin(
 		const std::vector<PlayerEventNpcHandin> &player_event_npc_handins,
-		int player_event_npc_handin_id
+		uint64_t player_event_npc_handin_id
 	)
 	{
 		for (auto &player_event_npc_handin : player_event_npc_handins) {
@@ -164,7 +164,7 @@ public:
 
 	static PlayerEventNpcHandin FindOne(
 		Database& db,
-		int player_event_npc_handin_id
+		uint64_t player_event_npc_handin_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -202,7 +202,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_npc_handin_id
+		uint64_t player_event_npc_handin_id
 	)
 	{
 		auto results = db.QueryDatabase(

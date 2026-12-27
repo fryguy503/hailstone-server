@@ -4,7 +4,7 @@
     char_check.py CHAR [--level=100 | --died-at=100] [--worn=0]
 
 Reads the player tables (and items, rule_values) through MARIADB (the client command for the database that holds
-character_data, as one string; default: mariadb; never printed). Prints one PASS, WARN or FAIL line per check and
+characters, as one string; default: mariadb; never printed). Prints one PASS, WARN or FAIL line per check and
 exits 1 when any check failed:
 
   - the character exists and is at --level;
@@ -125,7 +125,7 @@ def main():
         failed = True
         print("FAIL " + msg)
 
-    rows = query("SELECT id, level, race, class, exp, aa_exp FROM character_data WHERE name = %s AND deleted_at IS NULL;"
+    rows = query("SELECT id, level, race, class, exp, aa_exp FROM characters WHERE name = %s AND deleted_at IS NULL;"
                  % q(name))
     if not rows:
         bad("%s: no such character" % name)
@@ -181,7 +181,7 @@ def main():
         ok("every worn item fits level %d, class and race; every item exists" % level)
 
     corpses = query("""SELECT c.id, c.zone_id, c.is_rezzed, c.is_buried, c.time_of_death, COUNT(ci.item_id)
-        FROM character_corpses c LEFT JOIN character_corpse_items ci ON ci.corpse_id = c.id
+        FROM corpses c LEFT JOIN corpse_items ci ON ci.corpse_id = c.id
         WHERE c.charid = %d GROUP BY c.id ORDER BY c.id;""" % cid)
     full = [r for r in corpses if int(r[5]) > 0]
     if full:

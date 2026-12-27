@@ -44,7 +44,7 @@
 								<td><a href={href('/content/' + entries + '/row', { key: keyParam(row.key) })}>{edit ? 'Edit' : 'View'} #{row.key.id}</a></td>
 								<td>
 									{#if row.spell_name && row.spellid}
-										<a href={href('/content/spells_new/row', { key: keyParam({ id: row.spellid }) })}>{row.spell_name} (#{row.spellid})</a>
+										<a href={href('/content/spells/row', { key: keyParam({ id: row.spellid }) })}>{row.spell_name} (#{row.spellid})</a>
 									{:else}Missing spell #{row.spellid}{/if}
 									{#if row.content_flags || row.content_flags_disabled || Number(row.min_expansion) >= 0 || Number(row.max_expansion) >= 0}
 										<details><summary>Content filters</summary>

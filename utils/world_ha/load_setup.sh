@@ -37,7 +37,7 @@
 #   LOAD_COUNT       bots (default 30; at most 99). W5-5c's 10 pairs use the first 20
 #   LOAD_CONTAINER   the server container (default hailstorm-server)
 #   MARIADB          the client command for the player database, as in w5_0_setup.sh
-#   LOAD_CONTENT_DB  schema of items, zone, spawn2, npc_types, merchantlist (default: the player database)
+#   LOAD_CONTENT_DB  schema of items, zone, spawn2, npc_types, merchant_stock (default: the player database)
 #   LOAD_RUNTIME_DB  schema of spawn2_disabled (default as w5_0_setup.sh finds it)
 #   LOAD_ZONE        the bots' zone, which needs a merchant that always stands at its spawn point (default qeynos2)
 #   LOAD_PLATINUM, LOAD_COPPER   coin each bot gets (default 100 and 50)
@@ -180,15 +180,15 @@ chars() {
 		spec=$(spec_of "$a")
 		[ -n "$spec" ] || die "no password for $a: run accounts first"
 		char=$(char_for "$a")
-		n=$(val "SELECT COUNT(*) FROM character_data c JOIN account a ON a.id = c.account_id
+		n=$(val "SELECT COUNT(*) FROM characters c JOIN account a ON a.id = c.account_id
 			WHERE c.name = $(sq "$char") AND a.name = $(sq "$a") AND c.deleted_at IS NULL")
 		[ "$n" -gt 0 ] && { echo "$a: $char exists"; continue; }
-		n=$(val "SELECT COUNT(*) FROM character_data WHERE name = $(sq "$char")")
+		n=$(val "SELECT COUNT(*) FROM characters WHERE name = $(sq "$char")")
 		[ "$n" -gt 0 ] && die "a character named $char exists on another account (LOAD_CHAR_PREFIX, LOAD_GM_CHAR)"
 		rc=0
 		timeout 180 "$probe" "$LOAD_HOST" "$a" "$(spec_pass "$spec")" --create "$char" --char "$char" --seconds 8 \
 			>"$logs/$a.log" 2>&1 || rc=$?
-		n=$(val "SELECT COUNT(*) FROM character_data c JOIN account a ON a.id = c.account_id
+		n=$(val "SELECT COUNT(*) FROM characters c JOIN account a ON a.id = c.account_id
 			WHERE c.name = $(sq "$char") AND a.name = $(sq "$a") AND c.deleted_at IS NULL")
 		[ "$n" -gt 0 ] || die "$a: $char was not made (playprobe exit $rc, log $logs/$a.log)"
 		echo "$a: $char made"
@@ -226,7 +226,7 @@ settle() {
 bot_ids() {
 	local i id ids=()
 	for ((i = 0; i < LOAD_COUNT; i++)); do
-		id=$(val "SELECT c.id FROM character_data c JOIN account a ON a.id = c.account_id
+		id=$(val "SELECT c.id FROM characters c JOIN account a ON a.id = c.account_id
 			WHERE c.name = $(sq "$(bot_char "$i")") AND a.name = $(sq "$(bot_acct "$i")") AND c.deleted_at IS NULL")
 		[ -n "$id" ] || die "no character $(bot_char "$i") on account $(bot_acct "$i"): run chars first"
 		ids+=("$id")
@@ -242,7 +242,7 @@ bot_ids() {
 merchant_row() {
 	local runtime=$1 r
 	r=$(sql "SELECT n.id, z.zoneidnumber, s.x, s.y, s.z,
-			(SELECT i.name FROM $(content)merchantlist m JOIN $(content)items i ON i.id = m.item
+			(SELECT i.name FROM $(content)merchant_stock m JOIN $(content)items i ON i.id = m.item
 			 WHERE m.merchantid = n.merchant_id AND i.price > 0 AND i.nodrop <> 0 AND i.norent <> 0
 			   AND m.probability >= 100 AND m.level_required <= 1 AND (m.classes_required & 1) <> 0
 			   AND m.min_status <= 0 AND m.max_status >= 0 AND m.faction_required <= -1100
@@ -355,7 +355,7 @@ check() {
 	ids=$(bot_ids)
 	n=$(val "SELECT status FROM account WHERE name = $(sq "$(gm_acct)")")
 	[ "${n:-0}" -ge 255 ] || m "the GM $(gm_acct) has status ${n:-?}, not 255: run prepare"
-	n=$(val "SELECT COUNT(*) FROM character_data WHERE id IN ($ids) AND zone_id = $LOAD_SETUP_ZONE_ID")
+	n=$(val "SELECT COUNT(*) FROM characters WHERE id IN ($ids) AND zone_id = $LOAD_SETUP_ZONE_ID")
 	[ "$n" = "$LOAD_COUNT" ] || m "only $n of $LOAD_COUNT bots are in $LOAD_ZONE: run prepare"
 	n=$(val "SELECT COUNT(*) FROM inventory WHERE character_id IN ($ids) AND slot_id = 23 AND item_id = $LOAD_SETUP_TRADE_ITEM_ID")
 	[ "$n" = "$LOAD_COUNT" ] || m "only $n of $LOAD_COUNT bots have the trade item in general1: run prepare"
@@ -367,8 +367,8 @@ check() {
 	[ "$n" = "$((3 * LOAD_COUNT))" ] || m "only $n of $((3 * LOAD_COUNT)) bag, food and drink rows in place (general$((LOAD_BAG_SLOT - 22))): run prepare"
 	n=$(val "SELECT COUNT(*) FROM inventory WHERE character_id IN ($ids) AND (slot_id BETWEEN 23 AND 33 OR slot_id BETWEEN 4010 AND 6209)")
 	[ "$n" = "$((4 * LOAD_COUNT))" ] || m "$n rows in the bots' general slots, bags and cursor, not $((4 * LOAD_COUNT)) (loot, buys or trades of a run): run prepare"
-	n=$(val "SELECT COUNT(*) FROM character_currency WHERE id IN ($ids) AND copper + silver + gold + platinum > 0")
-	[ "$n" = "$LOAD_COUNT" ] || m "only $n of $LOAD_COUNT bots have coin (a character_currency row): run prepare"
+	n=$(val "SELECT COUNT(*) FROM currency WHERE id IN ($ids) AND copper + silver + gold + platinum > 0")
+	[ "$n" = "$LOAD_COUNT" ] || m "only $n of $LOAD_COUNT bots have coin (a currency row): run prepare"
 	n=$(val "SELECT COUNT(*) FROM hs_character_online WHERE character_id IN ($ids) AND state = 1")
 	[ "${n:-0}" = 0 ] || m "$n bots hold a lease row (in game, or a crashed zone's): wait for them to go, or camp them"
 	left=$(settle_remaining | cut -f1)
@@ -397,7 +397,7 @@ cleanup() {
 	aids=$(csv "$aids")
 	cids=
 	if [ -n "$aids" ]; then
-		cids=$(sql "SELECT id FROM character_data WHERE account_id IN ($aids)") || die "character query failed"
+		cids=$(sql "SELECT id FROM characters WHERE account_id IN ($aids)") || die "character query failed"
 		cids=$(csv "$cids")
 	fi
 	player=$(val 'SELECT DATABASE()')

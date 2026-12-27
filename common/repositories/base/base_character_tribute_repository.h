@@ -79,7 +79,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_tribute");
+		return std::string("tribute");
 	}
 
 	static std::string BaseSelect()

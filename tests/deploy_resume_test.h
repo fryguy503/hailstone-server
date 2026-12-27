@@ -30,7 +30,7 @@
 #include "common/database/database_update.h"
 #include "common/hs_content_hold.h"
 #include "common/json/json.hpp"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "cppunit/cpptest.h"
 #include "hs-control/deploy_plan.h"
 #include "hs-control/deploy_run.h"
@@ -45,8 +45,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class DeployResumeTest : public Test::Suite {
 public:
@@ -475,7 +473,7 @@ private:
 		TEST_ASSERT(!dp::RunSpec::Parse(json::object(), back, error));
 		TEST_ASSERT(!error.empty());
 
-		// the options' JSON carries them (hs_deploys.options)
+		// the options' JSON carries them (deployments.options)
 		const auto o = plan.options.Json();
 		TEST_ASSERT(o.value("hold_publishes", false));
 		TEST_ASSERT_EQUALS(o.value("canary_minutes", -1), 0);
@@ -958,7 +956,7 @@ private:
 
 		// migration 38: the content database, expand
 		const ManifestEntry* e = nullptr;
-		for (const auto& m : manifest_entries_custom) {
+		for (const auto& m : DatabaseUpdate::ImportCustomEntries()) {
 			if (m.description == "2026_12_17_hs_content_holds") {
 				e = &m;
 			}
@@ -968,7 +966,7 @@ private:
 			return;
 		}
 		TEST_ASSERT_EQUALS(e->version, 38);
-		TEST_ASSERT(e->version <= CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT(e->version <= LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT(e->content_schema_update);
 		TEST_ASSERT(e->phase == MigrationPhase::Expand);
 		TEST_ASSERT_EQUALS(e->condition, std::string("empty"));

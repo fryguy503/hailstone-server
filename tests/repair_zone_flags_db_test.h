@@ -13,7 +13,7 @@ inline void TestRepairZoneFlags(hs::control::WorkerContext& ctx)
 		"ADD COLUMN short_name VARCHAR(32), ADD COLUMN long_name VARCHAR(100), ADD COLUMN flag_needed VARCHAR(64)");
 	sql("INSERT INTO zone(zoneidnumber,id,short_name,long_name,flag_needed) VALUES"
 		"(9301,9301,'flagged','Flagged Zone','1'),(9302,9302,'open','Open Zone','0')");
-	sql("INSERT INTO character_data(id,name) VALUES(9301,'FlagHero')");
+	sql("INSERT INTO characters(id,name) VALUES(9301,'FlagHero')");
 	sql("CREATE TABLE zone_flags(charID INT NOT NULL,zoneID INT NOT NULL,PRIMARY KEY(charID,zoneID)) ENGINE=InnoDB");
 	const auto call = [&](bool grant, json zones, bool online = false) {
 		hs::audit::Entry entry;
@@ -68,7 +68,7 @@ inline void TestRepairZoneFlags(hs::control::WorkerContext& ctx)
 		"AND action='repair.zone_flags.grant' AND result='denied'");
 	Check(denied.Success() && std::string(denied.begin()[0]) == "3", "refusals audited");
 	sql("DROP TABLE zone_flags");
-	sql("DELETE FROM character_data WHERE id=9301");
+	sql("DELETE FROM characters WHERE id=9301");
 	sql("DELETE FROM zone WHERE zoneidnumber IN (9301,9302)");
 	sql("ALTER TABLE zone DROP COLUMN id, DROP COLUMN version, DROP COLUMN short_name,"
 		"DROP COLUMN long_name, DROP COLUMN flag_needed");
@@ -80,9 +80,9 @@ inline void TestGuildView(hs::control::WorkerContext& ctx)
 	const auto sql = [&](const std::string& statement) {
 		Check(ctx.db.QueryDatabase(statement).Success(), "guild fixture SQL");
 	};
-	sql("ALTER TABLE character_data ADD COLUMN level INT DEFAULT 1, ADD COLUMN `class` INT DEFAULT 1,"
+	sql("ALTER TABLE characters ADD COLUMN level INT DEFAULT 1, ADD COLUMN `class` INT DEFAULT 1,"
 		"ADD COLUMN last_login INT UNSIGNED DEFAULT 0");
-	sql("INSERT INTO character_data(id,name,level,`class`,last_login) VALUES(9301,'GuildHero',50,2,12345)");
+	sql("INSERT INTO characters(id,name,level,`class`,last_login) VALUES(9301,'GuildHero',50,2,12345)");
 	sql("CREATE TABLE guilds(id INT PRIMARY KEY,name VARCHAR(64),leader INT,motd TEXT,tribute INT,favor INT)");
 	sql("CREATE TABLE guild_members(char_id INT PRIMARY KEY,guild_id INT,`rank` INT,total_tribute INT,tribute_enable INT,public_note TEXT)");
 	sql("CREATE TABLE guild_ranks(guild_id INT,`rank` INT,title VARCHAR(64))");
@@ -116,6 +116,6 @@ inline void TestGuildView(hs::control::WorkerContext& ctx)
 	Check(response.status == 200 && json::parse(response.body).at("members").size() == 2 &&
 		json::parse(response.body).at("more") == false, "guild members last page");
 	sql("DROP TABLE guild_members,guilds,guild_ranks,guild_permissions,guild_bank,guild_tributes");
-	sql("DELETE FROM character_data WHERE id=9301");
-	sql("ALTER TABLE character_data DROP COLUMN level,DROP COLUMN `class`,DROP COLUMN last_login");
+	sql("DELETE FROM characters WHERE id=9301");
+	sql("ALTER TABLE characters DROP COLUMN level,DROP COLUMN `class`,DROP COLUMN last_login");
 }

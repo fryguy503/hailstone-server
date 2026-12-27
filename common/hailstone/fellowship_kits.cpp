@@ -459,7 +459,7 @@ void ValidateKitDomain(const hs::content::State& next, std::vector<std::string>&
 			errors.push_back(fmt::format("kit {}: category {} is not a kit category", kit.kit_id, kit.category));
 		}
 		if (kit.spell_id && !live(c::kDomainSpells, std::to_string(kit.spell_id))) {
-			errors.push_back(fmt::format("kit {}: spell {} is not in spells_new", kit.kit_id, kit.spell_id));
+			errors.push_back(fmt::format("kit {}: spell {} is not in spells", kit.kit_id, kit.spell_id));
 		}
 		if (kit.dbstr_id && !live(c::kDomainStrings, fmt::format("0:{}", kit.dbstr_id))) {
 			errors.push_back(fmt::format("kit {}: description {} is not a type-0 db_str row", kit.kit_id, kit.dbstr_id));

@@ -15,6 +15,7 @@ public:
 		TEST_ADD(DbRolesTest::RolesTest);
 		TEST_ADD(DbRolesTest::PhysicalNamesTest);
 		TEST_ADD(DbRolesTest::NotSplitTest);
+		TEST_ADD(DbRolesTest::V1Test);
 		TEST_ADD(DbRolesTest::QualifyTest);
 		TEST_ADD(DbRolesTest::LeftAloneTest);
 		TEST_ADD(DbRolesTest::BucketScopeTest);
@@ -45,7 +46,7 @@ private:
 		TEST_ASSERT(hs::db::TableRole("hs_reload_generations") == hs::db::Role::Runtime); // D5-8 (step5-plan.md 1.6)
 		// Items, money and progress stay with the player.
 		TEST_ASSERT(hs::db::TableRole("character_data") == hs::db::Role::Player);
-		TEST_ASSERT(hs::db::TableRole("object_contents") == hs::db::Role::Player);
+		TEST_ASSERT(hs::db::TableRole("world_container_items") == hs::db::Role::Player);
 		TEST_ASSERT(hs::db::TableRole("zone_flags") == hs::db::Role::Player);
 		TEST_ASSERT(hs::db::TableRole("trader") == hs::db::Role::Player);
 	}
@@ -75,6 +76,42 @@ private:
 		TEST_ASSERT(!hs::db::Split());
 		TEST_ASSERT(!hs::db::QualifyTables("SELECT * FROM respawn_times", out));
 		TEST_ASSERT_EQUALS(hs::db::Table("respawn_times"), std::string("respawn_times"));
+	}
+
+	void V1Test()
+	{
+		using namespace hs::db;
+		Configure("rt", "log", true, "player", "PLAYER");
+		TEST_ASSERT(!V1Configured());
+		Configure("rt", "log", true, "player", "content");
+		TEST_ASSERT(V1Configured());
+		TEST_ASSERT_EQUALS(Table("spells"), std::string("`content`.`spells`"));
+		TEST_ASSERT_EQUALS(Table("merchantlist"), std::string("`content`.`merchant_stock`"));
+		TEST_ASSERT_EQUALS(Table("merchantlist_temp"), std::string("`rt`.`merchant_resale_stock`"));
+		TEST_ASSERT_EQUALS(Table("merc_inventory"), std::string("`content`.`merc_equipment_templates`"));
+		TEST_ASSERT_EQUALS(Table("sharedbank"), std::string("shared_bank"));
+		TEST_ASSERT_EQUALS(Table("object_contents"), std::string("world_container_items"));
+		TEST_ASSERT_EQUALS(Table("spawn_event_schedules"), std::string("`rt`.`spawn_event_schedules`"));
+		TEST_ASSERT_EQUALS(Table("qs_player_speech"), std::string("`log`.`qs_player_speech`"));
+		TEST_ASSERT_EQUALS(Table("trader_audit"), std::string("`log`.`trader_audit`"));
+		TEST_ASSERT_EQUALS(Table("qs_player_aa_rate_hourly"), std::string("`log`.`qs_player_aa_rate_hourly`"));
+		TEST_ASSERT_EQUALS(Q("SELECT zone, a.name FROM characters a JOIN zone z ON z.zoneidnumber=a.zone_id "
+		                     "JOIN instance_list i ON i.id=a.instance_id LEFT JOIN player_event_logs l ON l.id=a.id"),
+			std::string("SELECT zone, a.name FROM characters a JOIN `content`.`zone` z ON z.zoneidnumber=a.zone_id "
+			            "JOIN `rt`.`instance_list` i ON i.id=a.instance_id LEFT JOIN `log`.`player_event_logs` l ON l.id=a.id"));
+		TEST_ASSERT_EQUALS(Q("INSERT INTO instance_list (zone) VALUES (?) ON DUPLICATE KEY UPDATE zone=VALUES(zone)"),
+			std::string("INSERT INTO `rt`.`instance_list` (zone) VALUES (?) ON DUPLICATE KEY UPDATE zone=VALUES(zone)"));
+		TEST_ASSERT_EQUALS(Q("SELECT 'FROM items', zone FROM (SELECT zone FROM instance_list) items, spells /* JOIN zone */"),
+			std::string("SELECT 'FROM items', zone FROM (SELECT zone FROM `rt`.`instance_list`) items, `content`.`spells` /* JOIN zone */"));
+		std::string out;
+		TEST_ASSERT(QualifyTables("SELECT 1 FROM merchant_stock, merchant_resale_stock, shared_bank, world_container_items",
+		                          out, "content"));
+		TEST_ASSERT_EQUALS(out, std::string("SELECT 1 FROM merchant_stock, `rt`.`merchant_resale_stock`, "
+		                                    "`player`.`shared_bank`, `player`.`world_container_items`"));
+		TEST_ASSERT(QualifyTables("SELECT 1 FROM spells, characters WHERE spells.id=?", out, "content"));
+		TEST_ASSERT_EQUALS(out, std::string("SELECT 1 FROM spells, `player`.`characters` WHERE spells.id=?"));
+		TEST_ASSERT(!QualifyTables("SELECT items, zone FROM `other`.`spells` WHERE id=?", out, "player"));
+		Configure("", "");
 	}
 
 	void QualifyTest()

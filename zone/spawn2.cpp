@@ -22,6 +22,7 @@
 #include "common/repositories/respawn_times_repository.h"
 #include "common/repositories/spawn_condition_values_repository.h"
 #include "common/repositories/spawn_conditions_repository.h"
+#include "common/repositories/spawn_event_schedules_repository.h"
 #include "common/repositories/spawn_events_repository.h"
 #include "common/repositories/spawn2_disabled_repository.h"
 #include "common/repositories/spawn2_repository.h"
@@ -839,14 +840,13 @@ void SpawnConditionManager::ExecEvent(SpawnEvent &event, bool send_update) {
 		cond.value = new_value;
 }
 
-void SpawnConditionManager::UpdateSpawnEvent(SpawnEvent &event)
+bool SpawnConditionManager::UpdateSpawnEvent(const SpawnEvent &event)
 {
-	auto e = SpawnEventsRepository::FindOne(database, event.id);
-
-	if (!e.id) {
-		return;
-	}
-
+	SpawnEventsRepository::SpawnEvents e{};
+	e.id          = event.id;
+	e.zone        = event.zone_name;
+	e.cond_id     = event.condition_id;
+	e.period      = event.period;
 	e.next_minute = event.next.minute;
 	e.next_hour   = event.next.hour;
 	e.next_day    = event.next.day;
@@ -855,7 +855,12 @@ void SpawnConditionManager::UpdateSpawnEvent(SpawnEvent &event)
 	e.enabled     = event.enabled ? 1 : 0;
 	e.strict      = event.strict ? 1 : 0;
 
-	SpawnEventsRepository::UpdateOne(database, e);
+	hs::zone_owner::TouchZoneTables();
+	if (!SpawnEventSchedulesRepository::Save(database, e)) {
+		LogError("Failed to save Runtime schedule for spawn event [{}]", event.id);
+		return false;
+	}
+	return true;
 }
 
 void SpawnConditionManager::UpdateSpawnCondition(
@@ -883,13 +888,13 @@ bool SpawnConditionManager::LoadSpawnEvent(
 	std::string& zone_short_name
 )
 {
-	const auto& e = SpawnEventsRepository::FindOne(database, event_id);
-
-	if (!e.id) {
+	auto rows = SpawnEventsRepository::GetWhere(content_db, fmt::format("id = {}", event_id));
+	if (rows.size() != 1 || !rows[0].period || !SpawnEventSchedulesRepository::Apply(database, rows)) {
 		return false;
 	}
-
+	const auto& e = rows.front();
 	event.id           = e.id;
+	event.zone_name    = e.zone;
 	event.condition_id = e.cond_id;
 	event.period       = e.period;
 	event.next.minute  = e.next_minute;
@@ -924,6 +929,15 @@ bool SpawnConditionManager::LoadSpawnEvent(
 
 bool SpawnConditionManager::LoadSpawnConditions(const std::string& zone_short_name, uint32 instance_id)
 {
+	auto events = SpawnEventsRepository::GetWhere(
+		content_db, fmt::format("`zone` = '{}'", Strings::Escape(zone_short_name))
+	);
+	if (!SpawnEventSchedulesRepository::Apply(database, events)) {
+		LogError("Cannot read Runtime spawn schedules for zone [{}]", zone_short_name);
+		return false;
+	}
+
+	spawn_events.clear();
 	spawn_conditions.clear();
 
 	const auto& conditions = SpawnConditionsRepository::GetWhere(
@@ -969,20 +983,13 @@ bool SpawnConditionManager::LoadSpawnConditions(const std::string& zone_short_na
 		}
 	}
 
-	const auto& events = SpawnEventsRepository::GetWhere(
-		database,
-		fmt::format(
-			"`zone` = '{}'",
-			Strings::Escape(zone_short_name)
-		)
-	);
-
 	LogInfo("Loaded [{}] spawn_events", Strings::Commify(std::to_string(events.size())));
 
 	for (const auto& e : events) {
 		SpawnEvent event;
 
 		event.id           = e.id;
+		event.zone_name    = e.zone;
 		event.condition_id = e.cond_id;
 		event.period       = e.period;
 
@@ -1257,6 +1264,7 @@ void SpawnConditionManager::ToggleEvent(uint32 event_id, bool enabled, bool stri
 		if(cevent.id == event_id) {
 			//make sure were actually changing something
 			if(cevent.enabled != enabled || reset_base || cevent.strict != strict) {
+				const auto previous = cevent;
 				cevent.enabled = enabled;
 				cevent.strict = strict;
 				if(reset_base) {
@@ -1269,8 +1277,10 @@ void SpawnConditionManager::ToggleEvent(uint32 event_id, bool enabled, bool stri
 					LogSpawns("Spawn event [{}] located in this zone. State changed", event_id);
 				}
 
-				//save the event in the DB
-				UpdateSpawnEvent(cevent);
+				if (!UpdateSpawnEvent(cevent)) {
+					cevent = previous;
+					return;
+				}
 
 				//sync up our nearest event
 				FindNearestEvent();
@@ -1298,12 +1308,13 @@ void SpawnConditionManager::ToggleEvent(uint32 event_id, bool enabled, bool stri
 		//unable to find the event in the database...
 		return;
 	}
-	if(e.enabled == enabled && !reset_base) {
+	if (e.enabled == enabled && e.strict == strict && !reset_base) {
 		LogSpawns("Spawn event [{}] is not located in this zone but no change was needed", event_id);
 		return;	//no changes.
 	}
 
 	e.enabled = enabled;
+	e.strict  = strict;
 	if(reset_base) {
 		LogSpawns("Spawn event [{}] is in zone [{}]. State set. Trigger time reset (period [{}]). Notifying world", event_id, zone_short_name.c_str(), e.period);
 		//start with the time now
@@ -1313,10 +1324,10 @@ void SpawnConditionManager::ToggleEvent(uint32 event_id, bool enabled, bool stri
 	} else {
 		LogSpawns("Spawn event [{}] is in zone [{}]. State changed. Notifying world", event_id, zone_short_name.c_str(), e.period);
 	}
-	//save the event in the DB
-	UpdateSpawnEvent(e);
-
-
+	// Only notify the other zone after its schedule was saved.
+	if (!UpdateSpawnEvent(e)) {
+		return;
+	}
 	//now notify the zone
 	auto pack = new ServerPacket(ServerOP_SpawnEvent, sizeof(ServerSpawnEvent_Struct));
 	ServerSpawnEvent_Struct* sse = (ServerSpawnEvent_Struct*)pack->pBuffer;

@@ -25,11 +25,6 @@ public:
 		uint32_t reward_id;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("source_type");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -95,64 +90,28 @@ public:
 		return e;
 	}
 
-	static RewardSourceEntries GetRewardSourceEntries(
-		const std::vector<RewardSourceEntries> &reward_source_entriess,
-		int reward_source_entries_id
-	)
+	static std::string KeyFilter(const RewardSourceEntries& key)
 	{
-		for (auto &reward_source_entries : reward_source_entriess) {
-			if (reward_source_entries.source_type == reward_source_entries_id) {
-				return reward_source_entries;
-			}
-		}
+		return fmt::format("`source_type` = {} AND `source_id` = {} AND `reward_id` = {}", key.source_type, key.source_id, key.reward_id);
+	}
 
+	static RewardSourceEntries GetRewardSourceEntries(const std::vector<RewardSourceEntries>& rows, const RewardSourceEntries& key)
+	{
+		for (const auto& row : rows) {
+			if (row.source_type == key.source_type && row.source_id == key.source_id && row.reward_id == key.reward_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static RewardSourceEntries FindOne(
-		Database& db,
-		int reward_source_entries_id
-	)
+	static RewardSourceEntries FindOne(Database& db, const RewardSourceEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				reward_source_entries_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			RewardSourceEntries e{};
-
-			e.source_type = row[0] ? static_cast<uint8_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.source_id   = row[1] ? strtoull(row[1], nullptr, 10) : 0;
-			e.sequence    = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.reward_id   = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int reward_source_entries_id
-	)
+	static int DeleteOne(Database& db, const RewardSourceEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				reward_source_entries_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -164,18 +123,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.source_type));
-		v.push_back(columns[1] + " = " + std::to_string(e.source_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.sequence));
-		v.push_back(columns[3] + " = " + std::to_string(e.reward_id));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.source_type
+				KeyFilter(e)
 			)
 		);
 
@@ -203,7 +158,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.source_type = results.LastInsertedID();
 			return e;
 		}
 
@@ -321,19 +275,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

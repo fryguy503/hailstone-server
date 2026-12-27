@@ -214,7 +214,7 @@ public:
 
 	static ZoneStateSpawns GetZoneStateSpawns(
 		const std::vector<ZoneStateSpawns> &zone_state_spawnss,
-		int zone_state_spawns_id
+		int64_t zone_state_spawns_id
 	)
 	{
 		for (auto &zone_state_spawns : zone_state_spawnss) {
@@ -228,7 +228,7 @@ public:
 
 	static ZoneStateSpawns FindOne(
 		Database& db,
-		int zone_state_spawns_id
+		int64_t zone_state_spawns_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -282,7 +282,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int zone_state_spawns_id
+		int64_t zone_state_spawns_id
 	)
 	{
 		auto results = db.QueryDatabase(

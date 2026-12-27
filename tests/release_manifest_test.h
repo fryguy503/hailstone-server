@@ -169,11 +169,11 @@ private:
 			TEST_ASSERT(e["version"].get<int>() > last);
 			last = e["version"].get<int>();
 		}
-		// a parent at custom N: only the newer ones
-		in.since_custom = CUSTOM_BINARY_DATABASE_VERSION - 2;
+		// A parent one version behind receives only the latest entry.
+		in.since_custom = CUSTOM_BINARY_DATABASE_VERSION - 1;
 		m               = hs::release::BuildManifest(in);
-		TEST_ASSERT_EQUALS(m["migrations"].size(), size_t(2));
-		TEST_ASSERT_EQUALS(m["migrations"][0]["version"].get<int>(), CUSTOM_BINARY_DATABASE_VERSION - 1);
+		TEST_ASSERT_EQUALS(m["migrations"].size(), size_t(1));
+		TEST_ASSERT_EQUALS(m["migrations"][0]["version"].get<int>(), CUSTOM_BINARY_DATABASE_VERSION);
 		in.since_custom = CUSTOM_BINARY_DATABASE_VERSION;
 		TEST_ASSERT(hs::release::BuildManifest(in)["migrations"].empty());
 		// a dev release says so

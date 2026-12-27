@@ -130,7 +130,7 @@ public:
 
 	static PlayerEventSpeech GetPlayerEventSpeech(
 		const std::vector<PlayerEventSpeech> &player_event_speechs,
-		int player_event_speech_id
+		uint64_t player_event_speech_id
 	)
 	{
 		for (auto &player_event_speech : player_event_speechs) {
@@ -144,7 +144,7 @@ public:
 
 	static PlayerEventSpeech FindOne(
 		Database& db,
-		int player_event_speech_id
+		uint64_t player_event_speech_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -177,7 +177,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_speech_id
+		uint64_t player_event_speech_id
 	)
 	{
 		auto results = db.QueryDatabase(

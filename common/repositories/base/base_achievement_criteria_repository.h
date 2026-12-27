@@ -133,7 +133,7 @@ public:
 
 	static AchievementCriteria GetAchievementCriteria(
 		const std::vector<AchievementCriteria> &achievement_criterias,
-		int achievement_criteria_id
+		uint64_t achievement_criteria_id
 	)
 	{
 		for (auto &achievement_criteria : achievement_criterias) {
@@ -147,7 +147,7 @@ public:
 
 	static AchievementCriteria FindOne(
 		Database& db,
-		int achievement_criteria_id
+		uint64_t achievement_criteria_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -185,7 +185,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int achievement_criteria_id
+		uint64_t achievement_criteria_id
 	)
 	{
 		auto results = db.QueryDatabase(

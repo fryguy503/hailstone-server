@@ -350,7 +350,7 @@ bool ReadDbState(Database& db, Live& live, std::string& error)
 	live.db_bots   = v.bots_database_version;
 	live.bots_enabled = RuleB(Bots, Enabled);
 	if (!upd.LoadApplied(&live.applied, nullptr)) {
-		error = "cannot read hs_migrations_applied";
+		error = "cannot read schema_migrations";
 		return false;
 	}
 	live.db_known = true;
@@ -366,7 +366,7 @@ bool SaveRelease(Database& db, const std::string& name, const json& manifest, co
 	auto m = manifest;
 	m.erase("release");
 	auto r = db.QueryDatabase(fmt::format(
-		"INSERT INTO hs_releases (sha, manifest, added_at, state) VALUES ('{}', '{}', NOW(3), '{}') "
+		"INSERT INTO releases (sha, manifest, added_at, state) VALUES ('{}', '{}', NOW(3), '{}') "
 		"ON DUPLICATE KEY UPDATE manifest = VALUES(manifest), state = VALUES(state)",
 		db.Escape(name), db.Escape(Dump(m)), db.Escape(state)), false);
 	if (!r.Success()) {
@@ -379,7 +379,7 @@ bool SaveRelease(Database& db, const std::string& name, const json& manifest, co
 bool MarkVerified(Database& db, const std::string& name, bool ok, const json& detail, std::string& error)
 {
 	auto r = db.QueryDatabase(fmt::format(
-		"UPDATE hs_releases SET {}verify_detail = '{}' WHERE sha = '{}'", ok ? "verified_at = NOW(3), " : "",
+		"UPDATE releases SET {}verify_detail = '{}' WHERE sha = '{}'", ok ? "verified_at = NOW(3), " : "",
 		db.Escape(Dump(detail)), db.Escape(name)), false);
 	if (!r.Success()) {
 		error = r.ErrorMessage();
@@ -392,7 +392,7 @@ json ReleaseRows(Database& db)
 {
 	json out = json::object();
 	auto r   = db.QueryDatabase(
-		std::string("SELECT sha, UNIX_TIMESTAMP(added_at), UNIX_TIMESTAMP(verified_at), verify_detail, state FROM hs_releases"), false);
+		std::string("SELECT sha, UNIX_TIMESTAMP(added_at), UNIX_TIMESTAMP(verified_at), verify_detail, state FROM releases"), false);
 	if (!r.Success()) {
 		return out;
 	}
@@ -411,7 +411,7 @@ uint64_t SaveDeploy(Database& db, const DeployRecord& rec, std::string& error)
 {
 	db.TransactionBegin();
 	auto r = db.QueryDatabase(fmt::format(
-		"INSERT INTO hs_deploys (from_sha, to_sha, state, active, dry_run, options, started_by, source, started_at, ended_at) "
+		"INSERT INTO deployments (from_sha, to_sha, state, active, dry_run, options, started_by, source, started_at, ended_at) "
 		"VALUES ('{}', '{}', '{}', NULL, {}, '{}', '{}', '{}', {}, {})",
 		db.Escape(rec.from), db.Escape(rec.to), db.Escape(rec.state), rec.dry_run ? 1 : 0, db.Escape(Dump(rec.options)),
 		db.Escape(rec.started_by.substr(0, 64)), db.Escape(rec.source.substr(0, 16)), MsTime(rec.started_ms),
@@ -425,7 +425,7 @@ uint64_t SaveDeploy(Database& db, const DeployRecord& rec, std::string& error)
 	int            seq = 0;
 	for (const auto& s : rec.steps) {
 		auto sr = db.QueryDatabase(fmt::format(
-			"INSERT INTO hs_deploy_steps (deploy_id, seq, phase, target, state, started_at, ended_at, detail) "
+			"INSERT INTO deployment_steps (deploy_id, seq, phase, target, state, started_at, ended_at, detail) "
 			"VALUES ({}, {}, '{}', '{}', '{}', {}, {}, '{}')",
 			id, ++seq, db.Escape(s.phase), db.Escape(s.target.substr(0, 128)), db.Escape(s.state), MsTime(s.started_ms),
 			s.ended_ms ? MsTime(s.ended_ms) : std::string("NULL"), db.Escape(Dump(s.detail))), false);
@@ -448,14 +448,14 @@ uint64_t StartDeploy(Database& db, const DeployRecord& rec, std::string& error, 
 	busy = false;
 	db.TransactionBegin();
 	auto r = db.QueryDatabase(fmt::format(
-		"INSERT INTO hs_deploys (from_sha, to_sha, state, active, dry_run, options, started_by, source, started_at) "
+		"INSERT INTO deployments (from_sha, to_sha, state, active, dry_run, options, started_by, source, started_at) "
 		"VALUES ('{}', '{}', '{}', 1, 0, '{}', '{}', '{}', {})",
 		db.Escape(rec.from), db.Escape(rec.to), db.Escape(rec.state.empty() ? std::string("running") : rec.state),
 		db.Escape(Dump(rec.options)), db.Escape(rec.started_by.substr(0, 64)), db.Escape(rec.source.substr(0, 16)),
 		MsTime(rec.started_ms)), false);
 	if (!r.Success()) {
 		busy  = r.ErrorNumber() == 1062; // ER_DUP_ENTRY on the unique key `active`
-		error = busy ? std::string("another deploy is active (hs_deploys.active)") : r.ErrorMessage();
+		error = busy ? std::string("another deploy is active (deployments.active)") : r.ErrorMessage();
 		db.TransactionRollback();
 		return 0;
 	}
@@ -483,7 +483,7 @@ uint64_t StartDeploy(Database& db, const DeployRecord& rec, std::string& error, 
 bool SaveStep(Database& db, uint64_t id, int seq, const StepRecord& s, std::string& error)
 {
 	auto r = db.QueryDatabase(fmt::format(
-		"INSERT INTO hs_deploy_steps (deploy_id, seq, phase, target, state, started_at, ended_at, detail) "
+		"INSERT INTO deployment_steps (deploy_id, seq, phase, target, state, started_at, ended_at, detail) "
 		"VALUES ({}, {}, '{}', '{}', '{}', {}, {}, '{}') ON DUPLICATE KEY UPDATE state = VALUES(state), "
 		"started_at = VALUES(started_at), ended_at = VALUES(ended_at), detail = VALUES(detail)",
 		id, seq, db.Escape(s.phase), db.Escape(s.target.substr(0, 128)), db.Escape(s.state), MsTime(s.started_ms),
@@ -519,7 +519,7 @@ bool UpdateDeploy(Database& db, uint64_t id, const json& row, std::string& error
 	for (const auto& s : sets) {
 		joined += (joined.empty() ? "" : ", ") + s;
 	}
-	auto r = db.QueryDatabase(fmt::format("UPDATE hs_deploys SET {} WHERE id = {}", joined, id), false);
+	auto r = db.QueryDatabase(fmt::format("UPDATE deployments SET {} WHERE id = {}", joined, id), false);
 	if (!r.Success()) {
 		error = r.ErrorMessage();
 		return false;
@@ -529,7 +529,7 @@ bool UpdateDeploy(Database& db, uint64_t id, const json& row, std::string& error
 
 json ActiveDeploy(Database& db, std::string& error)
 {
-	auto r = db.QueryDatabase(std::string("SELECT id FROM hs_deploys WHERE active = 1 LIMIT 1"), false);
+	auto r = db.QueryDatabase(std::string("SELECT id FROM deployments WHERE active = 1 LIMIT 1"), false);
 	if (!r.Success()) {
 		error = r.ErrorMessage();
 		return nullptr;
@@ -582,7 +582,7 @@ json DeployRow(auto& row)
 json ListDeploys(Database& db, int limit, std::string& error)
 {
 	json out = json::array();
-	auto r   = db.QueryDatabase(fmt::format("SELECT {} FROM hs_deploys ORDER BY id DESC LIMIT {}", kDeployColumns,
+	auto r   = db.QueryDatabase(fmt::format("SELECT {} FROM deployments ORDER BY id DESC LIMIT {}", kDeployColumns,
 		std::clamp(limit, 1, 500)), false);
 	if (!r.Success()) {
 		error = r.ErrorMessage();
@@ -596,7 +596,7 @@ json ListDeploys(Database& db, int limit, std::string& error)
 
 json GetDeploy(Database& db, uint64_t id, std::string& error)
 {
-	auto r = db.QueryDatabase(fmt::format("SELECT {} FROM hs_deploys WHERE id = {}", kDeployColumns, id), false);
+	auto r = db.QueryDatabase(fmt::format("SELECT {} FROM deployments WHERE id = {}", kDeployColumns, id), false);
 	if (!r.Success()) {
 		error = r.ErrorMessage();
 		return nullptr;
@@ -608,7 +608,7 @@ json GetDeploy(Database& db, uint64_t id, std::string& error)
 	auto d     = DeployRow(first);
 	auto s   = db.QueryDatabase(fmt::format(
 		"SELECT seq, phase, target, state, UNIX_TIMESTAMP(started_at), UNIX_TIMESTAMP(ended_at), detail "
-		"FROM hs_deploy_steps WHERE deploy_id = {} ORDER BY seq", id), false);
+		"FROM deployment_steps WHERE deploy_id = {} ORDER BY seq", id), false);
 	json steps = json::array();
 	if (s.Success()) {
 		for (auto row = s.begin(); row != s.end(); ++row) {

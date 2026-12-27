@@ -41,11 +41,6 @@ public:
 		std::string title;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("guild_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -108,63 +103,28 @@ public:
 		return e;
 	}
 
-	static GuildRanks GetGuildRanks(
-		const std::vector<GuildRanks> &guild_rankss,
-		int guild_ranks_id
-	)
+	static std::string KeyFilter(const GuildRanks& key)
 	{
-		for (auto &guild_ranks : guild_rankss) {
-			if (guild_ranks.guild_id == guild_ranks_id) {
-				return guild_ranks;
-			}
-		}
+		return fmt::format("`guild_id` = {} AND `rank` = {}", key.guild_id, key.rank_);
+	}
 
+	static GuildRanks GetGuildRanks(const std::vector<GuildRanks>& rows, const GuildRanks& key)
+	{
+		for (const auto& row : rows) {
+			if (row.guild_id == key.guild_id && row.rank_ == key.rank_) return row;
+		}
 		return NewEntity();
 	}
 
-	static GuildRanks FindOne(
-		Database& db,
-		int guild_ranks_id
-	)
+	static GuildRanks FindOne(Database& db, const GuildRanks& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				guild_ranks_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			GuildRanks e{};
-
-			e.guild_id = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.rank_    = row[1] ? static_cast<uint8_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.title    = row[2] ? row[2] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int guild_ranks_id
-	)
+	static int DeleteOne(Database& db, const GuildRanks& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				guild_ranks_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -176,17 +136,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.guild_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.rank_));
 		v.push_back(columns[2] + " = '" + Strings::Escape(e.title) + "'");
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.guild_id
+				KeyFilter(e)
 			)
 		);
 
@@ -213,7 +170,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.guild_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -328,19 +284,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

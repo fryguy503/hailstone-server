@@ -83,7 +83,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("merc_inventory");
+		return std::string("merc_equipment_templates");
 	}
 
 	static std::string BaseSelect()

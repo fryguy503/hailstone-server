@@ -73,6 +73,11 @@ public:
 	// Runs the pending entries of the asked phases on every track. False when an entry failed, or an entry of an
 	// asked phase was refused (needs, after_release, no phase) and so is still pending.
 	bool RunUpdates(const RunOptions& options);
+	// The converter holds a connection-scoped lock on the named disposable restore.
+	bool ImportLegacy(const std::string& restore);
+	static bool HasBaseline(Database& db);
+	static const std::vector<ManifestEntry>& ImportCustomEntries();
+	const char* Ledger() const;
 	// The boot check every server process makes (world, zone, UCS, hs-control): the upstream and bots versions are
 	// at least the binary's, and every custom expand entry up to CUSTOM_REQUIRED_EXPAND is applied. Data and contract
 	// entries never block boot. `missing` gets one line per missing piece.
@@ -81,10 +86,10 @@ public:
 	static bool RefuseWhenBehind(Database& db, std::string_view process);
 	// Marks applied data entries stale (a rollback before commit, hot-patch-ops.md 5.1 rule 4). Refuses non-data.
 	bool MarkStale(const std::vector<int>& versions, std::string* error);
-	// The applied set as the DB holds it: hs_migrations_applied's custom rows (when the table exists) over
+	// The applied set as the DB holds it: schema_migrations's custom rows (when the table exists) over
 	// db_version.custom_version. table_exists may be null.
 	bool LoadApplied(hs::migrations::Applied* applied, bool* table_exists);
-	// Makes hs_migrations_applied when missing and records every custom entry at or below
+	// Makes schema_migrations when missing and records every custom entry at or below
 	// db_version.custom_version that has no row (the set as the integer said it).
 	bool EnsureAppliedTable();
 	static const std::vector<ManifestEntry>& ServerEntries();
@@ -114,6 +119,7 @@ public:
 	}
 
 private:
+	bool m_import = false;
 	bool m_skip_backup = false;
 	bool m_backup_done = false;
 	bool m_failed      = false; // an upstream or bots entry failed in this run

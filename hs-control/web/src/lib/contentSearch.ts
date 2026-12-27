@@ -48,7 +48,7 @@ const spellFields: Field[] = [
 ];
 
 export function searchFields(table: string): Field[] {
-	return table === 'items' ? itemFields : table === 'spells_new' ? spellFields : [];
+	return table === 'items' ? itemFields : table === 'spells' ? spellFields : [];
 }
 
 export const spellClassOptions = Object.fromEntries(classBits.map((bit, i) => [String(i + 1), bit.label]));
@@ -60,7 +60,7 @@ export function searchValues(table: string, raw: string | undefined): SearchValu
 		const parsed = JSON.parse(raw);
 		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
 		const keys = searchFields(table).map(field => field.key);
-		keys.push(...(table === 'items' ? ['stat', 'statMin'] : table === 'spells_new' ? ['spellClass', 'levelMin', 'levelMax'] : []));
+		keys.push(...(table === 'items' ? ['stat', 'statMin'] : table === 'spells' ? ['spellClass', 'levelMin', 'levelMax'] : []));
 		return Object.fromEntries(keys.filter(key => typeof parsed[key] === 'string' && parsed[key] !== '').map(key => [key, parsed[key]]));
 	} catch {
 		return {};
@@ -91,7 +91,7 @@ export function buildConditions(table: string, values: SearchValues): { conditio
 		if (!Object.hasOwn(statOptions, values.stat ?? '') || !values.statMin) error = 'Choose a stat and enter its minimum.';
 		else add(values.stat, 'ge', values.statMin);
 	}
-	if (table === 'spells_new' && (values.spellClass || values.levelMin || values.levelMax)) {
+	if (table === 'spells' && (values.spellClass || values.levelMin || values.levelMax)) {
 		if (!Object.hasOwn(spellClassOptions, values.spellClass ?? '')) error = 'Choose a spell class for the level range.';
 		else {
 			const min = values.levelMin || '1';

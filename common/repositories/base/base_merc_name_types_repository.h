@@ -43,11 +43,6 @@ public:
 		std::string suffix;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("name_type_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -113,64 +108,28 @@ public:
 		return e;
 	}
 
-	static MercNameTypes GetMercNameTypes(
-		const std::vector<MercNameTypes> &merc_name_typess,
-		int merc_name_types_id
-	)
+	static std::string KeyFilter(const MercNameTypes& key)
 	{
-		for (auto &merc_name_types : merc_name_typess) {
-			if (merc_name_types.name_type_id == merc_name_types_id) {
-				return merc_name_types;
-			}
-		}
+		return fmt::format("`name_type_id` = {} AND `class_id` = {}", key.name_type_id, key.class_id);
+	}
 
+	static MercNameTypes GetMercNameTypes(const std::vector<MercNameTypes>& rows, const MercNameTypes& key)
+	{
+		for (const auto& row : rows) {
+			if (row.name_type_id == key.name_type_id && row.class_id == key.class_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static MercNameTypes FindOne(
-		Database& db,
-		int merc_name_types_id
-	)
+	static MercNameTypes FindOne(Database& db, const MercNameTypes& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				merc_name_types_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			MercNameTypes e{};
-
-			e.name_type_id = static_cast<uint32_t>(strtoul(row[0], nullptr, 10));
-			e.class_id     = static_cast<uint32_t>(strtoul(row[1], nullptr, 10));
-			e.prefix       = row[2] ? row[2] : "";
-			e.suffix       = row[3] ? row[3] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int merc_name_types_id
-	)
+	static int DeleteOne(Database& db, const MercNameTypes& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				merc_name_types_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -182,18 +141,15 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.name_type_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.class_id));
 		v.push_back(columns[2] + " = '" + Strings::Escape(e.prefix) + "'");
 		v.push_back(columns[3] + " = '" + Strings::Escape(e.suffix) + "'");
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.name_type_id
+				KeyFilter(e)
 			)
 		);
 
@@ -221,7 +177,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.name_type_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -339,19 +294,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

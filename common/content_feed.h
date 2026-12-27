@@ -68,7 +68,7 @@ constexpr uint32 kBuildPerSecond = 4;
 // journaled and versioned like the others, never put in a transfer body. The fed numbers are the wire's
 // (HAILSTONE_CONTENT_DOMAIN_* in common/hailstone_protocol.h).
 constexpr uint8 kDomainStrings       = HAILSTONE_CONTENT_DOMAIN_STRINGS;        // 1 db_str
-constexpr uint8 kDomainSpells        = HAILSTONE_CONTENT_DOMAIN_SPELLS;         // 2 spells_new
+constexpr uint8 kDomainSpells        = HAILSTONE_CONTENT_DOMAIN_SPELLS;         // 2 spells
 constexpr uint8 kDomainBaseData      = HAILSTONE_CONTENT_DOMAIN_BASE_DATA;      // 3 base_data
 constexpr uint8 kDomainSkillCaps     = HAILSTONE_CONTENT_DOMAIN_SKILL_CAPS;     // 4 skill_caps
 constexpr uint8 kDomainZones         = HAILSTONE_CONTENT_DOMAIN_ZONES;          // 5 zone

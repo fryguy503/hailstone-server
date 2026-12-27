@@ -5,6 +5,13 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
+HISTORY = {"hs_migrations_applied", "hs_releases", "hs_deploys", "hs_deploy_steps"}
+NON_CHARACTER = {
+    "spells_new": "content",
+    "merc_inventory": "content",
+    "merchantlist": "content",
+    "merchantlist_temp": "runtime",
+}
 
 
 def registry():
@@ -28,6 +35,15 @@ def registry():
     return mapping
 
 
+def logical_names(physical_names):
+    """Read a physical C++ table inventory as the incoming stock table names."""
+    reverse = {physical: logical for logical, physical in registry().items()}
+    result = {reverse.get(name, name) for name in physical_names}
+    if len(result) != len(physical_names):
+        raise ValueError("Duplicate logical table in physical inventory")
+    return result
+
+
 def renames(layout, existing_views=()):
     """All logical names stay reserved for old queries, including cross-role views."""
     mapping = registry()
@@ -38,7 +54,7 @@ def renames(layout, existing_views=()):
             raise ValueError(f"Review mixed-case source {t}")
         if t not in mapping:
             continue
-        if role != ("content" if t == "spells_new" else "character"):
+        if role != NON_CHARACTER.get(t, "character"):
             raise ValueError(f"Unexpected owner of {t}")
         name = mapping[t]
         # Only Character gets the entire old namespace. An old Character.spells,
@@ -53,6 +69,8 @@ def renames(layout, existing_views=()):
 def aliases(layout, changes):
     """Yield (view role, old name, base role, physical name), with no view chains."""
     for t, role in layout.items():
+        if t in HISTORY:
+            continue
         physical = changes.get(t, t)
         if role != "character" or t in changes:
             yield "character", t, role, physical

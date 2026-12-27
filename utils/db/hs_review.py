@@ -1,6 +1,7 @@
 """Conservative review of installed base tables. No query reads a gameplay row."""
 from collections import defaultdict
 import csv
+import hs_names
 import os
 from pathlib import Path
 import re
@@ -9,27 +10,30 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = re.compile(r"\b(?:Base)?([A-Z]\w*Repository)::")
 SQL = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+`?([a-z_][a-z0-9_]*)\b", re.I)
 AA = {"aa_ability", "aa_ranks", "aa_rank_effects", "aa_rank_prereqs", "character_alternate_abilities"}
-LEGACY = {"bugs", "launcher", "launcher_zones", "perl_event_export_settings", "qs_player_aa_purchase_log",
+LEGACY = {"aa_actions", "aa_effects", "altadv_vars", "character_alternate_abilities_old",
+          "bugs", "launcher", "launcher_zones", "perl_event_export_settings", "qs_player_aa_purchase_log",
           "character_inventory", "character_keyring", "character_timers", "character_zone_flags",
           "character_faction_values", "character_data_legacy", "parcels", "character_lookup"}
 DEFINITIONS = {"achievement_rewards", "achievement_reward_options", "achievement_reward_option_entries",
                "achievement_reward_sets", "achievement_cast_restrictions", "achievement_component_counts",
                "task_rewards", "task_reward_options", "task_reward_option_entries", "task_reward_sets"}
 SPECIAL = {
+    **{t: "Clear offline after historical import. See legacy-control.json" for t in hs_names.HISTORY},
     "inventory_snapshots": "Keep separate from inventory. Check character-first history index",
     "spells_new": "Keep Content definitions separate from spellbook",
     "character_spells": "Keep earned spell IDs separate from Content",
     "character_parcels": "Keep deliveries distinct from legacy parcels",
     "qs_player_aa_rate_hourly": "Keep conditional QueryServ increments and unique hourly key",
     "trader_audit": "Keep conditional Bazaar history",
-    "spawn_events": "Review split of authored events and runtime schedule",
+    "spawn_events": "Keep authored events in Content. Seed runtime schedules",
     "player_event_logs": "Keep history separate from rollups. Check character timeline index",
     "character_data": "Keep identity and durable state. Profile frequent updates before splitting",
 }
 
 
-def native_evidence(layout):
+def native_evidence(layout, headers=None):
     """Find likely consumers outside generated code. Dynamic SQL and external clients need review."""
+    old_names = {physical: old for old, physical in hs_names.registry().items()}
     repos = {}
     for path in (ROOT / "common/repositories/base").glob("base_*_repository.h"):
         body = path.read_text(encoding="utf-8")
@@ -37,6 +41,8 @@ def native_evidence(layout):
         name = re.search(r'TableName\(\)\s*\{\s*return std::string\("([a-z0-9_]+)"\);', body)
         if cls and name:
             repos[cls[1]] = name[1]
+            if headers is not None:
+                headers[name[1]] = path.name
     hits = defaultdict(set)
     for directory in ("common", "world", "zone", "hs-control", "ucs", "loginserver", "queryserv", "shared_memory"):
         for path in (ROOT / directory).rglob("*"):
@@ -46,7 +52,7 @@ def native_evidence(layout):
             body = path.read_text(encoding="utf-8", errors="replace")
             found = {repos.get(c) for c in REPO.findall(body)}
             found.update(t.lower() for t in SQL.findall(body))
-            for t in found.intersection(layout.keys()):
+            for t in {old_names.get(name, name) for name in found}.intersection(layout.keys()):
                 hits[t].add(path.relative_to(ROOT).as_posix())
     return hits
 
@@ -101,15 +107,19 @@ def metadata(cur, db):
 
 
 def write_report(path, plan, sizes, indexes):
-    hits = native_evidence(plan["layout"])
+    headers = {}
+    hits = native_evidence(plan["layout"], headers)
     with open(path, "x", encoding="utf-8", newline="", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
         writer = csv.writer(f, delimiter="\t", lineterminator="\n")
         writer.writerow(["Source", "Schema role", "Base table", "Estimated rows", "Allocated MiB",
-                         "Likely native files", "Example sources", "Recommendation", "Index review"])
+                         "Likely native files", "Example sources", "Recommendation", "Index review", "Generated base"])
         for t, role in sorted(plan["layout"].items()):
             n, b = sizes[t]
             notes = index_review(indexes.get(t, {}))
             if notes.lstrip().startswith(("=", "+", "-", "@")):
                 notes = "'" + notes
-            writer.writerow([t, role, plan["renames"].get(t, t), n, round(b / 1048576, 2) if b is not None else "",
-                             len(hits[t]), " | ".join(sorted(hits[t])[:3]), recommendation(t, hits[t]), notes])
+            target = plan["renames"].get(t, t)
+            if t in plan.get("export_reward_maps", ()):
+                role, target = "offline", "legacy-reward-maps.json"
+            writer.writerow([t, role, target, n, round(b / 1048576, 2) if b is not None else "",
+                             len(hits[t]), " | ".join(sorted(hits[t])[:3]), recommendation(t, hits[t]), notes, headers.get(target, "")])

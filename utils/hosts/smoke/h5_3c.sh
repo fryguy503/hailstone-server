@@ -132,7 +132,7 @@ if [ -n "${SQL:-}" ]; then
     echo "SKIP player events: neither GM_COMMAND (1) nor ZONING (2) is enabled in player_event_log_settings"
   else
     sleep 15 # world writes its batch on a timer
-    rows=$(sql "SELECT COUNT(*) FROM \`$logs\`.player_event_logs e JOIN \`$player\`.character_data c ON c.id = e.character_id WHERE c.name = '$esc' AND e.event_type_id IN (1, 2) AND e.created_at >= '$start'")
+    rows=$(sql "SELECT COUNT(*) FROM \`$logs\`.player_event_logs e JOIN \`$player\`.characters c ON c.id = e.character_id WHERE c.name = '$esc' AND e.event_type_id IN (1, 2) AND e.created_at >= '$start'")
     if [ "${rows:-0}" -gt 0 ]; then
       echo "PASS player events: $rows GM_COMMAND/ZONING rows for $char since $start"
     else

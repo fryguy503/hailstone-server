@@ -9,8 +9,8 @@
 # owner); the content developer is made on the first run. CHAR is any character (spell names come from the feed).
 # Needs no SQL. Spell 3's name and cast_on_you are changed and put back. Takes about 2 minutes.
 # Checks:
-#   1. the Content page's reads: content/tables (spells_new editable, its columns carry unsigned and utf8),
-#      content/spells_new?q=3, the row of spell 3 with a 64-digit base_hash;
+#   1. the Content page's reads: content/tables (spells editable, its columns carry unsigned and utf8),
+#      content/spells?q=3, the row of spell 3 with a 64-digit base_hash;
 #   2. the Row page's save as the developer: a new change set, a partial put of the name only with the row's
 #      base_hash (200); a put with a stale base_hash is 409 conflict; GET changesets/{id} shows the row's before and
 #      after; the developer's publish is a submit (202);
@@ -58,14 +58,14 @@ key3=$(jq -rn '{id:"3"} | tojson | @uri')
 
 # 1. the Content page
 gui owner GET content/tables
-[ "$status" = 200 ] && [ "$(j '.tables[] | select(.name == "spells_new") | .editable')" = true ] &&
-	pass "content/tables: spells_new is editable" || { fail "content/tables: $status $(head -c 300 <<<"$body")"; exit 1; }
-[ "$(j '[.tables[] | select(.name == "spells_new") | .columns[] | select(.name == "id") | has("unsigned") and has("utf8")] | .[0]')" = true ] &&
-	pass "content/tables: columns carry unsigned and utf8 (the row form's checks)" || fail "content/tables: no unsigned/utf8 on spells_new.id"
-gui owner GET "content/spells_new?q=3"
+[ "$status" = 200 ] && [ "$(j '.tables[] | select(.name == "spells") | .editable')" = true ] &&
+	pass "content/tables: spells is editable" || { fail "content/tables: $status $(head -c 300 <<<"$body")"; exit 1; }
+[ "$(j '[.tables[] | select(.name == "spells") | .columns[] | select(.name == "id") | has("unsigned") and has("utf8")] | .[0]')" = true ] &&
+	pass "content/tables: columns carry unsigned and utf8 (the row form's checks)" || fail "content/tables: no unsigned/utf8 on spells.id"
+gui owner GET "content/spells?q=3"
 [ "$status" = 200 ] && [ "$(j '[.items[] | select(.key.id == "3")] | length')" = 1 ] &&
-	pass "content/spells_new?q=3 finds spell 3" || fail "search: $status $(head -c 300 <<<"$body")"
-gui owner GET "content/spells_new/row?key=$key3"
+	pass "content/spells?q=3 finds spell 3" || fail "search: $status $(head -c 300 <<<"$body")"
+gui owner GET "content/spells/row?key=$key3"
 old_name=$(j .row.name) old_cast=$(j .row.cast_on_you) base=$(j .base_hash)
 [ "$status" = 200 ] && [[ $base =~ ^[0-9a-f]{64}$ ]] && pass "the row of spell 3 ('$old_name') with its base_hash" ||
 	{ fail "row: $status $(head -c 300 <<<"$body")"; exit 1; }
@@ -78,14 +78,14 @@ wait_marker gui_content_live "QUEST PASS \[[0-9]*\]: spell 3 is \"$old_name\"" 9
 	pass "the probe sees spell 3 as '$old_name'" || fail "gui_content_live: marker 1 never passed"
 
 # 2. the Row page's save, as the developer
-gui dev POST changesets '{"title":"edit spells_new id=3","description":"edited in the GUI"}'
+gui dev POST changesets '{"title":"edit spells id=3","description":"edited in the GUI"}'
 S=$(j '.id // empty')
 [ "$status" = 201 ] && [ -n "$S" ] && pass "a new draft ($S) for the developer" || { fail "new draft: $status $body"; exit 1; }
 gui dev PUT "changesets/$S/rows" "$(jq -nc --arg n "$new_name" --arg b "$base" \
-	'{table:"spells_new",key:{id:"3"},op:"update",row:{name:$n},partial:true,base_hash:$b}')"
+	'{table:"spells",key:{id:"3"},op:"update",row:{name:$n},partial:true,base_hash:$b}')"
 [ "$status" = 200 ] && pass "the row form's partial put (name only, with base_hash)" || fail "put: $status $body"
 gui dev PUT "changesets/$S/rows" "$(jq -nc --arg n "$new_name" --arg b "$(printf 'ab%.0s' {1..32})" \
-	'{table:"spells_new",key:{id:"3"},op:"update",row:{name:$n},partial:true,base_hash:$b}')"
+	'{table:"spells",key:{id:"3"},op:"update",row:{name:$n},partial:true,base_hash:$b}')"
 [ "$status" = 409 ] && [ "$(j .error.code)" = conflict ] && pass "a put with a stale base_hash is 409 conflict" ||
 	fail "stale put: $status $body"
 gui dev GET "changesets/$S"
@@ -97,8 +97,8 @@ gui dev POST "changesets/$S/publish" '{"reset_quest_timers":false}'
 # 3. a conflict: the owner changes another column of the row directly
 gui owner POST changesets '{"title":"M8 owner edit","description":"gui_content_live.sh"}'
 O=$(j '.id // empty')
-gui owner GET "content/spells_new/row?key=$key3"
-gui owner PUT "changesets/$O/rows" "$(jq -nc --arg b "$(j .base_hash)" '{table:"spells_new",key:{id:"3"},op:"update",row:{cast_on_you:"GUI test: cast on you."},partial:true,base_hash:$b}')"
+gui owner GET "content/spells/row?key=$key3"
+gui owner PUT "changesets/$O/rows" "$(jq -nc --arg b "$(j .base_hash)" '{table:"spells",key:{id:"3"},op:"update",row:{cast_on_you:"GUI test: cast on you."},partial:true,base_hash:$b}')"
 gui owner POST "changesets/$O/publish" '{}'
 if [ "$status" = 200 ] && [ "$(j .state)" = published ]; then
 	published+=("$O")
@@ -110,18 +110,18 @@ fi
 gui owner POST "changesets/$S/reject" '{"note":"rebase it on O, please"}'
 [ "$status" = 200 ] && [ "$(j .state)" = rejected ] && pass "the owner rejects S for rework" || fail "reject: $status $body"
 gui dev POST "changesets/$S/validate" '{}'
-[ "$status" = 409 ] && [ "$(j '[.error.details.conflicts[]? | select(.table == "spells_new" and .key.id == "3")] | length')" = 1 ] &&
+[ "$status" = 409 ] && [ "$(j '[.error.details.conflicts[]? | select(.table == "spells" and .key.id == "3")] | length')" = 1 ] &&
 	pass "S validates 409 with spell 3 in validation.conflicts" || fail "validate S: $status $(head -c 400 <<<"$body")"
-gui dev PUT "changesets/$S/rows" "$(jq -nc --arg n "$new_name" '{table:"spells_new",key:{id:"3"},op:"update",row:{name:$n},partial:true,rebase:true}')"
+gui dev PUT "changesets/$S/rows" "$(jq -nc --arg n "$new_name" '{table:"spells",key:{id:"3"},op:"update",row:{name:$n},partial:true,rebase:true}')"
 [ "$status" = 400 ] && pass "a rebase put without base_hash is 400" || fail "rebase without base: $status $body"
 # the change set page: compare with the row now, take theirs, reapply mine (rowdiff.ts rebaseRow and rebasePut)
-gui dev GET "content/spells_new/row?key=$key3"
+gui dev GET "content/spells/row?key=$key3"
 theirs_hash=$(j .base_hash)
 theirs=$(jq -c .row <<<"$body")
 # a partial rebase put (the name only) fills the rest from the row now, not from the draft's old copy: O's
 # cast_on_you is kept (hsctl or any client may send one; the GUI sends the whole merged row below)
 gui dev PUT "changesets/$S/rows" "$(jq -nc --arg n "$new_name" --arg b "$theirs_hash" \
-	'{table:"spells_new",key:{id:"3"},op:"update",row:{name:$n},partial:true,rebase:true,base_hash:$b}')"
+	'{table:"spells",key:{id:"3"},op:"update",row:{name:$n},partial:true,rebase:true,base_hash:$b}')"
 [ "$status" = 200 ] && pass "a partial rebase put (name only)" || fail "partial rebase put: $status $(head -c 300 <<<"$body")"
 gui dev GET "changesets/$S"
 [ "$(j '.rows[0].after.cast_on_you')" = "GUI test: cast on you." ] && [ "$(j '.rows[0].after.name')" = "$new_name" ] &&
@@ -131,7 +131,7 @@ gui dev GET "changesets/$S"
 merged=$(jq -c --argjson t "$theirs" '.rows[0] as $r | $r.after | with_entries(. as $e |
 	if ($e.value == $r.before[$e.key]) and ($t | has($e.key)) then .value = $t[$e.key] else . end)' <<<"$body")
 gui dev PUT "changesets/$S/rows" "$(jq -nc --argjson row "$merged" --arg b "$theirs_hash" \
-	'{table:"spells_new",key:{id:"3"},op:"update",row:$row,partial:true,rebase:true,base_hash:$b}')"
+	'{table:"spells",key:{id:"3"},op:"update",row:$row,partial:true,rebase:true,base_hash:$b}')"
 [ "$status" = 200 ] && pass "the rebase put (take theirs, reapply mine)" || fail "rebase put: $status $(head -c 300 <<<"$body")"
 gui dev POST "changesets/$S/validate" '{}'
 [ "$status" = 200 ] && [ "$(j .ok)" = true ] && pass "S validates after the rebase" || fail "validate after rebase: $status $(head -c 400 <<<"$body")"
@@ -172,7 +172,7 @@ for id in "$S" "$O"; do
 done
 published=()
 finish_probe gui_content_live
-gui owner GET "content/spells_new/row?key=$key3"
+gui owner GET "content/spells/row?key=$key3"
 [ "$(j .row.name)" = "$old_name" ] && [ "$(j .row.cast_on_you)" = "$old_cast" ] && pass "spell 3 is as at the start" ||
 	fail "spell 3 now: $(jq -c '.row | {name, cast_on_you}' <<<"$body")"
 

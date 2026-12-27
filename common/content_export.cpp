@@ -236,7 +236,7 @@ const std::vector<ExportTable>& ExportTables()
 	// the same tables, keys, filters and orders as the history (content_history.cpp Tables(), the handlers' tables)
 	static const std::vector<ExportTable> tables = {
 		{kDomainStrings, "db_str", "db_str", {"type", "id"}, "", "", false, "", {}, ExportLayout::Nested},
-		{kDomainSpells, "spells_new", "spells", {"id"}, "", "", false, "", {}, ExportLayout::Shard},
+		{kDomainSpells, "spells", "spells", {"id"}, "", "", false, "", {}, ExportLayout::Shard},
 		{kDomainBaseData, "base_data", "base_data", {"level", "class"}, "", "", false, "", {}, ExportLayout::Dashed},
 		{kDomainSkillCaps, "skill_caps", "skill_caps", {"class_id", "skill_id"}, "", "`level`", true, "", {}, ExportLayout::Dashed},
 		{kDomainZones, "zone", "zone", {"zoneidnumber"}, "`version` = 0", "`id`", true, "id", {"short_name", "long_name", "expansion"}, ExportLayout::Plain},

@@ -134,7 +134,7 @@ public:
 
 	static BuyerBuyLines GetBuyerBuyLines(
 		const std::vector<BuyerBuyLines> &buyer_buy_liness,
-		int buyer_buy_lines_id
+		uint64_t buyer_buy_lines_id
 	)
 	{
 		for (auto &buyer_buy_lines : buyer_buy_liness) {
@@ -148,7 +148,7 @@ public:
 
 	static BuyerBuyLines FindOne(
 		Database& db,
-		int buyer_buy_lines_id
+		uint64_t buyer_buy_lines_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -182,7 +182,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int buyer_buy_lines_id
+		uint64_t buyer_buy_lines_id
 	)
 	{
 		auto results = db.QueryDatabase(

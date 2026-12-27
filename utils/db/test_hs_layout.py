@@ -33,7 +33,7 @@ class PlanTest(unittest.TestCase):
         # Cover native repositories, mandatory character tables and custom expansion tables.
         expected = set()
         for source in (h.ROOT / "common/database_schema.h",
-                       h.ROOT / "common/database/database_update_manifest_custom.h"):
+                       h.ROOT / "utils/db/legacy/database_update_manifest_custom.h"):
             expected.update(re.findall(r'(?:CREATE TABLE IF NOT EXISTS `|")(character_[a-z_]+)[`"]',
                                        source.read_text(encoding="utf-8")))
         for path in (h.ROOT / "common/repositories/base").glob("base_character_*_repository.h"):
@@ -52,6 +52,35 @@ class PlanTest(unittest.TestCase):
                 h.hs_names.renames(layout, [target])
         with self.assertRaisesRegex(ValueError, "occupied"):
             h.hs_names.renames(h.classify(["character_data", "characters"]))
+
+    def test_merchant_and_storage_names(self):
+        names = {
+            "merchantlist": ("content", "merchant_stock"),
+            "merchantlist_temp": ("runtime", "merchant_resale_stock"),
+            "merc_inventory": ("content", "merc_equipment_templates"),
+            "sharedbank": ("character", "shared_bank"),
+            "object_contents": ("character", "world_container_items"),
+        }
+        layout = h.classify(names)
+        self.assertEqual(layout, {t: role for t, (role, _) in names.items()})
+        changes = h.hs_names.renames(layout)
+        self.assertEqual(changes, {t: new for t, (_, new) in names.items()})
+        aliases = set(h.hs_names.aliases(layout, changes))
+        self.assertEqual(aliases, {(view, old, role, new)
+                                   for old, (role, new) in names.items() for view in {"character", role}})
+        with self.assertRaisesRegex(ValueError, "Unexpected owner"):
+            h.hs_names.renames({"merchantlist_temp": "character"})
+        with self.assertRaisesRegex(ValueError, "occupied"):
+            h.hs_names.renames(h.classify(["sharedbank", "shared_bank"]))
+
+    def test_content_change_set_names(self):
+        cur = mock.Mock()
+        with mock.patch.object(h.hs_baseline, "validate"):
+            h.hs_baseline.install(cur, "player", {"hs_change_set_rows": {}}, [], Path("."), mock.Mock())
+        migrated = {call.args[1] for call in cur.execute.call_args_list
+                    if call.args[0].startswith("UPDATE hs_change_set_rows")}
+        self.assertEqual(migrated, {("merchant_stock", "merchantlist"), ("spells", "spells_new"),
+                                    ("merc_equipment_templates", "merc_inventory")})
 
     def test_schema_guards(self):
         for db, prefix in [("x_runtime", "x"), ("x_CONTENT", "x"), ("mysql", "x"),
@@ -75,6 +104,8 @@ class PlanTest(unittest.TestCase):
         source = {"server": {"database": {"host": "localhost", "db": "player", "port": 3306}},
                   "spire": {"launcher_start": True}}
         cfg, hs = h.config_for(source, {"testing": {}}, h.names("player", "new"))
+        standalone, _ = h.config_for({"server": source["server"]}, {}, h.names("player", "new"))
+        self.assertFalse({"web-admin", "spire"} & standalone.keys())
         self.assertNotIn("content_database", source["server"])
         self.assertEqual(cfg["server"]["content_database"]["db"], "new_content")
         self.assertFalse(cfg["spire"]["launcher_start"])
@@ -195,11 +226,22 @@ class MariaDbTest(unittest.TestCase):
             self.assertEqual(cfg["server"]["content_database"]["db"], self.schemas["content"])
             return
         self.assertEqual(command, "database:updates")
-        self.assertEqual(args[0][2:], ["--phase", "all", "--skip-backup"])
-        version = h.target_versions()[1]
+        self.assertEqual(args[0][2:], ["--phase", "all", "--skip-backup", "--import-legacy", self.player])
+        version = h.import_versions()[1]
         self.q(f"UPDATE db_version SET custom_version={version}")
         for n in range(1, version + 1):
             self.q(f"INSERT INTO hs_migrations_applied VALUES ('custom',{n},'applied')")
+        self.q("ALTER TABLE hs_migrations_applied ADD phase VARCHAR(16), ADD applied_at DATETIME, "
+               "ADD `release` VARCHAR(64), ADD gtid_after VARCHAR(255), ADD PRIMARY KEY (`set`,version)")
+        self.q("CREATE TABLE hs_releases (sha VARCHAR(40), manifest TEXT, state VARCHAR(20), added_at DATETIME)")
+        self.q("CREATE TABLE hs_deploys (id INT PRIMARY KEY, from_sha TEXT, to_sha TEXT, state VARCHAR(20), "
+               "active INT, started_at DATETIME)")
+        self.q("CREATE TABLE hs_deploy_steps (deploy_id INT, seq INT, phase TEXT, state TEXT, started_at DATETIME)")
+        self.q("INSERT INTO hs_releases (sha) VALUES ('old')")
+        self.q("INSERT INTO hs_deploys (id) VALUES (7)")
+        self.q("INSERT INTO hs_deploy_steps (deploy_id) VALUES (7)")
+        self.q("CREATE TABLE hs_backup_runs (id INT PRIMARY KEY)")
+        self.q("INSERT INTO hs_backup_runs VALUES (11)")
         self.q("CREATE TABLE hs_process_events (id INT PRIMARY KEY)")
         # Complete stub tables only, never fill fields the bridge should repair.
         _, gaps = h.repository_gaps(h.columns(self.cur, self.player))
@@ -209,6 +251,11 @@ class MariaDbTest(unittest.TestCase):
                 self.q(f"ALTER TABLE {h.ident(t)} ADD {h.ident(field)} INT DEFAULT NULL")
 
     def test_conversion(self):
+        self.q("CREATE TABLE __pr5119_reward_id_map (reward_id INT UNSIGNED PRIMARY KEY, "
+               "source_type TINYINT UNSIGNED, legacy_reward_id BIGINT UNSIGNED)")
+        self.q("INSERT INTO __pr5119_reward_id_map VALUES (7,1,18446744073709551615)")
+        self.q("CREATE TABLE aa_actions (id INT PRIMARY KEY)")
+        self.q("INSERT INTO aa_actions VALUES (42)")
         report = self.runtime / "tables.tsv"
         plan = json.loads(self.invoke("plan", "--prefix", self.prefix, "--export-triggers", str(self.review),
                                       "--table-report", str(report)))
@@ -216,6 +263,7 @@ class MariaDbTest(unittest.TestCase):
             inventory = {row["Source"]: row for row in csv.DictReader(f, delimiter="\t")}
         self.assertEqual(set(inventory), set(plan["layout"]))
         self.assertEqual(inventory["character_data"]["Base table"], "characters")
+        self.assertEqual(inventory["character_data"]["Generated base"], "base_character_data_repository.h")
         self.assertGreater(int(inventory["character_data"]["Likely native files"]), 0)
         self.assertEqual(plan["triggers_requiring_review"], 2)
         self.assertGreater(len(plan["repairs"]), 5)
@@ -251,7 +299,26 @@ class MariaDbTest(unittest.TestCase):
         self.assertEqual(self.q("SELECT character_id, slot_id, caster_name, melee_rune, initialduration "
                                 "FROM character_pet_buffs"), ((7, 2, "Caster", 77, 13),))
         self.assertEqual(self.q("SELECT spell_id, LENGTH(bucket_value) FROM spell_buckets"), ((12, 200),))
-        self.assertEqual(self.q("SELECT version FROM db_version"), ((9407,),))
+        self.assertEqual(self.q("SELECT version, bots_version, custom_version, schema_family FROM db_version"),
+                         ((1, 0, 1, "hailstone-v1"),))
+        self.assertEqual(self.q("SELECT version, state FROM schema_migrations"), ((1, "applied"),))
+        for name in ("releases", "deployments", "deployment_steps"):
+            self.assertEqual(self.q("SELECT COUNT(*) FROM " + name), ((0,),))
+        self.assertEqual(self.q("SELECT id FROM hs_backup_runs"), ((11,),))
+        self.assertEqual(self.q("SELECT id FROM archive_aa_actions"), ((42,),))
+        self.assertEqual(self.q("SELECT id FROM aa_actions"), ((42,),))
+        maps = json.loads((self.out / "legacy-reward-maps.json").read_text())
+        self.assertEqual(maps["__pr5119_reward_id_map"]["rows"], [[7, 1, 18446744073709551615]])
+        self.assertNotIn("__pr5119_reward_id_map", h.columns(self.cur, self.player))
+        self.q("UPDATE db_version SET schema_family='other'")
+        with self.assertRaisesRegex(ValueError, "Invalid Hailstone baseline"):
+            h.hs_baseline.verify(self.cur, plan["layout"])
+        self.q("UPDATE db_version SET schema_family='hailstone-v1'")
+        self.q("UPDATE schema_migrations SET state='stale'")
+        with self.assertRaisesRegex(ValueError, "Unexpected migration history"):
+            h.hs_baseline.verify(self.cur, plan["layout"])
+        self.q("UPDATE schema_migrations SET state='applied'")
+        self.assertFalse(h.hs_names.HISTORY & h.columns(self.cur, self.player).keys())
         self.assertEqual(self.q(f"SELECT id FROM {self.prefix}_content.faction_list"), ((99,),))
         self.assertIn("hs_process_events", h.table_info(self.cur, self.schemas["logs"]))
         self.assertFalse(h.event_index(self.cur, self.schemas["logs"], h.columns(self.cur, self.schemas["logs"])))
@@ -354,6 +421,48 @@ class MariaDbTest(unittest.TestCase):
                             "--offline-copy", self.player, "--world", __file__)
         self.assertFalse((self.out / "eqemu_config.json").exists())
         self.assertFalse(h.table_info(self.cur, self.schemas["content"]))
+
+    def test_history_triggers_block_rebase(self):
+        self.q("DROP TRIGGER keep_member")
+        self.q("DROP TRIGGER keep_member_two")
+
+        def hooked_import(*args, **kwargs):
+            result = self.simulated_world(*args, **kwargs)
+            if args[0][1] == "database:updates":
+                self.q("CREATE TRIGGER history_hook BEFORE UPDATE ON db_version FOR EACH ROW "
+                       "SET NEW.version = OLD.version")
+            return result
+
+        with mock.patch.object(h.subprocess, "run", side_effect=hooked_import):
+            with self.assertRaisesRegex(ValueError, "Review triggers on version"):
+                self.invoke("convert", "--prefix", self.prefix, "--out", str(self.out),
+                            "--offline-copy", self.player, "--world", __file__)
+        self.assertEqual(self.q("SELECT id FROM hs_deploys"), ((7,),))
+        self.assertEqual(self.q("SELECT version FROM db_version"), ((9407,),))
+        self.assertFalse((self.out / "eqemu_config.json").exists())
+
+    def test_duplicate_index(self):
+        self.q("CREATE TABLE spawn2 (id INT PRIMARY KEY, spawngroupID INT, KEY spawngroupID (spawngroupID), "
+               "KEY spawn2_spawngroupid_idx (spawngroupID, id))")
+        fields = h.columns(self.cur, self.player)
+        def cleanup():
+            return h.duplicate_spawn_index(self.cur, self.player, fields)
+        self.assertFalse(cleanup())
+        self.q("ALTER TABLE spawn2 DROP INDEX spawn2_spawngroupid_idx, ADD KEY spawn2_spawngroupid_idx (spawngroupID)")
+        self.q("CREATE TABLE spawn_ref (gid INT, FOREIGN KEY(gid) REFERENCES spawn2(spawngroupID))")
+        self.assertFalse(cleanup())
+        self.q("DROP TABLE spawn_ref")
+        sql, = cleanup()
+        self.q(sql)
+        self.assertFalse(cleanup())
+        self.assertEqual({r[2] for r in self.q("SHOW INDEX FROM spawn2")}, {"PRIMARY", "spawngroupID"})
+
+    def test_active_deploy_blocks_rebase(self):
+        self.q("CREATE TABLE hs_deploys (active INT)")
+        self.q("INSERT INTO hs_deploys VALUES (1)")
+        plan, _ = h.audit(self.cur, self.schemas)
+        self.assertIn("Resolve active deployments before converting", plan["blockers"])
+        self.assertEqual(self.q("SELECT active FROM hs_deploys"), ((1,),))
 
     def test_migration_guards(self):
         self.q("UPDATE db_version SET custom_version=1")

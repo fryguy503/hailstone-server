@@ -16,10 +16,14 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 /**
+ * DO NOT MODIFY THIS FILE
+ *
  * This repository was automatically generated and is NOT to be modified directly.
- * Any repository modifications are meant to be made to
- * the repository extending the base. Any modifications to base repositories are to
- * be made by the generator only
+ * Any repository modifications are meant to be made to the repository extending the base.
+ * Any modifications to base repositories are to be made by the generator only
+ *
+ * @generator ./utils/scripts/generators/repository-generator.pl
+ * @docs https://docs.eqemu.dev/developer/repositories
  */
 
 #pragma once
@@ -27,19 +31,24 @@
 #include "common/database.h"
 #include "common/strings.h"
 
+#include <ctime>
+
 class BaseLauncherRepository {
 public:
 	struct Launcher {
 		std::string name;
-		int8        dynamics;
+		int8_t      dynamics;
 	};
 
-	static std::string PrimaryKey()
+	static std::vector<std::string> Columns()
 	{
-		return std::string("name");
+		return {
+			"name",
+			"dynamics",
+		};
 	}
 
-	static std::vector<std::string> Columns()
+	static std::vector<std::string> SelectColumns()
 	{
 		return {
 			"name",
@@ -52,19 +61,9 @@ public:
 		return std::string(Strings::Implode(", ", Columns()));
 	}
 
-	static std::string InsertColumnsRaw()
+	static std::string SelectColumnsRaw()
 	{
-		std::vector<std::string> insert_columns;
-
-		for (auto &column : Columns()) {
-			if (column == PrimaryKey()) {
-				continue;
-			}
-
-			insert_columns.push_back(column);
-		}
-
-		return std::string(Strings::Implode(", ", insert_columns));
+		return std::string(Strings::Implode(", ", SelectColumns()));
 	}
 
 	static std::string TableName()
@@ -76,7 +75,7 @@ public:
 	{
 		return fmt::format(
 			"SELECT {} FROM {}",
-			ColumnsRaw(),
+			SelectColumnsRaw(),
 			TableName()
 		);
 	}
@@ -86,93 +85,61 @@ public:
 		return fmt::format(
 			"INSERT INTO {} ({}) ",
 			TableName(),
-			InsertColumnsRaw()
+			ColumnsRaw()
 		);
 	}
 
 	static Launcher NewEntity()
 	{
-		Launcher entry{};
+		Launcher e{};
 
-		entry.name     = "";
-		entry.dynamics = 0;
+		e.name     = "";
+		e.dynamics = 0;
 
-		return entry;
+		return e;
 	}
 
-	static Launcher GetLauncherEntry(
-		const std::vector<Launcher> &launchers,
-		int launcher_id
-	)
+	static std::string KeyFilter(const Launcher& key)
 	{
-		for (auto &launcher : launchers) {
-			if (launcher.name == launcher_id) {
-				return launcher;
-			}
-		}
+		return fmt::format("`name` = '{}'", Strings::Escape(key.name));
+	}
 
+	static Launcher GetLauncher(const std::vector<Launcher>& rows, const Launcher& key)
+	{
+		for (const auto& row : rows) {
+			if (row.name == key.name) return row;
+		}
 		return NewEntity();
 	}
 
-	static Launcher FindOne(
-		int launcher_id
-	)
+	static Launcher FindOne(Database& db, const Launcher& key)
 	{
-		auto results = database.QueryDatabase(
-			fmt::format(
-				"{} WHERE id = {} LIMIT 1",
-				BaseSelect(),
-				launcher_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			Launcher entry{};
-
-			entry.name     = row[0] ? row[0] : "";
-			entry.dynamics = atoi(row[1]);
-
-			return entry;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		int launcher_id
-	)
+	static int DeleteOne(Database& db, const Launcher& key)
 	{
-		auto results = database.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				launcher_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
-		Launcher launcher_entry
+		Database& db,
+		const Launcher &e
 	)
 	{
-		std::vector<std::string> update_values;
+		std::vector<std::string> v;
 
 		auto columns = Columns();
 
-		update_values.push_back(columns[0] + " = '" + Strings::Escape(launcher_entry.name) + "'");
-		update_values.push_back(columns[1] + " = " + std::to_string(launcher_entry.dynamics));
+		v.push_back(columns[1] + " = " + std::to_string(e.dynamics));
 
-		auto results = database.QueryDatabase(
+		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
-				Strings::Implode(", ", update_values),
-				PrimaryKey(),
-				launcher_entry.name
+				Strings::Implode(", ", v),
+				KeyFilter(e)
 			)
 		);
 
@@ -180,50 +147,51 @@ public:
 	}
 
 	static Launcher InsertOne(
-		Launcher launcher_entry
+		Database& db,
+		Launcher e
 	)
 	{
-		std::vector<std::string> insert_values;
+		std::vector<std::string> v;
 
-		insert_values.push_back("'" + Strings::Escape(launcher_entry.name) + "'");
-		insert_values.push_back(std::to_string(launcher_entry.dynamics));
+		v.push_back("'" + Strings::Escape(e.name) + "'");
+		v.push_back(std::to_string(e.dynamics));
 
-		auto results = database.QueryDatabase(
+		auto results = db.QueryDatabase(
 			fmt::format(
 				"{} VALUES ({})",
 				BaseInsert(),
-				Strings::Implode(",", insert_values)
+				Strings::Implode(",", v)
 			)
 		);
 
 		if (results.Success()) {
-			launcher_entry.name = results.LastInsertedID();
-			return launcher_entry;
+			return e;
 		}
 
-		launcher_entry = NewEntity();
+		e = NewEntity();
 
-		return launcher_entry;
+		return e;
 	}
 
 	static int InsertMany(
-		std::vector<Launcher> launcher_entries
+		Database& db,
+		const std::vector<Launcher> &entries
 	)
 	{
 		std::vector<std::string> insert_chunks;
 
-		for (auto &launcher_entry: launcher_entries) {
-			std::vector<std::string> insert_values;
+		for (auto &e: entries) {
+			std::vector<std::string> v;
 
-			insert_values.push_back("'" + Strings::Escape(launcher_entry.name) + "'");
-			insert_values.push_back(std::to_string(launcher_entry.dynamics));
+			v.push_back("'" + Strings::Escape(e.name) + "'");
+			v.push_back(std::to_string(e.dynamics));
 
-			insert_chunks.push_back("(" + Strings::Implode(",", insert_values) + ")");
+			insert_chunks.push_back("(" + Strings::Implode(",", v) + ")");
 		}
 
-		std::vector<std::string> insert_values;
+		std::vector<std::string> v;
 
-		auto results = database.QueryDatabase(
+		auto results = db.QueryDatabase(
 			fmt::format(
 				"{} VALUES {}",
 				BaseInsert(),
@@ -234,11 +202,11 @@ public:
 		return (results.Success() ? results.RowsAffected() : 0);
 	}
 
-	static std::vector<Launcher> All()
+	static std::vector<Launcher> All(Database& db)
 	{
 		std::vector<Launcher> all_entries;
 
-		auto results = database.QueryDatabase(
+		auto results = db.QueryDatabase(
 			fmt::format(
 				"{}",
 				BaseSelect()
@@ -248,22 +216,22 @@ public:
 		all_entries.reserve(results.RowCount());
 
 		for (auto row = results.begin(); row != results.end(); ++row) {
-			Launcher entry{};
+			Launcher e{};
 
-			entry.name     = row[0] ? row[0] : "";
-			entry.dynamics = atoi(row[1]);
+			e.name     = row[0] ? row[0] : "";
+			e.dynamics = row[1] ? static_cast<int8_t>(atoi(row[1])) : 0;
 
-			all_entries.push_back(entry);
+			all_entries.push_back(e);
 		}
 
 		return all_entries;
 	}
 
-	static std::vector<Launcher> GetWhere(std::string where_filter)
+	static std::vector<Launcher> GetWhere(Database& db, const std::string &where_filter)
 	{
 		std::vector<Launcher> all_entries;
 
-		auto results = database.QueryDatabase(
+		auto results = db.QueryDatabase(
 			fmt::format(
 				"{} WHERE {}",
 				BaseSelect(),
@@ -274,24 +242,23 @@ public:
 		all_entries.reserve(results.RowCount());
 
 		for (auto row = results.begin(); row != results.end(); ++row) {
-			Launcher entry{};
+			Launcher e{};
 
-			entry.name     = row[0] ? row[0] : "";
-			entry.dynamics = atoi(row[1]);
+			e.name     = row[0] ? row[0] : "";
+			e.dynamics = row[1] ? static_cast<int8_t>(atoi(row[1])) : 0;
 
-			all_entries.push_back(entry);
+			all_entries.push_back(e);
 		}
 
 		return all_entries;
 	}
 
-	static int DeleteWhere(std::string where_filter)
+	static int DeleteWhere(Database& db, const std::string &where_filter)
 	{
-		auto results = database.QueryDatabase(
+		auto results = db.QueryDatabase(
 			fmt::format(
 				"DELETE FROM {} WHERE {}",
 				TableName(),
-				PrimaryKey(),
 				where_filter
 			)
 		);
@@ -299,4 +266,87 @@ public:
 		return (results.Success() ? results.RowsAffected() : 0);
 	}
 
+	static int Truncate(Database& db)
+	{
+		auto results = db.QueryDatabase(
+			fmt::format(
+				"TRUNCATE TABLE {}",
+				TableName()
+			)
+		);
+
+		return (results.Success() ? results.RowsAffected() : 0);
+	}
+
+	static int64 Count(Database& db, const std::string &where_filter = "")
+	{
+		auto results = db.QueryDatabase(
+			fmt::format(
+				"SELECT COUNT(*) FROM {} {}",
+				TableName(),
+				(where_filter.empty() ? "" : "WHERE " + where_filter)
+			)
+		);
+
+		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
+	}
+
+	static std::string BaseReplace()
+	{
+		return fmt::format(
+			"REPLACE INTO {} ({}) ",
+			TableName(),
+			ColumnsRaw()
+		);
+	}
+
+	static int ReplaceOne(
+		Database& db,
+		const Launcher &e
+	)
+	{
+		std::vector<std::string> v;
+
+		v.push_back("'" + Strings::Escape(e.name) + "'");
+		v.push_back(std::to_string(e.dynamics));
+
+		auto results = db.QueryDatabase(
+			fmt::format(
+				"{} VALUES ({})",
+				BaseReplace(),
+				Strings::Implode(",", v)
+			)
+		);
+
+		return (results.Success() ? results.RowsAffected() : 0);
+	}
+
+	static int ReplaceMany(
+		Database& db,
+		const std::vector<Launcher> &entries
+	)
+	{
+		std::vector<std::string> insert_chunks;
+
+		for (auto &e: entries) {
+			std::vector<std::string> v;
+
+			v.push_back("'" + Strings::Escape(e.name) + "'");
+			v.push_back(std::to_string(e.dynamics));
+
+			insert_chunks.push_back("(" + Strings::Implode(",", v) + ")");
+		}
+
+		std::vector<std::string> v;
+
+		auto results = db.QueryDatabase(
+			fmt::format(
+				"{} VALUES {}",
+				BaseReplace(),
+				Strings::Implode(",", insert_chunks)
+			)
+		);
+
+		return (results.Success() ? results.RowsAffected() : 0);
+	}
 };

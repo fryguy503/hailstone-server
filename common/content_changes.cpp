@@ -1187,11 +1187,11 @@ RefResult CheckPlacementRows(DBcore& db, const std::vector<RowChange>& rows)
 				error("Cannot verify object container identity.");
 			} else {
 				auto contents = db.QueryDatabase(fmt::format(
-					"SELECT 1 FROM object_contents WHERE parentid={} LIMIT 1 FOR UPDATE",
+					"SELECT 1 FROM world_container_items WHERE parentid={} LIMIT 1 FOR UPDATE",
 					literal(*old_id)), false);
-				if (contents.Success() && contents.RowCount()) error("Object still holds players' items in object_contents.");
+				if (contents.Success() && contents.RowCount()) error("Object still holds players' items in world_container_items.");
 				if (!contents.Success() && *old_type != "0" && *old_type != "1")
-					error("Cannot verify players' items in object_contents in the player database; container change refused.");
+					error("Cannot verify players' items in world_container_items in the player database; container change refused.");
 			}
 		}
 		if (c.op == Op::Delete) {
@@ -1292,7 +1292,7 @@ RefResult CheckPlacementRows(DBcore& db, const std::vector<RowChange>& rows)
 		}
 		if (table == "traps" && has("effectvalue")) {
 			const auto effect = value("effect");
-			const auto target = effect == "0" ? "spells_new" : (effect == "2" || effect == "3") ? "npc_types" : nullptr;
+			const auto target = effect == "0" ? "spells" : (effect == "2" || effect == "3") ? "npc_types" : nullptr;
 			if (target && !exists(fmt::format("SELECT 1 FROM {} WHERE id={} LIMIT 1",target,literal(value("effectvalue")))))
 				error("Trap effect names a missing spell or NPC type.");
 		}

@@ -86,7 +86,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_task_reward_selections");
+		return std::string("task_reward_selections");
 	}
 
 	static std::string BaseSelect()

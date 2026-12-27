@@ -481,7 +481,7 @@ private:
 					hs::db::UnitScope u(db, "corpse save", 0); // Corpse::Save
 					TEST_ASSERT(u.Owner());
 					TEST_ASSERT(hs::db::TouchCorpse(26, 22, 0)); // UpdateCharacterCorpse
-					db.QueryDatabase("UPDATE character_corpses SET rez_time = 5 WHERE id = 9");
+					db.QueryDatabase("UPDATE corpses SET rez_time = 5 WHERE id = 9");
 					corpse = u.Close();
 				}
 				TEST_ASSERT(db.Unit().kind == hs::db::UnitKind::CatchAll); // the catch-all resumes
@@ -548,7 +548,7 @@ private:
 			{
 				hs::db::UnitScope u(db, "death", 26);
 				TEST_ASSERT(hs::db::TouchCorpse(26, 22, 0)); // SaveCharacterCorpse
-				db.QueryDatabase("INSERT INTO character_corpses (charid) VALUES (26)");
+				db.QueryDatabase("INSERT INTO corpses (charid) VALUES (26)");
 				TEST_ASSERT(!db.DeleteInventorySlot(26, 23)); // the corpse takes the item: lost here
 				o = u.Close();
 			}
@@ -569,11 +569,11 @@ private:
 		{
 			// the tick's own corpse save fails: nobody to poison, but the corpse is stale all the same
 			Fake db;
-			db.fail.push_back({"character_corpses", 2013u});
+			db.fail.push_back({"corpses", 2013u});
 			{
 				hs::db::UnitScope u(db, "corpse save", 0);
 				TEST_ASSERT(hs::db::TouchCorpse(26, 22, 0));
-				db.QueryDatabase("UPDATE character_corpses SET rez_time = 5 WHERE id = 9");
+				db.QueryDatabase("UPDATE corpses SET rez_time = 5 WHERE id = 9");
 			}
 			TEST_ASSERT(f.poisoned_units.empty());
 			TEST_ASSERT_EQUALS(f.stale_units.size(), (size_t) 1);
@@ -588,7 +588,7 @@ private:
 			{
 				hs::db::UnitScope u(db, "corpse save", 0);
 				TEST_ASSERT(hs::db::TouchCorpse(26, 22, 0));
-				db.QueryDatabase("UPDATE character_corpses SET rez_time = 5 WHERE id = 9");
+				db.QueryDatabase("UPDATE corpses SET rez_time = 5 WHERE id = 9");
 			}
 			TEST_ASSERT(f.stale_units.empty());
 		}
@@ -596,11 +596,11 @@ private:
 			// below mode 3: no poison, no stale corpses (the behaviour of modes 1 and 2 is unchanged)
 			f.poison_on = false;
 			Fake db;
-			db.fail.push_back({"character_corpses", 2013u});
+			db.fail.push_back({"corpses", 2013u});
 			{
 				hs::db::UnitScope u(db, "death", 26);
 				TEST_ASSERT(hs::db::TouchCorpse(26, 22, 0));
-				db.QueryDatabase("INSERT INTO character_corpses (charid) VALUES (26)");
+				db.QueryDatabase("INSERT INTO corpses (charid) VALUES (26)");
 			}
 			TEST_ASSERT(f.stale_units.empty());
 			TEST_ASSERT(!hs::db::IsPoisoned(26));

@@ -73,7 +73,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_inspect_messages");
+		return std::string("inspect_messages");
 	}
 
 	static std::string BaseSelect()

@@ -700,8 +700,8 @@ private:
 			Col("id", "int(11)"), Col("spawngroupID", "int(11)", false, std::string("0")),
 			Col("zone", "varchar(32)", true, std::string("NULL")), Col("x", "float", false, std::string("0")),
 		}, {"id"}, e));
-		TEST_ASSERT(InstallColumns("merchantlist", {Col("merchantid", "int(11)"), Col("slot", "int(11) unsigned"), Col("item", "int(11)", false, std::string("0"))}, {"merchantid", "slot"}, e));
-		TEST_ASSERT(InstallColumns("spells_new", {Col("id", "int(11)"), Col("name", "varchar(64)", true, std::string("NULL"))}, {"id"}, e));
+		TEST_ASSERT(InstallColumns("merchant_stock", {Col("merchantid", "int(11)"), Col("slot", "int(11) unsigned"), Col("item", "int(11)", false, std::string("0"))}, {"merchantid", "slot"}, e));
+		TEST_ASSERT(InstallColumns("spells", {Col("id", "int(11)"), Col("name", "varchar(64)", true, std::string("NULL"))}, {"id"}, e));
 	}
 
 	static hs::content::changes::RowChange Change(const std::string& table, const std::string& key, hs::content::changes::Op op,
@@ -902,11 +902,11 @@ private:
 	{
 		using namespace hs::content::changes;
 		// every table management.md's "Table descriptors" lists, with how it goes live
-		for (const char* name : {"npc_types", "npc_types_tint", "npc_spells", "npc_spells_entries", "spells_new", "base_data", "items",
+		for (const char* name : {"npc_types", "npc_types_tint", "npc_spells", "npc_spells_entries", "spells", "base_data", "items",
 				 "damageshieldtypes", "horses", "start_zones", "starting_items",
 				 "blocked_spells", "books", "fishing", "forage", "skill_caps",
 				 "aa_ability", "aa_ranks", "aa_rank_effects", "aa_rank_prereqs", "hs_fellowship_kit_categories",
-				 "hs_fellowship_kits", "loottable", "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot", "merchantlist",
+				 "hs_fellowship_kits", "loottable", "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot", "merchant_stock",
 				 "faction_list", "faction_base_data", "faction_list_mod", "npc_faction", "npc_faction_entries",
 				 "faction_association", "tasks", "task_activities", "tasksets", "spawngroup", "spawnentry", "grid",
 				 "grid_entries", "graveyard", "spawn2"}) {
@@ -915,7 +915,7 @@ private:
 			TEST_ASSERT(t && t->from_schema);
 		}
 		TEST_ASSERT(Table("npc_types").live == Live::NpcTypes);
-		TEST_ASSERT(Table("spells_new").live == Live::Feed);
+		TEST_ASSERT(Table("spells").live == Live::Feed);
 		TEST_ASSERT(Table("base_data").live == Live::Feed &&
 			Table("base_data").journal_domain == hs::content::kDomainBaseData);
 		TEST_ASSERT(Table("base_data").journal_key == std::vector<std::string>({"level", "class"}));
@@ -928,7 +928,7 @@ private:
 			Table("damageshieldtypes").journal_key == std::vector<std::string>({"spellid"}));
 		TEST_ASSERT(Table("damageshieldtypes").refs.size() == 1 &&
 			Table("damageshieldtypes").refs.front().column == "spellid" &&
-			Table("damageshieldtypes").refs.front().table == "spells_new" &&
+			Table("damageshieldtypes").refs.front().table == "spells" &&
 			Table("damageshieldtypes").refs.front().target == "id" &&
 			!Table("damageshieldtypes").refs.front().zero_is_none);
 		TEST_ASSERT(Table("horses").live == Live::ZoneBoot && !Table("horses").editable &&
@@ -945,7 +945,7 @@ private:
 			Table("starting_items").refs.back().table == "zone" && Table("starting_items").refs.back().list_separator == '|');
 		TEST_ASSERT(Table("blocked_spells").live == Live::ZoneBoot && Table("blocked_spells").refs.size() == 2);
 		TEST_ASSERT(Table("blocked_spells").refs[0].column == "spellid" &&
-			Table("blocked_spells").refs[0].table == "spells_new" && Table("blocked_spells").refs[0].zero_is_none);
+			Table("blocked_spells").refs[0].table == "spells" && Table("blocked_spells").refs[0].zero_is_none);
 		TEST_ASSERT(Table("blocked_spells").refs[1].column == "zoneid" &&
 			Table("blocked_spells").refs[1].table == "zone" && !Table("blocked_spells").refs[1].zero_is_none);
 		TEST_ASSERT(Table("books").live == Live::OnDemand);
@@ -964,7 +964,7 @@ private:
 		TEST_ASSERT(Table("hs_fellowship_kits").live == Live::Feed);
 		TEST_ASSERT(Table("lootdrop_entries").live == Live::Reload && Table("lootdrop_entries").reload_type == ServerReload::Loot);
 		TEST_ASSERT(Table("global_loot").live == Live::ZoneBoot && Table("global_loot").refs.size() == 1);
-		TEST_ASSERT(Table("merchantlist").reload_type == ServerReload::Merchants);
+		TEST_ASSERT(Table("merchant_stock").reload_type == ServerReload::Merchants);
 		TEST_ASSERT(Table("npc_spells").reload_type == ServerReload::NPCSpells);
 		TEST_ASSERT(Table("npc_faction").reload_type == ServerReload::Factions);
 		TEST_ASSERT(Table("tasksets").reload_type == ServerReload::Tasks);
@@ -1002,7 +1002,7 @@ private:
 		TEST_ASSERT(Table("loottable").order < Table("loottable_entries").order);
 		TEST_ASSERT(Table("npc_types").order < Table("spawnentry").order);
 		// the descriptors' references (management.md: lootdrop_entries.item_id -> items.id, spawnentry.npcID ->
-		// npc_types.id, merchantlist.item -> items.id, npc_types.loottable_id -> loottable.id with 0 none, ...)
+		// npc_types.id, merchant_stock.item -> items.id, npc_types.loottable_id -> loottable.id with 0 none, ...)
 		const auto has_ref = [](const char* table, const char* column, const char* target_table, bool zero_none) {
 			for (const auto& r : Table(table).refs) {
 				if (r.column == column && r.table == target_table && r.target == "id" && r.zero_is_none == zero_none) {
@@ -1013,7 +1013,7 @@ private:
 		};
 		TEST_ASSERT(has_ref("lootdrop_entries", "item_id", "items", false));
 		TEST_ASSERT(has_ref("spawnentry", "npcID", "npc_types", false));
-		TEST_ASSERT(has_ref("merchantlist", "item", "items", false));
+		TEST_ASSERT(has_ref("merchant_stock", "item", "items", false));
 		TEST_ASSERT(has_ref("npc_types", "loottable_id", "loottable", true));
 		TEST_ASSERT(has_ref("npc_types", "npc_faction_id", "npc_faction", true));
 		TEST_ASSERT(has_ref("npc_types", "npc_spells_id", "npc_spells", true));
@@ -1272,7 +1272,7 @@ private:
 		TEST_ASSERT(ReferencesOf(npc).empty());
 		// an unchanged broken reference (a warning) does not stand in for a new one naming the same missing target
 		std::vector<RowChange> both{
-			Change("merchantlist", "{\"merchantid\":\"1\",\"slot\":\"1\"}", Op::Update,
+			Change("merchant_stock", "{\"merchantid\":\"1\",\"slot\":\"1\"}", Op::Update,
 				std::string("{\"item\":\"999\",\"merchantid\":\"1\",\"slot\":\"1\"}"),
 				std::string("{\"item\":\"999\",\"merchantid\":\"1\",\"slot\":\"1\"}")),
 			Change("lootdrop_entries", "{\"item_id\":\"999\",\"lootdrop_id\":\"5\"}", Op::Insert, std::nullopt,
@@ -1427,11 +1427,11 @@ private:
 		std::vector<RowChange> rows{
 			Change("npc_types", "{\"id\":\"9\"}", Op::Update, std::string("{\"id\":\"9\",\"name\":\"a\"}"), std::string("{\"id\":\"9\",\"name\":\"b\"}")),
 			Change("lootdrop_entries", "{\"item_id\":\"1\",\"lootdrop_id\":\"5\"}", Op::Insert, std::nullopt, std::string("{}")),
-			Change("merchantlist", "{\"merchantid\":\"3\",\"slot\":\"1\"}", Op::Delete, std::string("{}"), std::nullopt),
+			Change("merchant_stock", "{\"merchantid\":\"3\",\"slot\":\"1\"}", Op::Delete, std::string("{}"), std::nullopt),
 			Change("spawnentry", "{\"npcID\":\"9\",\"spawngroupID\":\"12\"}", Op::Insert, std::nullopt, std::string("{\"npcID\":\"9\",\"spawngroupID\":\"12\"}")),
 			Change("spawngroup", "{\"id\":\"13\"}", Op::Update, std::string("{\"id\":\"13\"}"), std::string("{\"id\":\"13\"}")),
 			Change("spawn2", "{\"id\":\"100\"}", Op::Update, std::string("{\"id\":\"100\",\"zone\":\"qeynos2\"}"), std::string("{\"id\":\"100\",\"zone\":\"qeynos\"}")),
-			Change("spells_new", "{\"id\":\"3\"}", Op::Update, std::string("{\"id\":\"3\"}"), std::string("{\"id\":\"3\"}")),
+			Change("spells", "{\"id\":\"3\"}", Op::Update, std::string("{\"id\":\"3\"}"), std::string("{\"id\":\"3\"}")),
 			Change("npc_types_tint", "{\"id\":\"4\"}", Op::Update, std::string("{\"id\":\"4\"}"), std::string("{\"id\":\"4\"}")),
 		};
 		// a door reloads the zones it was and is in, and no other
@@ -1493,7 +1493,7 @@ private:
 		const std::string v2 = "{\"id\":\"3\",\"name\":\"Control Test Spell\"}";
 		const std::string ld = "{\"chance\":\"100\",\"item_charges\":\"1\",\"item_id\":\"1001\",\"lootdrop_id\":\"5\"}";
 		std::vector<RowChange> published{
-			Change("spells_new", "{\"id\":\"3\"}", Op::Update, v1, v2),
+			Change("spells", "{\"id\":\"3\"}", Op::Update, v1, v2),
 			Change("lootdrop_entries", "{\"item_id\":\"1001\",\"lootdrop_id\":\"5\"}", Op::Insert, std::nullopt, ld),
 			Change("lootdrop", "{\"id\":\"6\"}", Op::Delete, std::string("{\"id\":\"6\",\"name\":\"old\"}"), std::nullopt),
 		};
@@ -1645,7 +1645,7 @@ private:
 		TEST_ASSERT_EQUALS(*bad["id"], std::string("3x"));
 		// the row as read: its stored key text (a case-insensitive collation's match)
 		RowValues text{{"merchantid", std::string("01")}, {"slot", std::string("2")}};
-		NormalizeKey(Table("merchantlist"), text, RowValues{{"merchantid", std::string("1")}, {"slot", std::string("2")}, {"item", std::string("5")}});
+		NormalizeKey(Table("merchant_stock"), text, RowValues{{"merchantid", std::string("1")}, {"slot", std::string("2")}, {"item", std::string("5")}});
 		TEST_ASSERT_EQUALS(KeyJson(text), std::string("{\"merchantid\":\"1\",\"slot\":\"2\"}"));
 	}
 
@@ -1656,7 +1656,7 @@ private:
 		InstallLoot();
 		std::string e;
 		TEST_ASSERT(InstallColumns("hs_fellowship_kits", {Col("kit_id", "int(10) unsigned"), Col("name", "varchar(64)")}, {"kit_id"}, e));
-		TEST_ASSERT_EQUALS(static_cast<int>(Table("spells_new").journal_domain), static_cast<int>(hc::kDomainSpells));
+		TEST_ASSERT_EQUALS(static_cast<int>(Table("spells").journal_domain), static_cast<int>(hc::kDomainSpells));
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("items").journal_domain), static_cast<int>(hc::kDomainItems));
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("hs_fellowship_kit_categories").journal_domain), static_cast<int>(hc::kDomainKitCategories));
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("hs_fellowship_kits").journal_domain), static_cast<int>(hc::kDomainKits));
@@ -1674,7 +1674,7 @@ private:
 		TEST_ASSERT(!CheckRow(Table("skill_caps"), invalid_cap).empty());
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("loottable").journal_domain), 0);
 		std::vector<RowChange> rows{
-			Change("spells_new", "{\"id\":\"3\"}", Op::Update, std::string("{\"id\":\"3\",\"name\":\"a\"}"),
+			Change("spells", "{\"id\":\"3\"}", Op::Update, std::string("{\"id\":\"3\",\"name\":\"a\"}"),
 				std::string("{\"id\":\"3\",\"name\":\"b\"}")),
 			Change("items", "{\"id\":\"1001\"}", Op::Delete, std::string("{\"Name\":\"x\",\"id\":\"1001\"}"), std::nullopt),
 			Change("hs_fellowship_kits", "{\"kit_id\":\"12\"}", Op::Insert, std::nullopt,

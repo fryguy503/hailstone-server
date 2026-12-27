@@ -44,6 +44,7 @@ void WorldserverCLI::DatabaseUpdates(int argc, char **argv, argh::parser &cmd, s
 		"--phase",
 		"--data-warmup",
 		"--mark-stale",
+		"--import-legacy",
 	};
 
 	if (cmd[{"-h", "--help"}]) {
@@ -87,7 +88,13 @@ void WorldserverCLI::DatabaseUpdates(int argc, char **argv, argh::parser &cmd, s
 		LogError("This world runs from a release: name the phases to run (--phase expand, data, contract or offline)");
 		std::exit(2);
 	}
-	if (!update.RunUpdates(o)) {
+	const auto restore = cmd("--import-legacy").str();
+	if (!restore.empty() && (o.cluster || o.data_warmup || !cmd[{"--skip-backup"}] ||
+	                         cmd("--phase").str() != "all")) {
+		std::cerr << "The offline importer requires a standalone all-phase run on a verified copy" << std::endl;
+		std::exit(2);
+	}
+	if (!(restore.empty() ? update.RunUpdates(o) : update.ImportLegacy(restore))) {
 		std::exit(1);
 	}
 	// Only a complete update can assume all legacy columns and engine tables exist.

@@ -140,7 +140,7 @@ private:
 		return hs::content::Hash(text);
 	}
 
-	// The items row as history keeps it (every column, as text), and spells_new's from a line.
+	// The items row as history keeps it (every column, as text), and spells's from a line.
 	static std::string ItemJson(const Items& row)
 	{
 		hs::content::HistoryRow h;
@@ -908,7 +908,7 @@ private:
 		TEST_ASSERT_EQUALS(**c::FindHistoryValue(rows[0], "raw"), bad);
 		TEST_ASSERT(c::FindHistoryValue(rows[0], "missing") == nullptr);
 
-		// a spell's history row gives back the payload the feed builds (FileLine over spells_new's columns)
+		// a spell's history row gives back the payload the feed builds (FileLine over spells's columns)
 		const auto payload = SpellPayload(44, "Test Bolt");
 		std::string again;
 		bool        hashed = true;

@@ -21,46 +21,46 @@ void ShowWho(Client *c, const Seperator *sep)
 {
 	const std::string& query = SQL(
 		SELECT
-		character_data.name,
-		character_data.zone_id,
-		character_data.zone_instance,
+		characters.name,
+		characters.zone_id,
+		characters.zone_instance,
 		COALESCE(
 			(
 				SELECT guilds.name FROM guilds WHERE id = (
 					(
-						SELECT guild_id FROM guild_members WHERE char_id = character_data.id
+						SELECT guild_id FROM guild_members WHERE char_id = characters.id
 					)
 				)
 			),
 			""
 		) AS guild_name,
-		character_data.level,
-		character_data.race,
-		character_data.class,
+		characters.level,
+		characters.race,
+		characters.class,
 		COALESCE(
 			(
-				SELECT account.status FROM account WHERE account.id = character_data.account_id LIMIT 1
+				SELECT account.status FROM account WHERE account.id = characters.account_id LIMIT 1
 			),
 			0
 		) AS account_status,
 		COALESCE(
 			(
-				SELECT account.name FROM account WHERE account.id = character_data.account_id LIMIT 1
+				SELECT account.name FROM account WHERE account.id = characters.account_id LIMIT 1
 			),
 			0
 		) AS account_name,
 		COALESCE(
 			(
-				SELECT account_ip.ip FROM account_ip WHERE account_ip.accid = character_data.account_id ORDER BY account_ip.lastused DESC LIMIT 1
+				SELECT account_ip.ip FROM account_ip WHERE account_ip.accid = characters.account_id ORDER BY account_ip.lastused DESC LIMIT 1
 			),
 			""
 		) AS account_ip
 		FROM
-		character_data
+		characters
 		WHERE
 		last_login > (UNIX_TIMESTAMP() - 600)
 		ORDER BY
-		character_data.name;
+		characters.name;
 	);
 
 	auto results = database.QueryDatabase(query);

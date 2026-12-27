@@ -41,18 +41,20 @@ Before widening the rank range, check the unsigned 16-bit saved ID and shroud st
 
 The six static shroud tables belong in Content as a group. They are `shroud_progressions`,
 `shroud_branches`, `shroud_templates`, `shroud_template_abilities`, `shroud_template_items`
-and `shroud_task_templates`. [Custom migration 8](../../common/database/database_update_manifest_custom.h)
+and `shroud_task_templates`. [Custom migration 8](../../utils/db/legacy/database_update_manifest_custom.h)
 creates them alongside character data. Keep the old names readable on the Character connection.
 The shroud catalog joins character unlocks and [task deletion checks](../../hs-control/changesets.cpp)
 look for linked mission roles there. Test both service accounts with invoker views.
 
 ## Historical objects
 
-[The upstream migration manifest](../../common/database/database_update_manifest.h) refers to
+[The upstream migration manifest](../../utils/db/legacy/database_update_manifest.h) refers to
 `aa_actions`, `aa_effects` and `altadv_vars` in older migrations. No current native AA loader
 was found for these tables. Migration 9086 retained `character_alternate_abilities_old` as a
-reconciliation copy. If present, preserve these objects through import and compare old progression
-with the converted character data before considering an archive. Never replay 9086 as cleanup.
+reconciliation copy. The importer retains these four tables in Character as `archive_aa_actions`,
+`archive_aa_effects`, `archive_altadv_vars` and `archive_alternate_abilities_old` when present.
+Original names remain invoker views. Compare historical progression with earned ranks.
+Never replay 9086 as cleanup.
 
 The historical columns `aa_points_old` and `aa_points_spent_old` remain in the
 [generated character repository](../../common/repositories/base/base_character_data_repository.h)

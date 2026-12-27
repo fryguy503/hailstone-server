@@ -384,7 +384,7 @@ int WorldDatabase::MoveCharacterToBind(int character_id, uint8 bind_number)
 			SELECT
 			zone_id, instance_id, x, y, z, heading
 			FROM
-			character_bind
+			bind_points
 			WHERE
 			id = {}
 			AND
@@ -413,7 +413,7 @@ int WorldDatabase::MoveCharacterToBind(int character_id, uint8 bind_number)
 	query = fmt::format(
 		SQL(
 			UPDATE
-			`character_data`
+			`characters`
 			SET
 			`zone_id` = {},
 			`zone_instance` = {},
@@ -463,7 +463,7 @@ int WorldDatabase::MoveCharacterToInstanceSafeReturn(
 		auto results = QueryDatabase(
 			fmt::format(
 				SQL(
-					UPDATE character_data
+					UPDATE characters
 					SET zone_id = {}, zone_instance = 0, x = {}, y = {}, z = {}, heading = {}
 						WHERE id = {};
 				),
@@ -609,7 +609,7 @@ void WorldDatabase::SetSoFDefaultStartZone(PlayerProfile_Struct* in_pp, CharCrea
 
 bool WorldDatabase::GetCharacterLevel(const char *name, int &level)
 {
-	std::string query = StringFormat("SELECT level FROM character_data WHERE name = '%s'", name);
+	std::string query = StringFormat("SELECT level FROM characters WHERE name = '%s'", name);
 	auto results = QueryDatabase(query);
 	if (!results.Success()) {
         LogError("WorldDatabase::GetCharacterLevel: {}", results.ErrorMessage().c_str());

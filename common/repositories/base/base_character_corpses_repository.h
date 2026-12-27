@@ -223,7 +223,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_corpses");
+		return std::string("corpses");
 	}
 
 	static std::string BaseSelect()

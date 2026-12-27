@@ -53,11 +53,6 @@ public:
 		uint32_t    ornament_hero_model;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("corpse_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -112,7 +107,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_corpse_items");
+		return std::string("corpse_items");
 	}
 
 	static std::string BaseSelect()
@@ -156,75 +151,28 @@ public:
 		return e;
 	}
 
-	static CharacterCorpseItems GetCharacterCorpseItems(
-		const std::vector<CharacterCorpseItems> &character_corpse_itemss,
-		int character_corpse_items_id
-	)
+	static std::string KeyFilter(const CharacterCorpseItems& key)
 	{
-		for (auto &character_corpse_items : character_corpse_itemss) {
-			if (character_corpse_items.corpse_id == character_corpse_items_id) {
-				return character_corpse_items;
-			}
-		}
+		return fmt::format("`corpse_id` = {} AND `equip_slot` = {}", key.corpse_id, key.equip_slot);
+	}
 
+	static CharacterCorpseItems GetCharacterCorpseItems(const std::vector<CharacterCorpseItems>& rows, const CharacterCorpseItems& key)
+	{
+		for (const auto& row : rows) {
+			if (row.corpse_id == key.corpse_id && row.equip_slot == key.equip_slot) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterCorpseItems FindOne(
-		Database& db,
-		int character_corpse_items_id
-	)
+	static CharacterCorpseItems FindOne(Database& db, const CharacterCorpseItems& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_corpse_items_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterCorpseItems e{};
-
-			e.corpse_id           = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.equip_slot          = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.item_id             = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.charges             = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.aug_1               = row[4] ? static_cast<uint32_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.aug_2               = row[5] ? static_cast<uint32_t>(strtoul(row[5], nullptr, 10)) : 0;
-			e.aug_3               = row[6] ? static_cast<uint32_t>(strtoul(row[6], nullptr, 10)) : 0;
-			e.aug_4               = row[7] ? static_cast<uint32_t>(strtoul(row[7], nullptr, 10)) : 0;
-			e.aug_5               = row[8] ? static_cast<uint32_t>(strtoul(row[8], nullptr, 10)) : 0;
-			e.aug_6               = row[9] ? static_cast<int32_t>(atoi(row[9])) : 0;
-			e.attuned             = row[10] ? static_cast<int16_t>(atoi(row[10])) : 0;
-			e.custom_data         = row[11] ? row[11] : "";
-			e.ornamenticon        = row[12] ? static_cast<uint32_t>(strtoul(row[12], nullptr, 10)) : 0;
-			e.ornamentidfile      = row[13] ? static_cast<uint32_t>(strtoul(row[13], nullptr, 10)) : 0;
-			e.ornament_hero_model = row[14] ? static_cast<uint32_t>(strtoul(row[14], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_corpse_items_id
-	)
+	static int DeleteOne(Database& db, const CharacterCorpseItems& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_corpse_items_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -236,8 +184,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.corpse_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.equip_slot));
 		v.push_back(columns[2] + " = " + std::to_string(e.item_id));
 		v.push_back(columns[3] + " = " + std::to_string(e.charges));
 		v.push_back(columns[4] + " = " + std::to_string(e.aug_1));
@@ -254,11 +200,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.corpse_id
+				KeyFilter(e)
 			)
 		);
 
@@ -297,7 +242,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.corpse_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -448,19 +392,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

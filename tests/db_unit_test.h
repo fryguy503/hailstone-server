@@ -220,14 +220,14 @@ private:
 		// A strict section before the unit wrote: no statement, success
 		TEST_ASSERT(db.TransactionBeginStrict().Success());
 		TEST_ASSERT(db.sent.empty());
-		db.QueryDatabase("UPDATE character_currency SET platinum = 1");
+		db.QueryDatabase("UPDATE currency SET platinum = 1");
 		db.QueryDatabase("REPLACE INTO inventory VALUES (1)");
 		TEST_ASSERT(!db.TransactionStrictFailed());
 		TEST_ASSERT(db.TransactionCommitStrict().Success());
 		TEST_ASSERT(!db.Has("COMMIT")); // the unit commits, not the section
 		// A second section in the same unit
 		TEST_ASSERT(db.TransactionBeginStrict().Success());
-		db.QueryDatabase("UPDATE merchantlist_temp SET charges = 1");
+		db.QueryDatabase("UPDATE merchant_resale_stock SET charges = 1");
 		TEST_ASSERT(db.TransactionCommitStrict().Success());
 		TEST_ASSERT_EQUALS(db.Count("START TRANSACTION"), (size_t) 1);
 		auto o = u.Close();
@@ -244,8 +244,8 @@ private:
 		{
 			hs::db::UnitScope u(db, "corpse", 7);
 			db.TransactionBegin();
-			db.QueryDatabase("INSERT INTO character_corpses VALUES (1)");
-			db.QueryDatabase("INSERT INTO character_corpse_items VALUES (1)");
+			db.QueryDatabase("INSERT INTO corpses VALUES (1)");
+			db.QueryDatabase("INSERT INTO corpse_items VALUES (1)");
 			db.QueryDatabase("DELETE FROM inventory WHERE charid = 7");
 			TEST_ASSERT(db.TransactionCommit().Success()); // corpse.cpp:409 inventory_committed
 		}
@@ -636,7 +636,7 @@ private:
 	{
 		Reset();
 		Fake db;
-		db.fail.push_back({"UPDATE character_data SET locked", 1205});
+		db.fail.push_back({"UPDATE characters SET locked", 1205});
 		hs::db::UnitScope outer(db, "world message", 0);
 		db.QueryDatabase("UPDATE zone_state SET x = 1");
 		{
@@ -645,7 +645,7 @@ private:
 				hs::db::UnitScope save(db, "zone shutdown save", id);
 				TEST_ASSERT(save.Owner());
 				TEST_ASSERT(hs::db::CurrentUnitDb() == &db);
-				db.QueryDatabase(id == 2 ? "UPDATE character_data SET locked = 1" : "UPDATE character_data SET a = 1");
+				db.QueryDatabase(id == 2 ? "UPDATE characters SET locked = 1" : "UPDATE characters SET a = 1");
 				hs::db::Touch(id);
 				auto o = save.Close();
 				TEST_ASSERT_EQUALS(o.failed, id == 2); // one character's lock wait fails only its own save
@@ -672,7 +672,7 @@ private:
 			{
 				hs::db::UnitScope c(db2, "~Client", 9);
 				TEST_ASSERT(c.Owner());
-				db2.QueryDatabase("UPDATE character_data SET a = 1");
+				db2.QueryDatabase("UPDATE characters SET a = 1");
 				c.Close();
 				TEST_ASSERT_EQUALS(db2.sent.back(), std::string("COMMIT")); // committed before the lease is posted
 			}

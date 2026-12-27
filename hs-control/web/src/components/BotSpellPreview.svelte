@@ -66,9 +66,9 @@
 								<td><a href={href(path + '/row', { key: keyParam(row.key) })}>Entry #{row.key.id}</a> {row.draft ? '(draft)' : ''}</td>
 								<td>
 									{#if row.spell_name}
-										<a href={href('/content/spells_new/row',{key:keyParam({id:row.label!})})}>{row.spell_name} (#{row.label})</a>
+										<a href={href('/content/spells/row',{key:keyParam({id:row.label!})})}>{row.spell_name} (#{row.label})</a>
 									{:else if row.draft}
-										<a href={href('/content/spells_new/row',{key:keyParam({id:row.label!})})}>Spell #{row.label}</a>
+										<a href={href('/content/spells/row',{key:keyParam({id:row.label!})})}>Spell #{row.label}</a>
 									{:else}Missing spell #{row.label}{/if}
 								</td>
 								<td>{botTypes[row.type ?? ''] ?? row.type}</td><td>{cast.mana}</td><td>{row.priority}</td>

@@ -194,14 +194,14 @@ bool BuildItem(
 	const ItemsRepository::Items& row, const ItemBuildRules& rules, Strictness strictness, EQ::ItemData& out,
 	std::vector<Problem>& problems);
 
-// One spells_new row, given as the content feed's payload fields (the repository's columns in order; a NULL column
+// One spells row, given as the content feed's payload fields (the repository's columns in order; a NULL column
 // is ""), into its record. damage_shield_type comes from damageshieldtypes. False when the row has too few fields
 // (SPELL_LOAD_FIELD_COUNT or fewer).
 bool BuildSpell(const std::vector<const char*>& fields, int32 id, uint8 damage_shield_type, SPDat_Spell_Struct& out);
 
 // Splits a feed spell payload ('^' between fields) in place: every '^' in `line` becomes a NUL and `fields` points
 // into it. True when the line has exactly the repository's kSpellLineFields fields; false when it does not, which a
-// line joined from spells_new only does when a text field holds '^' (the fields after it are then shifted, so the
+// line joined from spells only does when a text field holds '^' (the fields after it are then shifted, so the
 // row must not be built). The feed refuses such a row too.
 bool SplitSpellLine(std::string& line, std::vector<const char*>& fields);
 
@@ -226,7 +226,7 @@ struct BootSource {
 	std::string                                server_rows_error;
 };
 
-// Reads items, spells_new, damageshieldtypes and the four AA tables (items and damageshieldtypes with their hashes).
+// Reads items, spells, damageshieldtypes and the four AA tables (items and damageshieldtypes with their hashes).
 bool ReadBootSource(Database& content_db, BootSource& out, std::string& error);
 
 // The four AA tables, disabled abilities included (the registry's AA file).

@@ -33,7 +33,7 @@
 // the check looks for. Exit 0 when it logged in and the link stayed up; 3 when the link went down; 2 on bad usage;
 // 4 when no login answer came within --login-timeout-ms.
 //
-// UCS checks the key against character_data.mailkey (with Chat:EnableMailKeyIPVerification, the address it sees the
+// UCS checks the key against characters.mailkey (with Chat:EnableMailKeyIPVerification, the address it sees the
 // probe at comes first as 8 hex digits: `hs-ucs-probe --db-key IP KEY` prints the value to store).
 
 #include "common/emu_opcodes.h"

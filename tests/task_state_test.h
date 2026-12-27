@@ -21,6 +21,7 @@
 #include "common/shared_tasks.h"
 #include "common/tasks.h"
 #include "common/task_activity_order.h"
+#include "world/shared_task_restore.h"
 #include "zone/task_reload.h"
 #include "cppunit/cpptest.h"
 
@@ -40,6 +41,7 @@ public:
 		TEST_ADD(TaskStateTest::TestOptionalSequence);
 		TEST_ADD(TaskStateTest::TestWorldTemplateSupport);
 		TEST_ADD(TaskStateTest::TestActivityOrder);
+		TEST_ADD(TaskStateTest::TestSharedTaskGrouping);
 		TEST_ADD(TaskStateTest::TestActiveReload);
 		TEST_ADD(TaskStateTest::TestReqActivityID);
 		TEST_ADD(TaskStateTest::TestReqActivityIDOverrideStep);
@@ -62,6 +64,7 @@ private:
 	void TestOptionalSequence();
 	void TestWorldTemplateSupport();
 	void TestActivityOrder();
+	void TestSharedTaskGrouping();
 	void TestActiveReload();
 	void TestReqActivityID();
 	void TestReqActivityIDOverrideStep();
@@ -760,6 +763,23 @@ void TaskStateTest::TestActiveReload()
 	TEST_ASSERT(!Tasks::SameRewards(&set, nullptr));
 	other.options.front().rewards.front().amount = 4;
 	TEST_ASSERT(!Tasks::SameRewards(&set, &other));
+}
+
+void TaskStateTest::TestSharedTaskGrouping()
+{
+	struct Row {
+		int64_t shared_task_id;
+		int32_t activity_id;
+	};
+	const int64_t large = (int64_t{1} << 32) + 7;
+	auto tasks = Tasks::GroupSharedTaskRows(std::vector<Row>{{7, 1}, {large, 0}, {7, 0}, {large, 0}});
+	TEST_ASSERT_EQUALS(tasks.size(), size_t{2});
+	TEST_ASSERT_EQUALS(tasks.at(7).front().activity_id, 1);
+	const auto id = [](const Row& row) { return row.activity_id; };
+	TEST_ASSERT(Tasks::OrderActivities(tasks.at(7), id));
+	TEST_ASSERT_EQUALS(tasks.at(7).front().activity_id, 0);
+	TEST_ASSERT(!Tasks::OrderActivities(tasks.at(large), id)); // Duplicate persisted objective
+	TEST_ASSERT(Tasks::GroupSharedTaskRows(std::vector<Row>{}).empty());
 }
 
 void TaskStateTest::TestActivityOrder()

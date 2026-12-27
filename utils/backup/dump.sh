@@ -22,7 +22,7 @@
 # the binary log on): a restore replays each schema's events from that schema's file's GTID, never from another's
 # (the runtime dump is taken after the player one: replaying runtime events from the player GTID would apply rows
 # runtime.sql.zst already holds). `checksums` (hot-patch-ops.md 12.5 step 3): CHECKSUM TABLE of CHECKSUM_TABLES
-# (account, character_data) in the player schema, taken in one consistent snapshot (START TRANSACTION WITH CONSISTENT
+# (account, characters) in the player schema, taken in one consistent snapshot (START TRANSACTION WITH CONSISTENT
 # SNAPSHOT) right after the dumps, with that snapshot's binlog position and GTID: {gtid, binlog_file, binlog_pos,
 # tables {"schema.table": checksum}}, or {error}. A restore test replays up to checksums.gtid and compares.
 #
@@ -116,7 +116,14 @@ fi
 
 # player + logs (+ content while it shares the player schema): one consistent snapshot
 schemas=("$PLAYER_SCHEMA")
-[ "$LOGS_SCHEMA" != "$PLAYER_SCHEMA" ] && schemas+=("$LOGS_SCHEMA")
+if [ "$LOGS_SCHEMA" != "$PLAYER_SCHEMA" ]; then
+	# On v1 the Character views depend on the Logs base tables.
+	if [ "$CONTENT_SCHEMA" != "$PLAYER_SCHEMA" ]; then
+		schemas=("$LOGS_SCHEMA" "$PLAYER_SCHEMA")
+	else
+		schemas+=("$LOGS_SCHEMA")
+	fi
+fi
 
 dump_to() {
 	local out=$1

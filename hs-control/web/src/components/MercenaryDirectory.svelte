@@ -187,7 +187,7 @@
 						{buff.spellName || 'Missing spell'} #{buff.spell} · Buff #{buff.id} · {buff.ticks} ticks left
 					</summary>
 					{#if can('content.read') && buff.spellName && validId(buff.spell)}
-						<a href={href('/content/spells_new/row', { key: keyParam({ id: buff.spell }) })}>Open spell #{buff.spell}</a>
+						<a href={href('/content/spells/row', { key: keyParam({ id: buff.spell }) })}>Open spell #{buff.spell}</a>
 					{/if}
 					<dl>
 						{#each effects.keys.slice(5) as key}

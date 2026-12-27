@@ -57,11 +57,6 @@ public:
 		std::string content_flags_disabled;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("player_choice");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -172,79 +167,28 @@ public:
 		return e;
 	}
 
-	static StartZones GetStartZones(
-		const std::vector<StartZones> &start_zoness,
-		int start_zones_id
-	)
+	static std::string KeyFilter(const StartZones& key)
 	{
-		for (auto &start_zones : start_zoness) {
-			if (start_zones.player_choice == start_zones_id) {
-				return start_zones;
-			}
-		}
+		return fmt::format("`player_choice` = {} AND `player_race` = {} AND `player_class` = {} AND `player_deity` = {}", key.player_choice, key.player_race, key.player_class, key.player_deity);
+	}
 
+	static StartZones GetStartZones(const std::vector<StartZones>& rows, const StartZones& key)
+	{
+		for (const auto& row : rows) {
+			if (row.player_choice == key.player_choice && row.player_race == key.player_race && row.player_class == key.player_class && row.player_deity == key.player_deity) return row;
+		}
 		return NewEntity();
 	}
 
-	static StartZones FindOne(
-		Database& db,
-		int start_zones_id
-	)
+	static StartZones FindOne(Database& db, const StartZones& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				start_zones_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			StartZones e{};
-
-			e.x                      = row[0] ? strtof(row[0], nullptr) : 0;
-			e.y                      = row[1] ? strtof(row[1], nullptr) : 0;
-			e.z                      = row[2] ? strtof(row[2], nullptr) : 0;
-			e.heading                = row[3] ? strtof(row[3], nullptr) : 0;
-			e.zone_id                = row[4] ? static_cast<int32_t>(atoi(row[4])) : 0;
-			e.bind_id                = row[5] ? static_cast<int32_t>(atoi(row[5])) : 0;
-			e.player_choice          = row[6] ? static_cast<int32_t>(atoi(row[6])) : 0;
-			e.player_class           = row[7] ? static_cast<int32_t>(atoi(row[7])) : 0;
-			e.player_deity           = row[8] ? static_cast<int32_t>(atoi(row[8])) : 0;
-			e.player_race            = row[9] ? static_cast<int32_t>(atoi(row[9])) : 0;
-			e.start_zone             = row[10] ? static_cast<int32_t>(atoi(row[10])) : 0;
-			e.bind_x                 = row[11] ? strtof(row[11], nullptr) : 0;
-			e.bind_y                 = row[12] ? strtof(row[12], nullptr) : 0;
-			e.bind_z                 = row[13] ? strtof(row[13], nullptr) : 0;
-			e.select_rank            = row[14] ? static_cast<uint8_t>(strtoul(row[14], nullptr, 10)) : 50;
-			e.min_expansion          = row[15] ? static_cast<int8_t>(atoi(row[15])) : -1;
-			e.max_expansion          = row[16] ? static_cast<int8_t>(atoi(row[16])) : -1;
-			e.content_flags          = row[17] ? row[17] : "";
-			e.content_flags_disabled = row[18] ? row[18] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int start_zones_id
-	)
+	static int DeleteOne(Database& db, const StartZones& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				start_zones_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -262,10 +206,6 @@ public:
 		v.push_back(columns[3] + " = " + std::to_string(e.heading));
 		v.push_back(columns[4] + " = " + std::to_string(e.zone_id));
 		v.push_back(columns[5] + " = " + std::to_string(e.bind_id));
-		v.push_back(columns[6] + " = " + std::to_string(e.player_choice));
-		v.push_back(columns[7] + " = " + std::to_string(e.player_class));
-		v.push_back(columns[8] + " = " + std::to_string(e.player_deity));
-		v.push_back(columns[9] + " = " + std::to_string(e.player_race));
 		v.push_back(columns[10] + " = " + std::to_string(e.start_zone));
 		v.push_back(columns[11] + " = " + std::to_string(e.bind_x));
 		v.push_back(columns[12] + " = " + std::to_string(e.bind_y));
@@ -278,11 +218,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.player_choice
+				KeyFilter(e)
 			)
 		);
 
@@ -325,7 +264,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.player_choice = results.LastInsertedID();
 			return e;
 		}
 
@@ -488,19 +426,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

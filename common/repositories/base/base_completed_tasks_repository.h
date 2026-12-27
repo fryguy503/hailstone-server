@@ -42,11 +42,6 @@ public:
 		int32_t  activityid;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("charid");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -112,91 +107,28 @@ public:
 		return e;
 	}
 
-	static CompletedTasks GetCompletedTasks(
-		const std::vector<CompletedTasks> &completed_taskss,
-		int completed_tasks_id
-	)
+	static std::string KeyFilter(const CompletedTasks& key)
 	{
-		for (auto &completed_tasks : completed_taskss) {
-			if (completed_tasks.charid == completed_tasks_id) {
-				return completed_tasks;
-			}
-		}
+		return fmt::format("`charid` = {} AND `completedtime` = {} AND `taskid` = {} AND `activityid` = {}", key.charid, key.completedtime, key.taskid, key.activityid);
+	}
 
+	static CompletedTasks GetCompletedTasks(const std::vector<CompletedTasks>& rows, const CompletedTasks& key)
+	{
+		for (const auto& row : rows) {
+			if (row.charid == key.charid && row.completedtime == key.completedtime && row.taskid == key.taskid && row.activityid == key.activityid) return row;
+		}
 		return NewEntity();
 	}
 
-	static CompletedTasks FindOne(
-		Database& db,
-		int completed_tasks_id
-	)
+	static CompletedTasks FindOne(Database& db, const CompletedTasks& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				completed_tasks_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CompletedTasks e{};
-
-			e.charid        = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.completedtime = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.taskid        = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.activityid    = row[3] ? static_cast<int32_t>(atoi(row[3])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int completed_tasks_id
-	)
+	static int DeleteOne(Database& db, const CompletedTasks& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				completed_tasks_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int UpdateOne(
-		Database& db,
-		const CompletedTasks &e
-	)
-	{
-		std::vector<std::string> v;
-
-		auto columns = Columns();
-
-		v.push_back(columns[0] + " = " + std::to_string(e.charid));
-		v.push_back(columns[1] + " = " + std::to_string(e.completedtime));
-		v.push_back(columns[2] + " = " + std::to_string(e.taskid));
-		v.push_back(columns[3] + " = " + std::to_string(e.activityid));
-
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
-				TableName(),
-				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.charid
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static CompletedTasks InsertOne(
@@ -220,7 +152,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.charid = results.LastInsertedID();
 			return e;
 		}
 
@@ -338,19 +269,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

@@ -715,7 +715,7 @@ bool Client::HandleGenerateRandomNamePacket(const EQApplicationPacket *app) {
 		}
 
 		if (database.CheckNameFilter(newName)) {
-			std::string query = StringFormat("SELECT `name` FROM `character_data` WHERE `name` = '%s'", newName);
+			std::string query = StringFormat("SELECT `name` FROM `characters` WHERE `name` = '%s'", newName);
 			auto res = database.QueryDatabase(query);
 			if (res.Success() && res.RowCount() == 0) {
 				unique = true;
@@ -796,7 +796,7 @@ bool Client::HandleCharacterCreatePacket(const EQApplicationPacket *app) {
 
 	CharCreate_Struct *cc = (CharCreate_Struct*)app->pBuffer;
 	if(OPCharCreate(char_name, cc) == false) {
-		database.DeleteCharacter(char_name);
+		database.DeleteCharacter(char_name, GetAccountID());
 		auto outapp = new EQApplicationPacket(OP_ApproveName, 1);
 		outapp->pBuffer[0] = 0;
 		QueuePacket(outapp);
@@ -938,7 +938,7 @@ bool Client::HandleEnterWorldPacket(const EQApplicationPacket *app) {
 		}
 
 		auto query = fmt::format(
-			"SELECT `id`, `name`, `level`, `last_login` FROM character_data WHERE `account_id` = {} ORDER BY `name` LIMIT {}",
+			"SELECT `id`, `name`, `level`, `last_login` FROM characters WHERE `account_id` = {} ORDER BY `name` LIMIT {}",
 			account_id,
 			character_limit
 		);
@@ -1182,16 +1182,14 @@ bool Client::HandleDeleteCharacterPacket(const EQApplicationPacket *app) {
 }
 
 // hailstorm (W5-4b, world-ha.md 5.6): a character whose lease is live is in a zone; deleting it there would race with
-// that session's saves, so LeaseMode 2 refuses it (mode 1 logs). The check is a plain read and the delete is stock's
-// (each statement on its own, a failed one does not undo the rest). Holding the lease row locked over the delete
-// would not close more: world routes logins on this thread, and a zone acquiring after the commit would load the
-// deleted character either way.
+// that session's saves, so LeaseMode 2 refuses it (mode 1 logs). This early read produces the operator trace.
+// Database::DeleteCharacter checks ownership again inside the transaction, including the account ID.
 void Client::DeleteCharacterUnlessOnline(const std::string& name)
 {
 	const auto mode = LeaseMode();
 	const auto id   = mode == hs::lease::Mode::Off ? 0 : database.GetCharacterID(name);
 	if (!id) {
-		database.DeleteCharacter(name);
+		database.DeleteCharacter(name, GetAccountID());
 		return;
 	}
 	const auto read     = hs::warm::ReadLease(database, id, EQEmuConfig::get()->ClusterLease.holder_dead_s);
@@ -1205,7 +1203,7 @@ void Client::DeleteCharacterUnlessOnline(const std::string& name)
 	if (decision == hs::warm::Delete::Refuse || decision == hs::warm::Delete::Error) {
 		return;
 	}
-	database.DeleteCharacter(name);
+	database.DeleteCharacter(name, GetAccountID());
 }
 
 hs::lease::Mode Client::LeaseMode() const

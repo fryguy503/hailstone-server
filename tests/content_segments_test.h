@@ -352,7 +352,7 @@ private:
 		v3->ItemsChangedSince(2, &all);
 		TEST_ASSERT(all); // a zone at version 2 treats every item as changed across the new base
 
-		// spells: a changed spells_new row and a changed damage shield rebuild their records in a delta; a deleted
+		// spells: a changed spells row and a changed damage shield rebuild their records in a delta; a deleted
 		// spell is retired and keeps its record
 		store.source[2]          = Spell(3, "Major Shielding");
 		store.damage_shields[2] = 4;

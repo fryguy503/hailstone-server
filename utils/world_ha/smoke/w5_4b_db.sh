@@ -7,7 +7,7 @@
 #   WORKTREE   the worktree whose build/bin/tests runs (as hst-build-wt names it; /src/.worktrees/WORKTREE in the
 #              server container); build `tests` there first
 #   SQL        runs SQL from its stdin as a DB user that may CREATE DATABASE and GRANT (never printed). Used only to
-#              make the test schema (with empty copies of the player schema's character_data and character_bind),
+#              make the test schema (with empty copies of the player schema's characters and bind_points),
 #              grant eqemu_config.json's user on it, and drop it at the end
 #   TEST_SCHEMA  the schema (default hs_test_w5_4b); it must not exist yet, and is dropped on exit
 #   SERVER_CONTAINER  default hailstorm-server
@@ -49,7 +49,7 @@ cleanup() {
 trap cleanup EXIT
 
 sql "CREATE DATABASE \`$schema\`" || { echo "could not create $schema"; exit 1; }
-for t in character_data character_bind; do
+for t in characters bind_points; do
 	sql "CREATE TABLE \`$schema\`.\`$t\` LIKE \`$player_db\`.\`$t\`" || { echo "could not copy $t's structure"; exit 1; }
 done
 hosts=$(sql "SELECT host FROM mysql.user WHERE user = '$db_user'")
@@ -60,7 +60,7 @@ done <<<"$hosts"
 
 docker exec -e HS_TEST_DB=1 -e HS_TEST_DB_SCHEMA="$schema" "$server" sh -c "cd /server && $bin" >"$log" 2>&1
 grep -q "WorldClearsLiveTest: skipped" "$log" && fail "WorldClearsLiveTest was skipped (HS_TEST_DB / HS_TEST_DB_SCHEMA not seen?)"
-grep -q "mail key and intent checks skipped" "$log" && fail "character_data/character_bind were not in the test schema"
+grep -q "mail key and intent checks skipped" "$log" && fail "characters/bind_points were not in the test schema"
 if tr '\r' '\n' <"$log" | grep -qE "^WorldClearsLiveTest: 1/1, 100% correct"; then
 	pass "WorldClearsLiveTest 1/1 (online set, precise clears, bazaar rule, housekeeping, cold request, mail key, intents)"
 else

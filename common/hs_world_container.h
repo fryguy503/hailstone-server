@@ -4,13 +4,13 @@
 // answer 2026-12-14 in step5-plan.md section 4).
 //
 // A world tradeskill container (a forge, an oven: an `object` row of a tradeskill type with no item) keeps what a
-// player left in it, in `object_contents` (player DB). Stock EQEmu clears its no-drop and no-rent items when a
+// player left in it, in `world_container_items` (player DB). Stock EQEmu clears its no-drop and no-rent items when a
 // different player opens it (Object::HandleClick, ItemInstance::ClearByFlags), and tells players apart by their
 // Client pointer: after a zone restart, a move or a takeover every Client is new, so even the same player found the
 // container cleared. Hailstorm remembers the last user by character id instead:
 //
 //   - in memory (Object::m_last_user_id), set where stock set its pointer (Object::Close, the user leaving the zone);
-//   - in the player DB: `object_contents.hs_last_user` (custom migration below), stamped on every row of the
+//   - in the player DB: `world_container_items.hs_last_user` (custom migration below), stamped on every row of the
 //     container by ZoneDatabase::SaveWorldContainer in the same unit that writes the rows, and read back by
 //     LoadWorldContainer, so a zone that boots after a crash (kill -9, no state saved) knows it;
 //   - in the zone state: section 11 kind 3 `world_container` (zone_records.h), so a load in place, a planned move and
@@ -31,7 +31,7 @@ namespace EQ { class ItemInstance; }
 
 namespace hs::world_container {
 
-// Custom migration (common/database/database_update_manifest_custom.h): the column, added when it is missing.
+// Legacy import adds this column to object_contents before the converter renames the table.
 extern const char *const kMigrationCheck;
 extern const char *const kMigrationSql;
 
@@ -56,7 +56,7 @@ std::string LastUsersSql(const std::vector<uint32> &parent_ids);
 // inventory: true when the inventory write saved). An item whose write was refused (false: a poisoned character, a
 // session retired by a ghost hand-over, W5-5d) goes back into its slot with the charges it still has, so the container
 // keeps it. Returns true when the container's contents changed (an item left, or part of a stack did), the only case
-// in which the caller writes the container back to object_contents: a refused hand-back must leave the rows as they
+// in which the caller writes the container back to world_container_items: a refused hand-back must leave the rows as they
 // are, else the item would be in neither table.
 bool ReturnItems(EQ::ItemInstance &container, const std::function<bool(EQ::ItemInstance *)> &give);
 

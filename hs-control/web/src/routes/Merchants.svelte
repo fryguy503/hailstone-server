@@ -61,7 +61,7 @@
 	onDestroy(() => { disposed = true; });
 </script>
 
-<a href="#/content/merchantlist">All merchant slots</a>
+<a href="#/content/merchant_stock">All merchant slots</a>
 <h1>Merchant lists</h1>
 <fieldset class="panel" disabled={locked}>
 	<legend>Published inventory</legend>
@@ -81,7 +81,7 @@
 	<div class="row">
 		<span>{page.total} published lists. Draft changes are excluded.</span>
 		{#if can('changes.edit') && !staging}
-			<a href={href('/content/merchantlist/row', { new: 1, merchantid: page.nextId, slot: '1' })}>New merchant</a>
+			<a href={href('/content/merchant_stock/row', { new: 1, merchantid: page.nextId, slot: '1' })}>New merchant</a>
 		{/if}
 	</div>
 	{#if dirty}

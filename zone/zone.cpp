@@ -745,7 +745,7 @@ void Zone::LoadTempMerchantData()
 				slot,
 				charges,
 				itemid
-				FROM merchantlist_temp
+				FROM merchant_resale_stock
 				WHERE npcid IN ({})
 				AND zone_id = {}
 				AND instance_id = {}
@@ -841,7 +841,7 @@ void Zone::LoadMerchants()
 					)
 				)
 				{}
-				ORDER BY `merchantlist`.`slot`
+				ORDER BY `merchant_stock`.`slot`
 			),
 			GetShortName(),
 			GetInstanceVersion(),
@@ -1386,7 +1386,9 @@ bool Zone::Init(bool is_static, hs::BootPhaseTimer* boot_timer) {
 	parse->ReloadQuests(true);
 	timer.Mark("quests");
 
-	spawn_conditions.LoadSpawnConditions(short_name, instanceid);
+	if (!spawn_conditions.LoadSpawnConditions(short_name, instanceid)) {
+		return false;
+	}
 
 	content_db.LoadStaticZonePoints(&zone_point_list, short_name, GetInstanceVersion());
 
@@ -2263,7 +2265,9 @@ void Zone::Repop(bool is_forced)
 		LogError("Loading spawn groups failed");
 	}
 
-	spawn_conditions.LoadSpawnConditions(short_name, instanceid);
+	if (!spawn_conditions.LoadSpawnConditions(short_name, instanceid)) {
+		LogError("Keeping the previous spawn schedules on repop");
+	}
 
 	if (RuleB(Zone, StateSavingOnShutdown)) {
 		ClearZoneState(zoneid, instanceid);

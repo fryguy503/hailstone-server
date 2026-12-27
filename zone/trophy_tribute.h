@@ -19,7 +19,7 @@
 
 // Trophy tribute (Hailstone parity), personal and guild. The benefits are tributes (`tributes`, `tribute_levels`)
 // listed in `trophy_tribute_benefits`; the client names and prices them from the OP_TributeInfo / OP_SendGuildTributes
-// lists it already has. Personal state lives in the zone (character_trophy_tribute*); each guild's state lives in
+// lists it already has. Personal state lives in the zone (trophy_tribute*); each guild's state lives in
 // world (world/trophy_tribute.cpp) and reaches the zones as ServerOP_GuildTrophyTribute. Off unless
 // TrophyTribute:TrophyTributeEnabled.
 //

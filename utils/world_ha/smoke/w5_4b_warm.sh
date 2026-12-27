@@ -32,7 +32,7 @@
 #   warm     (a) warm_boot true. A and B group in the bazaar; a trader row for A (online) and one for character 999999
 #            (no lease) are written; temp merchant rows are counted. world is killed (-9) and comes back. Its log has
 #            "WarmBoot: this boot is [warm]" and "WarmBoot: precise clears done"; A's group rows and trader row are
-#            there, 999999's is gone; merchantlist_temp has as many rows as before; both quests pass (still grouped).
+#            there, 999999's is gone; merchant_resale_stock has as many rows as before; both quests pass (still grouped).
 #   dbpause  (b) warm_boot true. The same, but the DB container is paused 20 s and unpaused: world loses its leader
 #            lock and restarts (W5-1b), warm; groups and A's trader row survive.
 #   refuse   owner answer 2026-12-14, automated. A stays in game (playprobe); the zone process holding A's lease is
@@ -55,7 +55,7 @@
 #   gohome   (e) A stays in game. The tester logs in A's account and presses "Go Home" on CHAR_A at character
 #            select (World:EnableReturnHomeButton true, World:MinOfflineTimeToReturnHome 0 for the test). world logs
 #            that A's login waits for the lease, then the intents [bind ...] sent; a zone logs "world's intents [bind
-#            ...] applied"; A's character_data zone is its bind zone; the tester sends a /tell to CHAR_B (or any
+#            ...] applied"; A's characters zone is its bind zone; the tester sends a /tell to CHAR_B (or any
 #            channel) and confirms chat works (the mail key world set at EnterWorld was not overwritten by the old
 #            session's last save).
 #   flagoff  warm_boot false. As warm: the boot is [cold] ("cluster.warm_boot is false"), the group rows and both
@@ -132,8 +132,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
-ida=$(sql "SELECT id FROM character_data WHERE name = '$ca' AND deleted_at IS NULL")
-idb=$(sql "SELECT id FROM character_data WHERE name = '$cb' AND deleted_at IS NULL")
+ida=$(sql "SELECT id FROM characters WHERE name = '$ca' AND deleted_at IS NULL")
+idb=$(sql "SELECT id FROM characters WHERE name = '$cb' AND deleted_at IS NULL")
 [ -n "$ida" ] && [ -n "$idb" ] || { echo "no character [$ca] or [$cb] (or SQL cannot reach the player database)"; exit 2; }
 bazaar=151 # the bazaar's zone id
 
@@ -146,12 +146,12 @@ play() { # play NAME USER PASS CHAR QUEST SECONDS (background; log $work/NAME.lo
 }
 group_rows() { sql "SELECT COUNT(*) FROM group_id WHERE character_id IN ($ida, $idb)"; }
 trader_has() { sql "SELECT COUNT(*) FROM trader WHERE char_id = $1"; }
-# merchantlist_temp is a runtime table: on a split server it is in database.runtime_schema, not in the player schema
+# merchant_resale_stock is a runtime table: on a split server it is in database.runtime_schema, not in the player schema
 merchant_temp() {
 	local rt
 	rt=$(docker exec "$container" jq -r '.database.runtime_schema // empty' /server/hailstorm.json 2>/dev/null)
 	[[ $rt =~ ^[A-Za-z0-9_]*$ ]] || rt=
-	sql "SELECT COUNT(*) FROM ${rt:+\`$rt\`.}merchantlist_temp"
+	sql "SELECT COUNT(*) FROM ${rt:+\`$rt\`.}merchant_resale_stock"
 }
 seed_traders() {
 	sql "DELETE FROM trader WHERE char_id IN ($ida, $fake)"
@@ -210,8 +210,8 @@ grouped_restart() {
 		[ "$(trader_has "$ida")" = 1 ] && pass "$name: A's bazaar listing survived" || failed "$name: A's trader row is gone"
 		[ "$(trader_has $fake)" = 0 ] && pass "$name: the listing of a character with no lease was cleared" ||
 			failed "$name: character $fake's trader row is still there"
-		[ -n "$m0" ] && [ "$m1" = "$m0" ] && pass "$name: merchantlist_temp kept ($m1 rows)" ||
-			failed "$name: merchantlist_temp [$m0] -> [$m1] (empty: the count failed)"
+		[ -n "$m0" ] && [ "$m1" = "$m0" ] && pass "$name: merchant_resale_stock kept ($m1 rows)" ||
+			failed "$name: merchant_resale_stock [$m0] -> [$m1] (empty: the count failed)"
 	else
 		grep -q 'WarmBoot: this boot is \[cold\]: cluster.warm_boot is false' <<<"$wl" && pass "$name: the boot was cold (flag off)" ||
 			failed "$name: no cold boot line"
@@ -348,7 +348,7 @@ part_delete() {
 	newest_world_log | tail -n +"$((since + 1))" | grep -F "Leases: delete of [$ca]" >"$work/delete.lines"
 	grep -q "refused" "$work/delete.lines" && pass "delete: world refused it: $(tail -1 "$work/delete.lines")" ||
 		failed "delete: no refusal line for [$ca]"
-	[ -n "$(sql "SELECT id FROM character_data WHERE id = $ida AND deleted_at IS NULL")" ] &&
+	[ -n "$(sql "SELECT id FROM characters WHERE id = $ida AND deleted_at IS NULL")" ] &&
 		pass "delete: [$ca] is not deleted" || failed "delete: [$ca] was deleted"
 	kill "$p" 2>/dev/null; wait "$p" 2>/dev/null
 }
@@ -356,7 +356,7 @@ part_delete() {
 part_gohome() {
 	echo "== gohome (e): Go Home while the old session is in game"
 	local p since zsince bind zone wl
-	bind=$(sql "SELECT zone_id FROM character_bind WHERE id = $ida AND slot = 4")
+	bind=$(sql "SELECT zone_id FROM bind_points WHERE id = $ida AND slot = 4")
 	[ -n "$bind" ] || { failed "gohome: [$ca] has no bind slot 4"; return; }
 	play gohome_hold "$ua" "$pa" "$ca" "$(quest w5_4b_hold.quest 150)" 160 & p=$!
 	sleep 40
@@ -371,7 +371,7 @@ part_gohome() {
 		failed "gohome: no bind intent sent for [$ca]"
 	zone_logs_since "$zsince" | grep -F "Leases: world's intents [" | grep -F "[$ca]" | grep -q "bind" &&
 		pass "gohome: the zone applied it after the lease" || failed "gohome: no zone applied the intents"
-	zone=$(sql "SELECT zone_id FROM character_data WHERE id = $ida")
+	zone=$(sql "SELECT zone_id FROM characters WHERE id = $ida")
 	[ "$zone" = "$bind" ] && pass "gohome: [$ca] is in its bind zone $bind" || failed "gohome: zone $zone, bind $bind"
 	read -r -p "TESTER: did the tell (chat) work? [y/n] " ok </dev/tty
 	[ "$ok" = y ] && pass "gohome: chat works (mail key kept)" || failed "gohome: chat did not work"

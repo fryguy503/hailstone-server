@@ -130,7 +130,7 @@ public:
 
 	static Buyer GetBuyer(
 		const std::vector<Buyer> &buyers,
-		int buyer_id
+		uint64_t buyer_id
 	)
 	{
 		for (auto &buyer : buyers) {
@@ -144,7 +144,7 @@ public:
 
 	static Buyer FindOne(
 		Database& db,
-		int buyer_id
+		uint64_t buyer_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -177,7 +177,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int buyer_id
+		uint64_t buyer_id
 	)
 	{
 		auto results = db.QueryDatabase(

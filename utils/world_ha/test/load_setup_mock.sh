@@ -58,9 +58,9 @@ char_made() { grep -qx "$1" "$fake/state/chars"; }
 case $q in
 *"FROM login_accounts WHERE account_name = '"*)
 	u=${q#*account_name = \'}; u=${u%%\'*}; grep -qx "$u" "$fake/state/logins" && echo 1 || echo 0 ;;
-*"SELECT COUNT(*) FROM character_data c JOIN account a"*|*"SELECT COUNT(*) FROM character_data WHERE name = '"*)
+*"SELECT COUNT(*) FROM characters c JOIN account a"*|*"SELECT COUNT(*) FROM characters WHERE name = '"*)
 	n=${q#*name = \'}; n=${n%%\'*}; char_made "$n" && echo 1 || echo 0 ;;
-*"SELECT c.id FROM character_data c JOIN account a"*)
+*"SELECT c.id FROM characters c JOIN account a"*)
 	n=${q#*a.name = \'w5load}; n=${n%%\'*}; char_made "$(echo "$q" | sed "s/.*c.name = '\([A-Za-z]*\)'.*/\1/")" && echo $((9000 + 10#$n)) ;;
 *"SELECT id FROM account WHERE name = 'w5loadgm'"*) echo 899 ;;
 *"SELECT status FROM account"*) echo 255 ;;
@@ -74,14 +74,14 @@ case $q in
 *"FROM inventory WHERE character_id IN"*"slot_id = 30 AND item_id"*) echo 12 ;;
 *"FROM inventory WHERE character_id IN"*"slot_id BETWEEN 23 AND 33"*) cat "$fake/state/inv_rows" 2>/dev/null || echo 16 ;;
 *"FROM hs_character_online"*) echo 0 ;;
-*"SELECT COUNT(*) FROM character_data WHERE id IN"*|*"SELECT COUNT(*) FROM character_currency"*) echo 4 ;;
+*"SELECT COUNT(*) FROM characters WHERE id IN"*|*"SELECT COUNT(*) FROM currency"*) echo 4 ;;
 *"SELECT id FROM account WHERE name IN"*) printf '801\n802\n803\n804\n899\n' ;;
-*"SELECT id FROM character_data WHERE account_id IN (801,802,803,804,899)"*) printf '9001\n9002\n9003\n9004\n9099\n' ;;
+*"SELECT id FROM characters WHERE account_id IN (801,802,803,804,899)"*) printf '9001\n9002\n9003\n9004\n9099\n' ;;
 *"SELECT DATABASE()"*) echo peq ;;
 *"information_schema.columns"*)
-	for t in character_data:id inventory:character_id trader:char_id guild_members:char_id group_id:character_id \
+	for t in characters:id inventory:character_id trader:char_id guild_members:char_id group_id:character_id \
 		group_leaders:gid account:id account_ip:accid login_accounts:account_name data_buckets:character_id \
-		data_buckets:account_id character_corpses:id character_corpses:charid character_corpse_items:corpse_id \
+		data_buckets:account_id corpses:id corpses:charid corpse_items:corpse_id \
 		hs_character_online:character_id; do
 		printf 'peq\t%s\t%s\n' "${t%%:*}" "${t#*:}"
 	done ;;
@@ -158,7 +158,7 @@ has "$w" '`zone_id` = 2, `zone_instance` = 0,' "bots in the merchant's zone"
 has "$w" '`x` = 100 + (`id` MOD 5) * 2 - 4, `y` = 200 + ((`id` DIV 5) MOD 5) * 2 - 4, `z` = -3' "bots around the merchant's spawn point"
 has "$w" "WHERE \`id\` IN ($ids);" "the four bots, not the GM"
 has "$w" '`platinum` = 100, `gold` = 0, `silver` = 0, `copper` = 50' "coin"
-has "$w" "INSERT IGNORE INTO \`character_currency\` (\`id\`) SELECT \`id\` FROM \`character_data\` WHERE \`id\` IN ($ids);" "a missing currency row is made"
+has "$w" "INSERT IGNORE INTO \`currency\` (\`id\`) SELECT \`id\` FROM \`characters\` WHERE \`id\` IN ($ids);" "a missing currency row is made"
 has "$w" 'AND (`slot_id` BETWEEN 23 AND 33 OR `slot_id` BETWEEN 4010 AND 6209);' "general slots, bags and cursor cleared first"
 has "$w" "SELECT \`id\`, 23, 5013, 1, 0, 0, '', 0" "the trade item in general1"
 has "$w" "SELECT \`id\`, 30, 17005, 1, 0, 0, '', 0" "a bag in general8"
@@ -217,13 +217,13 @@ bash "$script" cleanup --dry-run >"$fake/logs/dry.sql" 2>&1 || { fail "cleanup -
 d="$fake/logs/dry.sql"
 cids=9001,9002,9003,9004,9099
 has "$d" "DELETE FROM \`peq\`.\`inventory\` WHERE \`character_id\` IN ($cids);" "inventory"
-has "$d" "DELETE FROM \`peq\`.\`character_data\` WHERE \`id\` IN ($cids);" "characters, the GM's included"
-has "$d" "DELETE FROM \`peq\`.\`character_corpses\` WHERE \`charid\` IN ($cids);" "the fighters' corpses"
+has "$d" "DELETE FROM \`peq\`.\`characters\` WHERE \`id\` IN ($cids);" "characters, the GM's included"
+has "$d" "DELETE FROM \`peq\`.\`corpses\` WHERE \`charid\` IN ($cids);" "the fighters' corpses"
 has "$d" "DELETE FROM \`peq\`.\`hs_character_online\` WHERE \`character_id\` IN ($cids);" "lease rows"
 has "$d" "DELETE FROM \`peq\`.\`account\` WHERE \`id\` IN (801,802,803,804,899);" "accounts"
 has "$d" "DELETE FROM \`peq\`.\`login_accounts\` WHERE \`account_name\` IN ('w5load01','w5load02','w5load03','w5load04','w5loadgm') AND \`source_loginserver\` = 'local';" "login accounts"
 [ "$(head -1 "$d")" = "START TRANSACTION;" ] && [ "$(tail -1 "$d")" = "COMMIT;" ] && pass "one transaction" || fail "not one transaction"
-hasnt "$d" "merchantlist_temp" "no merchant stock touched"
+hasnt "$d" "merchant_resale_stock" "no merchant stock touched"
 hasnt "$d" "\`guilds\`" "no guild touched"
 bash "$script" cleanup >"$fake/logs/cleanup.log" 2>&1 || { fail "cleanup failed"; cat "$fake/logs/cleanup.log"; }
 cmp -s "$d" "$w" && pass "cleanup runs the statements of its dry run" || fail "cleanup ran other statements"

@@ -7,7 +7,7 @@
 #   PLAYPROBE=<playprobe> EQ_GAME_DIR=<dir> utils/world_ha/smoke/leases.sh HOST[:PORT] USER PASS CHAR [PARTS...]
 #
 #   SQL            runs the SQL on its stdin against the player database. Never printed. Reads hs_character_online,
-#                  hs_holders, character_data; part `paused` also moves CHAR to ZONE_B's safe point by hand.
+#                  hs_holders, characters; part `paused` also moves CHAR to ZONE_B's safe point by hand.
 #   CHAR           a GM of status 255 (the quests use #zone, #rules setdb and #reload rules global)
 #   HSC_CONTAINER  the server container (default hailstorm-server): world's log is the newest /server/logs/world_*.log,
 #                  the zones' logs /server/logs/zone/*.log; `paused` sends SIGSTOP/SIGCONT to a zone process in it
@@ -94,7 +94,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
-char_id=$(sql "SELECT id FROM character_data WHERE name = '$char' AND deleted_at IS NULL")
+char_id=$(sql "SELECT id FROM characters WHERE name = '$char' AND deleted_at IS NULL")
 [[ -n $char_id ]] || { echo "no character [$char] (or SQL cannot reach the player database)"; exit 2; }
 t=$(sql "SHOW TABLES LIKE 'hs_character_online'")
 [[ $t == hs_character_online ]] && pass "hs_character_online exists (custom migration)" || { fail "no hs_character_online table"; exit 1; }
@@ -175,7 +175,7 @@ part_paused() {
 	t_stop=$(date +%s)
 	echo "   stopped zone process $pid (holder $holder)"
 	# the stopped session's next save cannot run; send the next login to ZONE_B's safe point
-	sql "UPDATE character_data SET zone_id = $zid, zone_instance = 0, x = -1, y = -1, z = -1 WHERE id = $char_id" >/dev/null
+	sql "UPDATE characters SET zone_id = $zid, zone_instance = 0, x = -1, y = -1, z = -1 WHERE id = $char_id" >/dev/null
 	zbefore=$(date +%s)
 	play refused "$(quest lease_enter.quest)" 30
 	refused_line=$(zone_logs_since "$zbefore" | grep -F "Leases: [$char] character" | grep 'refused after' | tail -1)

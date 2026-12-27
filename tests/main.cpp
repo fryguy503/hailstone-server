@@ -86,6 +86,7 @@
 #include "tests/hs_content_invalidate_test.h"
 #include "tests/ipc_mutex_test.h"
 #include "tests/db_roles_test.h"
+#include "tests/character_maintenance_test.h"
 #include "tests/script_store_test.h"
 #include "tests/quest_data_store_test.h"
 #include "tests/quest_data_edit_test.h"
@@ -199,6 +200,7 @@ int main(int argc, char** argv)
 	tests.add(new RelayedStreamTest());
 	tests.add(new HostResumeTest());
 	tests.add(new DbRolesTest());
+	tests.add(new CharacterMaintenanceTest());
 	tests.add(new ScriptStoreTest());
 	tests.add(new QuestDataStoreTest());
 	tests.add(new QuestDataEditTest());

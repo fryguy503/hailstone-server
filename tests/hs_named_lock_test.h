@@ -9,7 +9,7 @@
 #include "common/database/db_roles.h"
 #include "common/dbcore.h"
 #include "common/hs_named_lock.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "cppunit/cpptest.h"
 
 #include <algorithm>
@@ -17,10 +17,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-
-// Defined in common/database/database_update.cpp (from database_update_manifest_custom.h, which defines it and so
-// is included in one place only).
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class HsNamedLockTest : public Test::Suite {
 public:
@@ -338,7 +334,7 @@ private:
 	{
 		const ManifestEntry* found = nullptr;
 		int                  top   = 0;
-		for (const auto& e : manifest_entries_custom) {
+		for (const auto& e : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, e.version);
 			if (e.description.find("hs_holders") != std::string::npos) {
 				found = &e;
@@ -348,7 +344,7 @@ private:
 		if (!found) {
 			return;
 		}
-		TEST_ASSERT(top == CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT(top == LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT(!found->content_schema_update); // player DB (world-ha.md 2.2)
 		TEST_ASSERT_EQUALS(found->check, std::string("SHOW TABLES LIKE 'hs_holders'"));
 		TEST_ASSERT_EQUALS(found->condition, std::string("empty"));

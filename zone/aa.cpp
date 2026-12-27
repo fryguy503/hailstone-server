@@ -1183,7 +1183,7 @@ void Client::FinishAlternateAdvancementPurchase(AA::Rank *rank, bool ignore_cost
 
 	if (send_message_and_save) {
 		SaveAA();
-		// hailstorm (W5-6, world-ha.md 7): the unspent points (character_data) with the rank, in the same unit; SaveAA
+		// hailstorm (W5-6, world-ha.md 7): the unspent points (characters) with the rank, in the same unit; SaveAA
 		// alone left them to the next autosave, so a crash in between gave the points back with the rank kept
 		MarkSaveNow("aa purchase");
 		SendAlternateAdvancementPoints();

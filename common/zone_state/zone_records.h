@@ -320,11 +320,11 @@ DroppedPairing PairDroppedItems(const std::map<uint64, DroppedItemRecord> &saved
 
 // Section 11, kind 3: a world container's last user (slice WC, zone-state.md 16.13), uid = WorldContainerUid(its
 // object id). Written only for a container that answers to a character (the one using it now, else its last user:
-// hs::world_container::Effective); its contents are object_contents' (the player DB wins, 3.5). The section at minor
+// hs::world_container::Effective); its contents are world_container_items' (the player DB wins, 3.5). The section at minor
 // 2 or more speaks for every world container: one with no record has no last user. A record without tag 2 (none) or
 // a section at 1.1 (no records: the zone's containers are left as they are) is an older writer's.
 struct WorldContainerRecord {
-	uint32 object_id = 0; // the object table's id (object_contents.parentid)
+	uint32 object_id = 0; // the object table's id (world_container_items.parentid)
 	uint32 last_user = 0; // character id, 0: none
 
 	bool operator==(const WorldContainerRecord &) const = default;
@@ -332,7 +332,7 @@ struct WorldContainerRecord {
 inline uint64 WorldContainerUid(uint32 object_id) { return ContentUid(kKindWorldContainer, object_id); }
 constexpr uint8 kObjectsMinorWorldContainers = 2;
 
-// What a load does to the zone's world containers (pure, unit-tested): a live container whose object_contents rows
+// What a load does to the zone's world containers (pure, unit-tested): a live container whose world_container_items rows
 // carry a stamp (`db_stamps`: object id -> hs_last_user, the containers with rows and a non-zero stamp) keeps that
 // stamp, since its contents are those rows' (3.5: the player DB wins) and the stamp is written in the same unit as
 // they are; any other takes its record's last user, or none when the state has no record of it. Records of containers

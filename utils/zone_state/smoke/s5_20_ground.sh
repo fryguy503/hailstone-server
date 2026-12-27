@@ -23,7 +23,7 @@ rule="ruleset_id=1 AND rule_name='ZoneState:PersistGroundItems'"
 read -r scripts own zid < <(fill zs_items_check.sql | content)
 [[ $scripts -gt 0 && $own == 0 && $zid =~ ^[1-9][0-9]*$ && $(rows) == 0 ]]
 ctl --json cluster | jq -e '[.hosts[] | select(.connected)] | length == 2 and all(.[]; .zones == [])' >/dev/null
-[[ $(echo "SELECT COUNT(*) FROM character_data c WHERE c.name='$4' AND NOT EXISTS
+[[ $(echo "SELECT COUNT(*) FROM characters c WHERE c.name='$4' AND NOT EXISTS
  (SELECT 1 FROM inventory i WHERE i.character_id=c.id AND (i.item_id=$item OR i.slot_id=33))" | player) == 1 ]]
 old=$(echo "SELECT rule_value FROM rule_values WHERE $rule" | player)
 [[ $old == false || $old == true ]]

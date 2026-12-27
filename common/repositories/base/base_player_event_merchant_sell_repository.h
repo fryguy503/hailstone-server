@@ -146,7 +146,7 @@ public:
 
 	static PlayerEventMerchantSell GetPlayerEventMerchantSell(
 		const std::vector<PlayerEventMerchantSell> &player_event_merchant_sells,
-		int player_event_merchant_sell_id
+		uint64_t player_event_merchant_sell_id
 	)
 	{
 		for (auto &player_event_merchant_sell : player_event_merchant_sells) {
@@ -160,7 +160,7 @@ public:
 
 	static PlayerEventMerchantSell FindOne(
 		Database& db,
-		int player_event_merchant_sell_id
+		uint64_t player_event_merchant_sell_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -197,7 +197,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_merchant_sell_id
+		uint64_t player_event_merchant_sell_id
 	)
 	{
 		auto results = db.QueryDatabase(

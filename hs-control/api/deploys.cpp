@@ -24,12 +24,12 @@
 //   POST source/branch            deploy.run   {branch}: switch a clean configured checkout to an existing local ref
 //   POST source/build             deploy.run   {sha, jobs?, clean?}: build the verified clean HEAD commit via
 //                                              utils/release/hs-release (jobs: integer 1..64, clean: boolean)
-//   GET  releases/{sha}           deploy.read  one release.json and its hs_releases row
+//   GET  releases/{sha}           deploy.read  one release.json and its releases row
 //   POST releases/{sha}/verify    deploy.run   release.fetch on every node: files and signature checked there
 //   POST deploys                  deploy.run   {sha, from?, zones_only, one_way, cold_ok, drop_caps, canary?, dry_run,
 //                                              hold_publishes?, canary_minutes?, mode?}: the plan (4.7) and the stage
-//                                              (release.fetch on every node). With dry_run both are recorded in hs_deploys
-//                                              / hs_deploy_steps (state planned). Without it (slice D5-6b) a plan that
+//                                              (release.fetch on every node). With dry_run both are recorded in deployments
+//                                              / deployment_steps (state planned). Without it (slice D5-6b) a plan that
 //                                              can start and a stage that passed start the deploy: its row (active) and
 //                                              the run (hs-control/deploy_run.h) through the canary; 202 with its id. 409
 //                                              when a deploy or a host roll runs, the plan cannot start, or the stage failed
@@ -412,7 +412,7 @@ void RegisterReleases(http::Router& router, Services& s)
 		json head{{"current", committed.empty() ? json(nullptr) : json(committed)},
 			{"rollback", rollback.empty() ? json(nullptr) : json(rollback)},
 			{"this", ThisReleaseName().empty() ? json(nullptr) : json(ThisReleaseName())}, {"running", running}};
-		// hs_releases is the list of releases hs-control knows: refreshed here (worker), and its rows joined in
+		// releases is the list of releases hs-control knows: refreshed here (worker), and its rows joined in
 		s.workers.Then<json>(s.loop, [manifests, committed, rollback](WorkerContext& ctx) -> json {
 			if (!ctx.connected) {
 				return json::object();
@@ -421,7 +421,7 @@ void RegisterReleases(http::Router& router, Services& s)
 				std::string error;
 				const auto  state = name == committed ? "current" : name == rollback ? "rollback" : "present";
 				if (!dp::SaveRelease(ctx.db, name, m, state, error)) {
-					LogWarning("hs_releases row [{}] not written: {}", name, error);
+					LogWarning("releases row [{}] not written: {}", name, error);
 				}
 			}
 			return dp::ReleaseRows(ctx.db);
@@ -486,7 +486,7 @@ void RegisterReleases(http::Router& router, Services& s)
 			s.workers.Run([name, m, ok, nodes, state](WorkerContext& ctx) {
 				std::string error;
 				if (!ctx.connected || !dp::SaveRelease(ctx.db, name, m, state, error) || !dp::MarkVerified(ctx.db, name, ok, nodes, error)) {
-					LogWarning("hs_releases row [{}] not updated: {}", name, ctx.connected ? error : "no database");
+					LogWarning("releases row [{}] not updated: {}", name, ctx.connected ? error : "no database");
 				}
 			});
 			LogInfo("Release [{}] verified on {} node(s): {}", name, nodes.size(), ok ? "ok" : "failed");
@@ -563,7 +563,7 @@ void Finish(Services& s, const Request& req, Reply reply, std::shared_ptr<PlanIn
 				const auto  name  = m->value("release", std::string());
 				const auto  state = name == committed ? "current" : name == rollback ? "rollback" : "present";
 				if (!dp::SaveRelease(ctx.db, name, *m, state, why)) {
-					LogWarning("hs_releases row not written: {}", why);
+					LogWarning("releases row not written: {}", why);
 				}
 			}
 			if (!nodes.empty()) {
@@ -676,7 +676,7 @@ void FinishStart(Services& s, const Request& req, Reply reply, std::shared_ptr<P
 				const auto  name  = m->value("release", std::string());
 				const auto  state = name == committed ? "current" : name == rollback ? "rollback" : "present";
 				if (!dp::SaveRelease(ctx.db, name, *m, state, why)) {
-					LogWarning("hs_releases row not written: {}", why);
+					LogWarning("releases row not written: {}", why);
 				}
 			}
 			std::string why;

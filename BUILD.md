@@ -26,7 +26,9 @@ Run those separately with a disposable schema. See [the test host template](util
 
 The default build writes server programs to `build/bin`. A running installation
 also needs its own database, configuration, game data, maps and quests.
-See [database setup](docs/server/databases.md) and the
+Use the [version 1 importer](docs/server/database-conversion.md) on an isolated restore
+before connecting these binaries. A stock EQEmu or older Hailstone database cannot boot
+this build. See [database setup](docs/server/databases.md) and the
 [cutover runbook](docs/server/runbook-cutover.md) before deploying.
 
 ## Architecture coverage

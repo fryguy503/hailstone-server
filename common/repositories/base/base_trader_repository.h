@@ -170,7 +170,7 @@ public:
 
 	static Trader GetTrader(
 		const std::vector<Trader> &traders,
-		int trader_id
+		uint64_t trader_id
 	)
 	{
 		for (auto &trader : traders) {
@@ -184,7 +184,7 @@ public:
 
 	static Trader FindOne(
 		Database& db,
-		int trader_id
+		uint64_t trader_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -227,7 +227,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int trader_id
+		uint64_t trader_id
 	)
 	{
 		auto results = db.QueryDatabase(

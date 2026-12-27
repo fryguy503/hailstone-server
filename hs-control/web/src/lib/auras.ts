@@ -17,8 +17,8 @@ export const auraHints: Record<string, string> = {
 };
 
 export const auraReferences = [
-	{ field: 'type', table: 'spells_new', label: 'Aura spell' },
-	{ field: 'spell_id', table: 'spells_new', label: 'Effect spell' },
+	{ field: 'type', table: 'spells', label: 'Aura spell' },
+	{ field: 'spell_id', table: 'spells', label: 'Effect spell' },
 	{ field: 'npc_type', table: 'npc_types', label: 'NPC' },
 ] as const;
 

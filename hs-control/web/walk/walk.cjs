@@ -2322,7 +2322,7 @@ async function checkMerchants(page, access, cancel) {
 			ok('Merchant access is checked before querying lists or inventory', !searches.length && !previews.length);
 			return;
 		}
-		await page.goto(BASE + '/#/content/merchantlist');
+		await page.goto(BASE + '/#/content/merchant_stock');
 		await link('Merchant lists').click();
 		await button('Preview #4001').waitFor();
 		ok('Merchant lists include unassigned inventories without preloading slots',
@@ -2334,7 +2334,7 @@ async function checkMerchants(page, access, cancel) {
 		ok('Merchant preview resolves the shared NPCs, prices, restrictions and exact slot key',
 			previews[0] === '4001' && text.includes('fixture_sentry_1') && text.includes('Flour') &&
 			text.includes('1 pp 2 gp 3 sp 4 cp') && text.includes('Level 12+') && text.includes('Probability 70%') &&
-			text.includes('Required flags winter') && await slot.getAttribute('href') === '#/content/merchantlist/row?key=' +
+			text.includes('Required flags winter') && await slot.getAttribute('href') === '#/content/merchant_stock/row?key=' +
 				encodeURIComponent('{"merchantid":"4001","slot":"1"}'));
 		if (access === 'reader') {
 			ok('Merchant reader cannot add, move or remove inventory',
@@ -2406,7 +2406,7 @@ async function checkMerchants(page, access, cancel) {
 		await main.getByText(/inserts this row/).waitFor();
 		const add = writes[0].postDataJSON();
 		ok('Merchant item picker inserts the chosen item in the active draft',
-			writes.length === 1 && add.table === 'merchantlist' && add.op === 'insert' &&
+			writes.length === 1 && add.table === 'merchant_stock' && add.op === 'insert' &&
 			add.key.merchantid === '4001' && add.key.slot === '3' && add.row.item === '503' && add.row.probability === '90' && add.row.classes_required === '65534');
 		await open();
 		const draft = await page.evaluate(() => sessionStorage.getItem('hs-control.draft'));
@@ -2444,7 +2444,7 @@ async function checkMerchants(page, access, cancel) {
 			swapped[0].row.alt_currency_cost === '8' && swapped[1].row.content_flags === '');
 		const removed = await stageRows('Remove merchant list');
 		ok('Removing a merchant stages only published slot deletions without publishing',
-			removed.every((r, i) => r.table === 'merchantlist' && r.op === 'delete' && r.base_hash &&
+			removed.every((r, i) => r.table === 'merchant_stock' && r.op === 'delete' && r.base_hash &&
 				r.key.merchantid === '4001' && r.key.slot === String(i + 1)) && writes.length === 7 && writes[2].url() !== writes[5].url());
 		await slot.click();
 		await rowField('level_required').fill('9');
@@ -2461,7 +2461,7 @@ async function checkMerchants(page, access, cancel) {
 		await main.getByText(/inserts this row/).waitFor();
 		const first = writes.at(-1).postDataJSON();
 		ok('Creating the first slot defines a new inventory without assigning it to any NPC',
-			writes.length === 9 && writes.at(-1).url() === writes[0].url() && first.table === 'merchantlist' &&
+			writes.length === 9 && writes.at(-1).url() === writes[0].url() && first.table === 'merchant_stock' &&
 			first.op === 'insert' && first.key.merchantid === '4027' && first.key.slot === '1' && first.row.item === '501');
 	} finally {
 		page.off('request', collect);
@@ -2537,7 +2537,7 @@ async function checkNpcAssignments(page, editable) {
 				params.get('q') === query && params.get('offset') === '0' && await formValue(column) === id);
 		}
 		ok('NPC assignment links follow the local choices before saving',
-			await link('Merchant inventory').getAttribute('href') === '#/content/merchantlist?merchantid=4026' &&
+			await link('Merchant inventory').getAttribute('href') === '#/content/merchant_stock?merchantid=4026' &&
 			await link('Faction entries').getAttribute('href') === '#/content/npc_faction_entries?npc_faction_id=601' &&
 			await link('Faction editor').getAttribute('href') === '#/factions?mode=npc&id=601' &&
 			await link('Alternate currency').getAttribute('href') === '#/content/alternate_currency/row?key=' + encodeURIComponent('{"id":"91"}') &&
@@ -7816,7 +7816,7 @@ async function checkTools(page) {
 		await page.locator('main summary').filter({ hasText: 'Cedar ward' }).click();
 		const spellLink = page.getByRole('link', { name: 'Open spell #6501', exact: true });
 		ok('mercenary directory links resolved spells for content readers',
-			await spellLink.getAttribute('href') === '#/content/spells_new/row?key=' + encodeURIComponent(JSON.stringify({ id: '6501' })));
+			await spellLink.getAttribute('href') === '#/content/spells/row?key=' + encodeURIComponent(JSON.stringify({ id: '6501' })));
 		await checkMercenaryHistory(page);
 		await checkMercenaryCreate(page);
 		await page.getByRole('button', { name: 'Alder #81', exact: true }).click();
@@ -8061,7 +8061,7 @@ async function checkTools(page) {
 		ok('an unknown key is saved with a warning', true);
 		await shot('policy');
 		// spells: running buffs
-		await page.goto(BASE + '/#/content/spells_new/row?key=' + encodeURIComponent('{"id":"3"}'));
+		await page.goto(BASE + '/#/content/spells/row?key=' + encodeURIComponent('{"id":"3"}'));
 		await page.waitForSelector('[data-testid=buff-note]');
 		ok('a spell row says it affects running buffs', true);
 		await checkClientImport(page, true);

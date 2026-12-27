@@ -3,7 +3,7 @@
 	import { errorText } from '../lib/format';
 	import type { ContentPage } from '../lib/api-types';
 
-	let { table, pick, label }: { table: 'items' | 'spells_new' | 'npc_types'; label?: string; pick: (id: string) => void } = $props();
+	let { table, pick, label }: { table: 'items' | 'spells' | 'npc_types'; label?: string; pick: (id: string) => void } = $props();
 	const noun = $derived(label ?? (table === 'items' ? 'Item' : table === 'npc_types' ? 'NPC' : 'Spell'));
 	let query = $state('');
 	let result = $state<Promise<ContentPage> | null>(null);

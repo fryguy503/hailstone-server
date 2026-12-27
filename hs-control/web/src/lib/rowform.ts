@@ -115,7 +115,7 @@ export function fieldProblems(t: TableDesc, values: RowValues, mode: Mode): Reco
 		: t.name === 'bot_spells_entries' ? botSpellProblems(values)
 		: t.name === 'npc_emotes' ? emoteProblems(values)
 		: t.name === 'npc_spells_entries' ? npcSpellProblems(values)
-		: t.name === 'merchantlist' ? merchantProblems(values)
+		: t.name === 'merchant_stock' ? merchantProblems(values)
 		: lootTables.includes(t.name) ? lootProblems(t.name, values)
 		: t.name === 'npc_spells' && Number(values.id) > 0 && Number(values.parent_list) === Number(values.id)
 			? { parent_list: 'A list cannot be its own parent.' }
@@ -258,7 +258,7 @@ export function liveText(t: TableDesc): string {
 
 /** Spells: running buffs keep the data they were cast with (content-registry.md R7, owner's answer 15 A). */
 export function buffNote(t: TableDesc): string {
-	return t.name === 'spells_new'
+	return t.name === 'spells'
 		? 'Affects running buffs: buffs already on players keep the data they were cast with until they fade (or the player leaves the zone); new casts use the new data.'
 		: '';
 }

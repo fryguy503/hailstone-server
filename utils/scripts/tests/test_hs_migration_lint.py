@@ -210,7 +210,9 @@ class RealTreeTest(unittest.TestCase):
         self.assertEqual(code, 0, text)
 
     def test_real_constants(self):
-        entries = ML.load_entries(ROOT, ["custom"], None)
+        active = ML.load_entries(ROOT, ["custom"], None)
+        self.assertEqual(active[0].description, "hailstone_v1_baseline")
+        entries = ML.parse_manifest(ROOT / "utils/db/legacy/database_update_manifest_custom.h", "custom", ROOT)
         by = {e.sql_from: e for e in entries if e.sql_from}
         self.assertIn("hs::counters::kCreateSql", by)
         self.assertIn("CREATE TABLE IF NOT EXISTS `hs_counters`", by["hs::counters::kCreateSql"].sql)

@@ -30,7 +30,7 @@ public:
 	virtual bool ReferencedNames(std::set<std::string>& out, bool& known, std::string& error) = 0;
 };
 
-// Lookups in the content database: items, faction_list, spells_new, tasks, npc_types, quest_scripts.
+// Lookups in the content database: items, faction_list, spells, tasks, npc_types, quest_scripts.
 class DbRefLookup : public RefLookup {
 public:
 	explicit DbRefLookup(Database& db) : db_(db) {}

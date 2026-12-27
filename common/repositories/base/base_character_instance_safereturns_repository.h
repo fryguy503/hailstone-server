@@ -94,7 +94,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_instance_safereturns");
+		return std::string("instance_safe_returns");
 	}
 
 	static std::string BaseSelect()

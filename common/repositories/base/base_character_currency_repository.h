@@ -118,7 +118,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_currency");
+		return std::string("currency");
 	}
 
 	static std::string BaseSelect()

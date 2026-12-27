@@ -88,7 +88,7 @@ int UCSDatabase::FindAccount(const char *characterName, Client *client)
 
 	client->ClearCharacters();
 	std::string query   = StringFormat(
-		"SELECT `id`, `account_id`, `level` FROM `character_data` WHERE `name` = '%s' LIMIT 1",
+		"SELECT `id`, `account_id`, `level` FROM `characters` WHERE `name` = '%s' LIMIT 1",
 		characterName
 	);
 	auto        results = QueryDatabase(query);
@@ -109,7 +109,7 @@ int UCSDatabase::FindAccount(const char *characterName, Client *client)
 	LogInfo("Account ID for [{}] is [{}]", characterName, accountID);
 
 	query = StringFormat(
-		"SELECT `id`, `name`, `level` FROM `character_data` "
+		"SELECT `id`, `name`, `level` FROM `characters` "
 		"WHERE `account_id` = %i AND `name` != '%s' AND deleted_at is NULL",
 		accountID, characterName
 	);
@@ -129,7 +129,7 @@ bool UCSDatabase::VerifyMailKey(const std::string& characterName, int IPAddress,
 {
 
 	std::string query = StringFormat(
-		"SELECT `mailkey` FROM `character_data` WHERE `name`='%s' LIMIT 1",
+		"SELECT `mailkey` FROM `characters` WHERE `name`='%s' LIMIT 1",
 		characterName.c_str()
 	);
 
@@ -165,7 +165,7 @@ int UCSDatabase::FindCharacter(const char *characterName)
 {
 	char        *safeCharName = RemoveApostrophes(characterName);
 	std::string query         = StringFormat(
-		"SELECT `id` FROM `character_data` WHERE `name`='%s' LIMIT 1",
+		"SELECT `id` FROM `characters` WHERE `name`='%s' LIMIT 1",
 		safeCharName
 	);
 	auto        results       = QueryDatabase(query);

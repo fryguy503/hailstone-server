@@ -17,9 +17,9 @@ describe('router.ts', () => {
 	it('parses the content pages (slice M8)', () => {
 		expect(parseHash('#/content').name).toBe('content');
 		expect(parseHash('#/content/npc_types?q=guard')).toEqual({ name: 'table', params: { table: 'npc_types' }, query: { q: 'guard' } });
-		const row = parseHash(href('/content/spells_new/row', { key: JSON.stringify({ id: '3' }) }));
+		const row = parseHash(href('/content/spells/row', { key: JSON.stringify({ id: '3' }) }));
 		expect(row.name).toBe('row');
-		expect(row.params).toEqual({ table: 'spells_new' });
+		expect(row.params).toEqual({ table: 'spells' });
 		expect(JSON.parse(row.query.key)).toEqual({ id: '3' });
 		expect(parseHash('#/content/bad-name').name).toBe('notfound');
 		expect(parseHash('#/policy?changeset=4').query).toEqual({ changeset: '4' });

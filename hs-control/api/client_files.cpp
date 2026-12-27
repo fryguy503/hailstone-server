@@ -20,7 +20,7 @@ struct Export {
 // ordering and must identify a single record in a legacy file.
 std::optional<Export> Format(const std::string& type)
 {
-	if (type == "spells") return Export{"spells_us.txt", "spells_new", BaseSpellsNewRepository::Columns(), 1};
+	if (type == "spells") return Export{"spells_us.txt", "spells", BaseSpellsNewRepository::Columns(), 1};
 	if (type == "basedata") return Export{"BaseData.txt", "base_data", BaseBaseDataRepository::Columns(), 2};
 	if (type == "dbstring") return Export{"dbstr_us.txt", "db_str", BaseDbStrRepository::Columns(), 2};
 	if (type == "skills") return Export{"SkillCaps.txt", "skill_caps", {"class_id", "skill_id", "level", "cap", "class_"}, 3};

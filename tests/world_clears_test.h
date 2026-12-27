@@ -225,7 +225,7 @@ private:
 		TEST_ASSERT(groups && leaders && raids && guild && trader && buyer);
 		// no merchant clear: a cold start only
 		for (const auto& s : sql) {
-			TEST_ASSERT(!Has(s, "merchantlist_temp"));
+			TEST_ASSERT(!Has(s, "merchant_resale_stock"));
 		}
 
 		// reported characters: in chunks of 1000
@@ -443,7 +443,7 @@ private:
 		i.slot = 4;
 		auto s = hs::warm::IntentSql(i, 42, "Tester");
 		TEST_ASSERT_EQUALS(s.size(), size_t{1});
-		TEST_ASSERT(Has(s[0], "JOIN `character_bind` b ON b.`id` = cd.`id` AND b.`slot` = 4"));
+		TEST_ASSERT(Has(s[0], "JOIN `bind_points` b ON b.`id` = cd.`id` AND b.`slot` = 4"));
 		TEST_ASSERT(Has(s[0], "cd.`zone_instance` = b.`instance_id`"));
 		TEST_ASSERT(Has(s[0], "WHERE cd.`id` = 42"));
 		i.kind    = Kind::Zone;
@@ -548,7 +548,7 @@ private:
 	}
 };
 
-// Against MariaDB in a test schema (utils/world_ha/smoke/w5_4b_db.sh makes it, with character_data and character_bind
+// Against MariaDB in a test schema (utils/world_ha/smoke/w5_4b_db.sh makes it, with characters and bind_points
 // copied empty from the player schema). Registered after DbUnitFenceLiveTest: it drops and makes hs_holders and
 // hs_character_online again with every column it needs, and drops its tables at the end.
 class WorldClearsLiveTest : public Test::Suite {
@@ -812,12 +812,12 @@ private:
 		auto none = hs::warm::ReadLease(db, 7, 15);
 		TEST_ASSERT(!none.error && !none.row);
 
-		// the zone's save keeps world's mail key; the intents move the character (character_data and character_bind are
+		// the zone's save keeps world's mail key; the intents move the character (characters and bind_points are
 		// the player schema's, copied empty by the script)
 		if (db.One("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN "
-			"('character_data', 'character_bind')") == "2") {
-			db.Run("DELETE FROM character_data WHERE id = 990001");
-			db.Run("DELETE FROM character_bind WHERE id = 990001");
+			"('characters', 'bind_points')") == "2") {
+			db.Run("DELETE FROM characters WHERE id = 990001");
+			db.Run("DELETE FROM bind_points WHERE id = 990001");
 			auto e      = CharacterDataRepository::NewEntity();
 			e.id        = 990001;
 			e.name      = "Wfourbtest";
@@ -825,17 +825,17 @@ private:
 			e.mailkey   = "OLDKEY";
 			e.level     = 10;
 			TEST_ASSERT(CharacterDataRepository::SaveKeepingMailKey(db, e)); // a new row: written with its key
-			TEST_ASSERT_EQUALS(db.One("SELECT mailkey FROM character_data WHERE id = 990001"), std::string("OLDKEY"));
+			TEST_ASSERT_EQUALS(db.One("SELECT mailkey FROM characters WHERE id = 990001"), std::string("OLDKEY"));
 			db.SetMailKey(990001, 0, 0xABCD); // world at OP_EnterWorld
-			const auto world_key = db.One("SELECT mailkey FROM character_data WHERE id = 990001");
+			const auto world_key = db.One("SELECT mailkey FROM characters WHERE id = 990001");
 			TEST_ASSERT(world_key != "OLDKEY" && world_key.find("ABCD") != std::string::npos);
 			e.level = 11; // the old session's last save, still holding the old key
 			TEST_ASSERT(CharacterDataRepository::SaveKeepingMailKey(db, e));
-			TEST_ASSERT_EQUALS(db.One("SELECT level FROM character_data WHERE id = 990001"), std::string("11"));
-			TEST_ASSERT_EQUALS(db.One("SELECT mailkey FROM character_data WHERE id = 990001"), world_key);
+			TEST_ASSERT_EQUALS(db.One("SELECT level FROM characters WHERE id = 990001"), std::string("11"));
+			TEST_ASSERT_EQUALS(db.One("SELECT mailkey FROM characters WHERE id = 990001"), world_key);
 			TEST_ASSERT(CharacterDataRepository::SaveKeepingMailKey(db, e)); // nothing changed: still a success
 
-			TEST_ASSERT(db.Run("INSERT INTO character_bind (id, slot, zone_id, instance_id, x, y, z, heading) VALUES "
+			TEST_ASSERT(db.Run("INSERT INTO bind_points (id, slot, zone_id, instance_id, x, y, z, heading) VALUES "
 				"(990001, 4, 29, 0, 10, 20, 30, 64)"));
 			TEST_ASSERT(db.One(hs::warm::BindReadSql(990001, 4)) == "29");
 			hs::warm::Intent home;
@@ -851,15 +851,15 @@ private:
 				}
 			}
 			TEST_ASSERT(db.All(intent_sql));
-			TEST_ASSERT_EQUALS(db.One("SELECT CONCAT(zone_id, ',', ROUND(x), ',', ROUND(y), ',', ingame) FROM character_data "
+			TEST_ASSERT_EQUALS(db.One("SELECT CONCAT(zone_id, ',', ROUND(x), ',', ROUND(y), ',', ingame) FROM characters "
 				"WHERE id = 990001"), std::string("29,10,20,1"));
 			TEST_ASSERT_EQUALS(db.One("SELECT COUNT(*) FROM group_id WHERE character_id = 990001"), std::string("0"));
-			TEST_ASSERT_EQUALS(db.One("SELECT mailkey FROM character_data WHERE id = 990001"), world_key);
-			db.Run("DELETE FROM character_data WHERE id = 990001");
-			db.Run("DELETE FROM character_bind WHERE id = 990001");
+			TEST_ASSERT_EQUALS(db.One("SELECT mailkey FROM characters WHERE id = 990001"), world_key);
+			db.Run("DELETE FROM characters WHERE id = 990001");
+			db.Run("DELETE FROM bind_points WHERE id = 990001");
 		}
 		else {
-			std::printf("WorldClearsLiveTest: character_data/character_bind not in the test schema: mail key and intent "
+			std::printf("WorldClearsLiveTest: characters/bind_points not in the test schema: mail key and intent "
 			            "checks skipped\n");
 		}
 

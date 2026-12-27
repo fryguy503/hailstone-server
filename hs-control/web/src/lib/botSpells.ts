@@ -67,7 +67,7 @@ export function previewBotSpells(list: string, parent: string, published: Conten
 		spell_name:row.spell_name, spell_mana:row.spell_mana, spell_recast:row.spell_recast,
 	}]));
 	for (const change of changes) {
-		if (change.table === 'spells_new') {
+		if (change.table === 'spells') {
 			const key = Number(change.key.id);
 			const data = change.after;
 			if (!data) spells.delete(key);

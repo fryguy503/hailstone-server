@@ -313,7 +313,7 @@ Verdict Reclaim(Renewer& renewer, uint64 id, const Renewer::ConnectFn& connect, 
 
 // The calling thread runs this zone now (0, 0: none). The zone sets it when it takes its zone and clears it at its end.
 void SetThreadZone(uint32 zone_id, uint32 instance_id);
-// A zone-owned table (zone-state.md 9.2: hs_ground_items, object_contents, respawn_times, merchantlist_temp, spawn
+// A zone-owned table (zone-state.md 9.2: hs_ground_items, world_container_items, respawn_times, merchant_resale_stock, spawn
 // conditions, zone_state_spawns; hs_zone_effects adds its own zone) is written now: the thread's zone is a participant
 // of the open unit (hs::db::AddZoneParticipant), fenced at commit. Nothing without a zone or a unit.
 void TouchZoneTables();

@@ -11,6 +11,9 @@ class ContentSplit(unittest.TestCase):
                                      'respawn_times', 'faction_values', 'hs_migrations_applied'}
 
     def test_role_boundaries(self):
+        self.assertTrue({'merchantlist', 'merc_inventory', 'spells_new'} <= self.tables)
+        self.assertTrue(self.tables.isdisjoint({'merchant_stock', 'merc_equipment_templates', 'merchantlist_temp',
+                                                'merchant_resale_stock', 'sharedbank', 'world_container_items'}))
         self.assertTrue({'find_locations', 'first_use_alerts', 'hs_content_feed', 'hs_quest_rule',
                          'hs_change_sets', 'quest_scripts', 'merc_types', 'bot_spells_entries',
                          'bot_starting_items', 'shroud_progressions', 'shroud_branches', 'shroud_templates',

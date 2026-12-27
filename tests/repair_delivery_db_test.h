@@ -10,7 +10,7 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 	const auto sql = [&](const char* statement) {
 		return ctx.db.QueryDatabase(statement).Success();
 	};
-	Check(sql("CREATE TABLE IF NOT EXISTS character_parcels("
+	Check(sql("CREATE TABLE IF NOT EXISTS parcel_deliveries("
 	          "id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,char_id INT UNSIGNED NOT NULL DEFAULT 0,"
 	          "item_id INT UNSIGNED NOT NULL DEFAULT 0,aug_slot_1 INT UNSIGNED NOT NULL DEFAULT 0,"
 	          "aug_slot_2 INT UNSIGNED NOT NULL DEFAULT 0,aug_slot_3 INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -56,7 +56,7 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 		return e;
 	};
 	const auto parcel = [&](const TestJson& input) {
-		return hs::control::api::RepairParcel(ctx, input, entry("repair.parcel.send", "character_parcels"));
+		return hs::control::api::RepairParcel(ctx, input, entry("repair.parcel.send", "parcel_deliveries"));
 	};
 	const auto mail = [&](const TestJson& input, const std::string& short_name = "fixture") {
 		return hs::control::api::RepairMail(ctx, input, entry("repair.mail.send", "mail"), short_name);
@@ -66,7 +66,7 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 		Check(result.Success() && result.RowCount() == 1 && result.begin()[0], "repair count query");
 		return std::string(result.begin()[0]);
 	};
-	const auto parcelRows = [&] { return one("SELECT COUNT(*) FROM character_parcels WHERE char_id=1"); };
+	const auto parcelRows = [&] { return one("SELECT COUNT(*) FROM parcel_deliveries WHERE char_id=1"); };
 	const auto mailRows = [&] { return one("SELECT COUNT(*) FROM mail WHERE charid=1"); };
 	const auto auditRows = [&](const char* action, const char* result) {
 		return one(fmt::format("SELECT COUNT(*) FROM hs_audit_log WHERE action='{}' AND result='{}'", action, result));
@@ -109,7 +109,7 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 		      body.at("parcel_id").get<uint64_t>() > 0, "stackable parcel answer");
 		auto row = ctx.db.QueryDatabase(
 			"SELECT id,item_id,quantity,from_name,note,aug_slot_1,evolve_amount,sent_date IS NOT NULL "
-			"FROM character_parcels WHERE char_id=1 AND slot_id=1");
+			"FROM parcel_deliveries WHERE char_id=1 AND slot_id=1");
 		Check(row.Success() && row.RowCount() == 1 && std::string(row.begin()[1]) == "910001" &&
 		      std::string(row.begin()[2]) == "3" && std::string(row.begin()[3]) == "Support" &&
 		      std::string(row.begin()[4]) == "replacement" && std::string(row.begin()[5]) == "0" &&
@@ -150,11 +150,11 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 		const auto body = TestJson::parse(parcel(input).body);
 		Check(body.at("slot_id") == 5 && body.at("item_id") == 99990 && body.at("quantity") == 2000,
 			"send platinum money parcel");
-		Check(one("SELECT quantity FROM character_parcels WHERE char_id=1 AND slot_id=5") == "2000",
+		Check(one("SELECT quantity FROM parcel_deliveries WHERE char_id=1 AND slot_id=5") == "2000",
 			"platinum stored as copper");
 	}
 	// The next free slot is the smallest unused one, as in the zone.
-	Check(sql("DELETE FROM character_parcels WHERE char_id=1 AND slot_id=2"), "free parcel slot 2");
+	Check(sql("DELETE FROM parcel_deliveries WHERE char_id=1 AND slot_id=2"), "free parcel slot 2");
 	{
 		auto input = baseParcel();
 		input["item_id"] = 910003;
@@ -257,7 +257,7 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 	Check(sql("DELETE FROM rule_values WHERE rule_name='Parcel:ParcelMaxItems'"), "clear parcel limit rule");
 	// A racing insert that takes the chosen slot is a 409 "try again", and rolls back.
 	Check(sql("DROP TRIGGER IF EXISTS repair_delivery_duplicate") &&
-	      sql("CREATE TRIGGER repair_delivery_duplicate BEFORE INSERT ON character_parcels FOR EACH ROW "
+	      sql("CREATE TRIGGER repair_delivery_duplicate BEFORE INSERT ON parcel_deliveries FOR EACH ROW "
 	          "SIGNAL SQLSTATE '23000' SET MESSAGE_TEXT='Duplicate entry for key data_constraint'"),
 		"seed duplicate parcel slot");
 	{
@@ -368,8 +368,8 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 	Check(sql("RENAME TABLE repair_items_saved TO items"), "restore the items table");
 
 	// Clean up everything this test added, leaving the fixture as it was found.
-	Check(sql("DELETE FROM character_parcels WHERE char_id=1"), "clean repair parcels");
-	Check(sql("DROP TABLE character_parcels"), "drop repair parcel table");
+	Check(sql("DELETE FROM parcel_deliveries WHERE char_id=1"), "clean repair parcels");
+	Check(sql("DROP TABLE parcel_deliveries"), "drop repair parcel table");
 	Check(sql("DROP TABLE mail"), "drop repair mail table");
 	Check(sql("DROP TABLE hs_content_feed"), "drop repair content feed table");
 	Check(sql("DELETE FROM items WHERE id IN (910001,910002,910003,99990)"), "clean repair items");

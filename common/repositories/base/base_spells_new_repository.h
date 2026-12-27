@@ -778,7 +778,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("spells_new");
+		return std::string("spells");
 	}
 
 	static std::string BaseSelect()

@@ -282,6 +282,7 @@ CheckResult CheckGame(const Privileges& p)
 	for (const auto& t : GameTables()) {
 		need_dml(t, "kLogs");
 	}
+	logs.insert(ExternalLogs().begin(), ExternalLogs().end());
 	for (const auto& t : p.existing) {
 		if (!logs.count(t)) {
 			need_dml(t, "in the logs schema, not in kLogs");

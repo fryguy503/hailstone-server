@@ -17,6 +17,7 @@
 */
 #pragma once
 
+#include <iosfwd>
 #include <string>
 
 class DatabaseDumpService {
@@ -75,6 +76,8 @@ private:
 	std::string dump_path;
 	std::string dump_file_name;
 
+	bool ContentOnly() const;
+	bool DumpV1(const std::string& options, const std::string& tables, std::ostream& output);
 	bool IsMySQLInstalled();
 	std::string GetMySQLVersion();
 	std::string GetBaseMySQLDumpCommand();

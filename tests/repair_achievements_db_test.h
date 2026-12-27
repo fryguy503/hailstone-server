@@ -29,14 +29,14 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	           "description VARCHAR(255) NOT NULL DEFAULT '',"
 	           "PRIMARY KEY (achievement_id, component_type, component_id)) ENGINE=InnoDB"),
 		"repair achievement_components content table");
-	Check(sql("CREATE TABLE IF NOT EXISTS character_achievements("
+	Check(sql("CREATE TABLE IF NOT EXISTS earned_achievements("
 	          "character_id INT UNSIGNED NOT NULL,"
 	          "achievement_id INT UNSIGNED NOT NULL,"
 	          "version INT UNSIGNED NOT NULL DEFAULT 0,"
 	          "completed_at INT UNSIGNED NOT NULL DEFAULT 0,"
 	          "PRIMARY KEY (character_id, achievement_id)) ENGINE=InnoDB"),
-		"repair character_achievements table");
-	Check(sql("CREATE TABLE IF NOT EXISTS character_achievement_rewards("
+		"repair earned_achievements table");
+	Check(sql("CREATE TABLE IF NOT EXISTS achievement_reward_claims("
 	          "character_id INT UNSIGNED NOT NULL,"
 	          "achievement_id INT UNSIGNED NOT NULL,"
 	          "reward_id BIGINT UNSIGNED NOT NULL,"
@@ -46,8 +46,8 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	          "last_attempt_at INT UNSIGNED NOT NULL DEFAULT 0,"
 	          "last_error VARCHAR(255) NOT NULL DEFAULT '',"
 	          "PRIMARY KEY (character_id, achievement_id, reward_id)) ENGINE=InnoDB"),
-		"repair character_achievement_rewards table");
-	Check(sql("CREATE TABLE IF NOT EXISTS character_achievement_reward_selections("
+		"repair achievement_reward_claims table");
+	Check(sql("CREATE TABLE IF NOT EXISTS achievement_reward_selections("
 	          "character_id INT UNSIGNED NOT NULL,"
 	          "achievement_id INT UNSIGNED NOT NULL,"
 	          "reward_set_id INT UNSIGNED NOT NULL,"
@@ -58,8 +58,8 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	          "last_attempt_at INT UNSIGNED NOT NULL DEFAULT 0,"
 	          "last_error VARCHAR(255) NOT NULL DEFAULT '',"
 	          "PRIMARY KEY (character_id, achievement_id, reward_set_id)) ENGINE=InnoDB"),
-		"repair character_achievement_reward_selections table");
-	Check(sql("CREATE TABLE IF NOT EXISTS character_achievement_pending_updates("
+		"repair achievement_reward_selections table");
+	Check(sql("CREATE TABLE IF NOT EXISTS achievement_pending_updates("
 	          "update_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
 	          "character_id INT UNSIGNED NOT NULL,"
 	          "source_target_type TINYINT UNSIGNED NOT NULL,"
@@ -75,7 +75,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	          "created_at INT UNSIGNED NOT NULL,"
 	          "last_attempt_at INT UNSIGNED NOT NULL DEFAULT 0,"
 	          "last_error VARCHAR(255) NOT NULL DEFAULT '') ENGINE=InnoDB"),
-		"repair character_achievement_pending_updates table");
+		"repair achievement_pending_updates table");
 
 	Check(csql("INSERT INTO achievements(id,name,version,enabled) VALUES"
 	           "(8101,'Active One',3,1),"
@@ -106,14 +106,14 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 		Check(result.Success() && result.RowCount() == 1 && result.begin()[0], "repair achievements query");
 		return std::string(result.begin()[0]);
 	};
-	const auto queuedRows = [&] { return one("SELECT COUNT(*) FROM character_achievement_pending_updates WHERE character_id=1"); };
+	const auto queuedRows = [&] { return one("SELECT COUNT(*) FROM achievement_pending_updates WHERE character_id=1"); };
 	const auto auditRows = [&](const char* action, const char* result) {
 		return one(fmt::format("SELECT COUNT(*) FROM hs_audit_log WHERE action='{}' AND result='{}'", action, result));
 	};
 
 	const auto callGrant = [&](const TestJson& input, bool online = false) {
 		return hs::control::api::RepairAchievementsGrant(
-			ctx, input, entry("repair.achievements.grant", "character_achievement_pending_updates"), 15, online);
+			ctx, input, entry("repair.achievements.grant", "achievement_pending_updates"), 15, online);
 	};
 	const auto refuseGrant = [&](const TestJson& input, int status, const char* label,
 	                             bool online = false, const char* audit_result = "denied") {
@@ -128,7 +128,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 
 	const auto callReward = [&](const TestJson& input, bool online = false) {
 		return hs::control::api::RepairAchievementsReward(
-			ctx, input, entry("repair.achievements.reward", "character_achievement_rewards"), 15, online);
+			ctx, input, entry("repair.achievements.reward", "achievement_reward_claims"), 15, online);
 	};
 	const auto refuseReward = [&](const TestJson& input, int status, const char* label,
 	                              bool online = false, const char* audit_result = "denied") {
@@ -141,7 +141,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 
 	const auto callSelection = [&](const TestJson& input, bool online = false) {
 		return hs::control::api::RepairAchievementsSelection(
-			ctx, input, entry("repair.achievements.selection", "character_achievement_reward_selections"), 15, online);
+			ctx, input, entry("repair.achievements.selection", "achievement_reward_selections"), 15, online);
 	};
 	const auto refuseSelection = [&](const TestJson& input, int status, const char* label,
 	                                 bool online = false, const char* audit_result = "denied") {
@@ -165,7 +165,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	}
 
 	// Seed completed achievement (8103) and one with missing definition (8999).
-	Check(sql("INSERT INTO character_achievements(character_id,achievement_id,version,completed_at) VALUES"
+	Check(sql("INSERT INTO earned_achievements(character_id,achievement_id,version,completed_at) VALUES"
 	          "(1,8103,1,1700000100),(1,8999,1,1700000200)"),
 		"seed completed achievements");
 
@@ -220,7 +220,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 		auto row = ctx.db.QueryDatabase(fmt::format(
 			"SELECT source_target_type,source_target_id,operation,achievement_id,component_type,"
 			"component_id,requested_value,`version`,status,attempt_count,created_at>0,last_attempt_at,last_error "
-			"FROM character_achievement_pending_updates WHERE update_id={}", uid));
+			"FROM achievement_pending_updates WHERE update_id={}", uid));
 		Check(row.Success() && row.RowCount() == 1 &&
 		      std::string(row.begin()[0]) == "0" && std::string(row.begin()[1]) == "1" &&
 		      std::string(row.begin()[2]) == "1" && std::string(row.begin()[3]) == "8101" &&
@@ -246,7 +246,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 		auto row = ctx.db.QueryDatabase(fmt::format(
 			"SELECT source_target_type,source_target_id,operation,achievement_id,component_type,"
 			"component_id,requested_value,`version`,status "
-			"FROM character_achievement_pending_updates WHERE update_id={}", uid));
+			"FROM achievement_pending_updates WHERE update_id={}", uid));
 		Check(row.Success() && row.RowCount() == 1 &&
 		      std::string(row.begin()[0]) == "0" && std::string(row.begin()[1]) == "1" &&
 		      std::string(row.begin()[2]) == "0" && std::string(row.begin()[3]) == "8101" &&
@@ -261,7 +261,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 		409, "grant refuses duplicate pending advance");
 
 	// --- POST repair/achievements/reward & selection reopening ---
-	Check(sql("INSERT INTO character_achievement_rewards"
+	Check(sql("INSERT INTO achievement_reward_claims"
 	          "(character_id,achievement_id,reward_id,status,attempt_count,granted_at,last_attempt_at,last_error) VALUES"
 	          "(1,8104,1001,0,1,0,1700000300,'ambiguous'),"
 	          "(1,8104,1002,0,1,0,1700000301,'ambiguous'),"
@@ -269,7 +269,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	          "(1,8104,1004,2,1,0,1700000303,'failed'),"
 	          "(1,8105,2001,0,1,0,1700000304,'interrupted')"),
 		"seed reward rows");
-	Check(sql("INSERT INTO character_achievement_reward_selections"
+	Check(sql("INSERT INTO achievement_reward_selections"
 	          "(character_id,achievement_id,reward_set_id,selected_option_id,status,attempt_count,claimed_at,last_attempt_at,last_error) VALUES"
 	          "(1,8104,50,7,3,1,0,1700000300,'ambiguous'),"
 	          "(1,8105,51,8,0,1,0,1700000304,'in flight'),"
@@ -314,7 +314,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	}
 	refuseReward({{"character", 1}, {"achievement_id", 8104}, {"reward_id", 1001}, {"outcome", "resend"}, {"reason", "online"}},
 		409, "reward refuses world-online character", true);
-	Check(one("SELECT status FROM character_achievement_rewards WHERE character_id=1 AND achievement_id=8104 AND reward_id=1001") == "0",
+	Check(one("SELECT status FROM achievement_reward_claims WHERE character_id=1 AND achievement_id=8104 AND reward_id=1001") == "0",
 		"online reward refusal wrote nothing");
 
 	// Selection refusal while status-0 rewards remain, plus online refusal.
@@ -326,7 +326,7 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	}
 	refuseSelection({{"character", 1}, {"achievement_id", 8104}, {"reward_set_id", 50}, {"reason", "online"}},
 		409, "selection refuses world-online character", true);
-	Check(one("SELECT status FROM character_achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "3",
+	Check(one("SELECT status FROM achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "3",
 		"online selection refusal wrote nothing");
 
 	// Settle first status-0 reward on 8104 as resend: sets status 2, last_error 'released by staff';
@@ -335,10 +335,10 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 		const auto res = callReward({{"character", 1}, {"achievement_id", 8104}, {"reward_id", 1001},
 			{"outcome", "resend"}, {"reason", "resend 1001"}});
 		Check(res.status == 200, "reward resend succeeds");
-		Check(one("SELECT status FROM character_achievement_rewards WHERE character_id=1 AND achievement_id=8104 AND reward_id=1001") == "2" &&
-		      one("SELECT last_error FROM character_achievement_rewards WHERE character_id=1 AND achievement_id=8104 AND reward_id=1001") == "released by staff",
+		Check(one("SELECT status FROM achievement_reward_claims WHERE character_id=1 AND achievement_id=8104 AND reward_id=1001") == "2" &&
+		      one("SELECT last_error FROM achievement_reward_claims WHERE character_id=1 AND achievement_id=8104 AND reward_id=1001") == "released by staff",
 			"reward resend updates status and last_error");
-		Check(one("SELECT status FROM character_achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "3",
+		Check(one("SELECT status FROM achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "3",
 			"selection stays status 3 while another status-0 reward remains");
 	}
 
@@ -348,11 +348,11 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 		const auto res = callReward({{"character", 1}, {"achievement_id", 8104}, {"reward_id", 1002},
 			{"outcome", "delivered"}, {"reason", "delivered 1002"}});
 		Check(res.status == 200, "reward delivered succeeds");
-		Check(one("SELECT status FROM character_achievement_rewards WHERE character_id=1 AND achievement_id=8104 AND reward_id=1002") == "1" &&
-		      one("SELECT granted_at>0 FROM character_achievement_rewards WHERE character_id=1 AND achievement_id=8104 AND reward_id=1002") == "1" &&
-		      one("SELECT last_error FROM character_achievement_rewards WHERE character_id=1 AND achievement_id=8104 AND reward_id=1002") == "",
+		Check(one("SELECT status FROM achievement_reward_claims WHERE character_id=1 AND achievement_id=8104 AND reward_id=1002") == "1" &&
+		      one("SELECT granted_at>0 FROM achievement_reward_claims WHERE character_id=1 AND achievement_id=8104 AND reward_id=1002") == "1" &&
+		      one("SELECT last_error FROM achievement_reward_claims WHERE character_id=1 AND achievement_id=8104 AND reward_id=1002") == "",
 			"reward delivered updates status, granted_at and last_error");
-		Check(one("SELECT status FROM character_achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "2",
+		Check(one("SELECT status FROM achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "2",
 			"status-3 selection reopened to status 2 when last status-0 reward settled");
 	}
 
@@ -361,13 +361,13 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 		const auto res = callReward({{"character", 1}, {"achievement_id", 8105}, {"reward_id", 2001},
 			{"outcome", "resend"}, {"reason", "release 2001"}});
 		Check(res.status == 200, "reward resend on 8105 succeeds");
-		Check(one("SELECT status FROM character_achievement_reward_selections WHERE character_id=1 AND achievement_id=8105 AND reward_set_id=51") == "2",
+		Check(one("SELECT status FROM achievement_reward_selections WHERE character_id=1 AND achievement_id=8105 AND reward_set_id=51") == "2",
 			"status-0 selection with selected_option_id <> 0 reopened to status 2");
 	}
 
 	// --- POST repair/achievements/selection ---
 	// Put selection 50 back to status 3 (with no status-0 rewards remaining on 8104) to test direct reopen.
-	Check(sql("UPDATE character_achievement_reward_selections SET status=3 WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50"),
+	Check(sql("UPDATE achievement_reward_selections SET status=3 WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50"),
 		"reset selection 50 to status 3");
 	refuseSelection({{"character", 1}, {"achievement_id", 8104}, {"reward_set_id", 50}, {"reason", "ok"}, {"extra", 1}},
 		400, "selection refuses unknown field");
@@ -393,15 +393,15 @@ inline void TestRepairAchievements(hs::control::WorkerContext& ctx)
 	{
 		const auto res = callSelection({{"character", 1}, {"achievement_id", 8104}, {"reward_set_id", 50}, {"reason", "reopen 50"}});
 		Check(res.status == 200, "selection reopen succeeds");
-		Check(one("SELECT status FROM character_achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "2",
+		Check(one("SELECT status FROM achievement_reward_selections WHERE character_id=1 AND achievement_id=8104 AND reward_set_id=50") == "2",
 			"selection status updated to 2");
 	}
 
 	// Clean up everything this test added, leaving the fixture as it was found.
-	Check(sql("DROP TABLE character_achievement_pending_updates"), "drop pending updates table");
-	Check(sql("DROP TABLE character_achievement_reward_selections"), "drop reward selections table");
-	Check(sql("DROP TABLE character_achievement_rewards"), "drop rewards table");
-	Check(sql("DROP TABLE character_achievements"), "drop character achievements table");
+	Check(sql("DROP TABLE achievement_pending_updates"), "drop pending updates table");
+	Check(sql("DROP TABLE achievement_reward_selections"), "drop reward selections table");
+	Check(sql("DROP TABLE achievement_reward_claims"), "drop rewards table");
+	Check(sql("DROP TABLE earned_achievements"), "drop character achievements table");
 	Check(csql("DROP TABLE achievement_components"), "drop achievement components table");
 	Check(csql("DROP TABLE achievements"), "drop achievements table");
 }

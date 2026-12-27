@@ -6,7 +6,7 @@ SELECT k.kit_id, k.name,
        IF(k.dbstr_id <> 0 AND d.id IS NULL, k.dbstr_id, NULL) AS missing_dbstr,
        IF(c.id IS NULL, k.category_id, NULL) AS missing_category
 FROM hs_fellowship_kits k
-LEFT JOIN spells_new s ON s.id = k.spell_id
+LEFT JOIN spells s ON s.id = k.spell_id
 LEFT JOIN db_str d ON d.type = 0 AND d.id = k.dbstr_id
 LEFT JOIN hs_fellowship_kit_categories c ON c.id = k.category_id
 WHERE (k.spell_id <> 0 AND s.id IS NULL) OR (k.dbstr_id <> 0 AND d.id IS NULL) OR c.id IS NULL;

@@ -24,14 +24,14 @@
 //
 // Character safety. A form never overwrites the character's own data in place:
 //   1. Taking a form first copies, in one strict transaction, everything the form replaces into
-//      character_shroud_state and the character_shroud_stash_* tables (race, class, gender, level, experience,
+//      shroud_state and the character_shroud_stash_* tables (race, class, gender, level, experience,
 //      AA points, vitals, base stats and coin; the skills and AA rows; every row of the items on the character),
 //      then writes the form's rows. If any statement fails nothing is changed.
 //   2. Only then does the zone change its copy of the character and send OP_Shroud.
 //   3. While the state row exists the character IS the form in the database, so a crash, disconnect or zone
 //      simply loads the form again (LoadShroudState marks it); the original rows stay in the stash.
 //   4. Removing the form reverses this in one strict transaction: what the form carried goes to the Shroud Bank
-//      (character_shroud_bank), the stash is moved back, the state row is deleted. Items are never destroyed, except
+//      (shroud_bank), the stash is moved back, the state row is deleted. Items are never destroyed, except
 //      a form's own starting items when Shrouds:ShroudDestroyStartingItems is set (they carry the custom data key
 //      below).
 //   5. While that rule is set, a starting item is attuned and bound to the form's possessions: it may not enter the
@@ -299,7 +299,7 @@ std::vector<CatalogRow> LoadCatalog(uint32 character_id)
 			"FROM `shroud_progressions` p "
 			"JOIN `shroud_branches` b ON b.`progression_id` = p.`id` "
 			"JOIN `shroud_templates` t ON t.`branch_id` = b.`id` AND t.`enabled` = 1 AND t.`id` <> 0 "
-			"LEFT JOIN `character_shroud_unlocks` u ON u.`character_id` = {} AND u.`template_id` = t.`id` "
+			"LEFT JOIN `shroud_unlocks` u ON u.`character_id` = {} AND u.`template_id` = t.`id` "
 			"ORDER BY p.`sort_order`, p.`id`, b.`sort_order`, b.`id`, t.`sort_order`, t.`id`",
 			character_id
 		)
@@ -527,7 +527,7 @@ void Client::LoadShroudState()
 
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"SELECT `template_id`, `shroud_type`, `shared_task_id` FROM `character_shroud_state` WHERE `character_id` = {}",
+			"SELECT `template_id`, `shroud_type`, `shared_task_id` FROM `shroud_state` WHERE `character_id` = {}",
 			CharacterID()
 		)
 	);
@@ -557,7 +557,7 @@ void Client::SendShroudZoneInPackets()
 bool Client::ShroudBankHasItems()
 {
 	auto results = database.QueryDatabase(
-		fmt::format("SELECT 1 FROM `character_shroud_bank` WHERE `character_id` = {} LIMIT 1", CharacterID())
+		fmt::format("SELECT 1 FROM `shroud_bank` WHERE `character_id` = {} LIMIT 1", CharacterID())
 	);
 	return results.Success() && results.RowCount() > 0;
 }
@@ -573,7 +573,7 @@ bool Client::HasShroudUnlocked(uint32 template_id)
 	}
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"SELECT 1 FROM `character_shroud_unlocks` WHERE `character_id` = {} AND `template_id` = {}",
+			"SELECT 1 FROM `shroud_unlocks` WHERE `character_id` = {} AND `template_id` = {}",
 			CharacterID(),
 			template_id
 		)
@@ -588,7 +588,7 @@ bool Client::UnlockShroud(uint32 template_id)
 	}
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"INSERT IGNORE INTO `character_shroud_unlocks` (`character_id`, `template_id`) VALUES ({}, {})",
+			"INSERT IGNORE INTO `shroud_unlocks` (`character_id`, `template_id`) VALUES ({}, {})",
 			CharacterID(),
 			template_id
 		)
@@ -606,7 +606,7 @@ bool Client::RemoveShroudUnlock(uint32 template_id)
 {
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"DELETE FROM `character_shroud_unlocks` WHERE `character_id` = {} AND `template_id` = {}",
+			"DELETE FROM `shroud_unlocks` WHERE `character_id` = {} AND `template_id` = {}",
 			CharacterID(),
 			template_id
 		)
@@ -775,7 +775,7 @@ bool Client::ApplyShroud(uint32 template_id, uint8 shroud_type, int64 shared_tas
 	}
 	bool ok = StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_shroud_state` (`character_id`, `template_id`, `shroud_type`, `shared_task_id`, "
+			"INSERT INTO `shroud_state` (`character_id`, `template_id`, `shroud_type`, `shared_task_id`, "
 			"`race`, `class`, `gender`, `level`, `exp`, `aa_exp`, `aa_points`, `aa_points_spent`, `cur_hp`, `mana`, "
 			"`endurance`, `str`, `sta`, `cha`, `dex`, `int`, `agi`, `wis`, `platinum`, `gold`, `silver`, `copper`) "
 			"VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
@@ -790,7 +790,7 @@ bool Client::ApplyShroud(uint32 template_id, uint8 shroud_type, int64 shared_tas
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_shroud_stash_inventory` ({0}) SELECT {0} FROM `inventory` "
+			"INSERT INTO `shroud_stash_inventory` ({0}) SELECT {0} FROM `inventory` "
 			"WHERE `character_id` = {1} AND {2}",
 			kInventoryColumns, cid, PossessionsClause()
 		)
@@ -800,21 +800,21 @@ bool Client::ApplyShroud(uint32 template_id, uint8 shroud_type, int64 shared_tas
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_shroud_stash_skills` (`character_id`, `skill_id`, `value`) "
-			"SELECT `id`, `skill_id`, `value` FROM `character_skills` WHERE `id` = {}",
+			"INSERT INTO `shroud_stash_skills` (`character_id`, `skill_id`, `value`) "
+			"SELECT `id`, `skill_id`, `value` FROM `skills` WHERE `id` = {}",
 			cid
 		)
 	));
-	ok = ok && StrictOk(database.QueryDatabase(fmt::format("DELETE FROM `character_skills` WHERE `id` = {}", cid)));
+	ok = ok && StrictOk(database.QueryDatabase(fmt::format("DELETE FROM `skills` WHERE `id` = {}", cid)));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_shroud_stash_aa` (`character_id`, `aa_id`, `aa_value`, `charges`) "
-			"SELECT `id`, `aa_id`, `aa_value`, `charges` FROM `character_alternate_abilities` WHERE `id` = {}",
+			"INSERT INTO `shroud_stash_aa` (`character_id`, `aa_id`, `aa_value`, `charges`) "
+			"SELECT `id`, `aa_id`, `aa_value`, `charges` FROM `alternate_abilities` WHERE `id` = {}",
 			cid
 		)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
-		fmt::format("DELETE FROM `character_alternate_abilities` WHERE `id` = {}", cid)
+		fmt::format("DELETE FROM `alternate_abilities` WHERE `id` = {}", cid)
 	));
 
 	// The form's skills: every skill its class has at its level, at that level's cap.
@@ -830,7 +830,7 @@ bool Client::ApplyShroud(uint32 template_id, uint8 shroud_type, int64 shared_tas
 	if (ok && !skill_rows.empty()) {
 		ok = StrictOk(database.QueryDatabase(
 			fmt::format(
-				"INSERT INTO `character_skills` (`id`, `skill_id`, `value`) VALUES {}",
+				"INSERT INTO `skills` (`id`, `skill_id`, `value`) VALUES {}",
 				Strings::Implode(",", skill_rows)
 			)
 		));
@@ -861,7 +861,7 @@ bool Client::ApplyShroud(uint32 template_id, uint8 shroud_type, int64 shared_tas
 	if (ok && !aa_rows.empty()) {
 		ok = StrictOk(database.QueryDatabase(
 			fmt::format(
-				"REPLACE INTO `character_alternate_abilities` (`id`, `aa_id`, `aa_value`, `charges`) VALUES {}",
+				"REPLACE INTO `alternate_abilities` (`id`, `aa_id`, `aa_value`, `charges`) VALUES {}",
 				Strings::Implode(",", aa_rows)
 			)
 		));
@@ -900,7 +900,7 @@ bool Client::ApplyShroud(uint32 template_id, uint8 shroud_type, int64 shared_tas
 	const uint32 form_exp = GetEXPForLevel(t->level);
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"UPDATE `character_data` SET `race` = {}, `class` = {}, `gender` = {}, `level` = {}, `exp` = {}, "
+			"UPDATE `characters` SET `race` = {}, `class` = {}, `gender` = {}, `level` = {}, `exp` = {}, "
 			"`aa_exp` = 0, `aa_points` = 0, `aa_points_spent` = 0, `str` = {}, `sta` = {}, `cha` = {}, `dex` = {}, "
 			"`int` = {}, `agi` = {}, `wis` = {} WHERE `id` = {}",
 			t->race, t->class_id, gender_id, t->level, form_exp, std::max(0, t->str), std::max(0, t->sta),
@@ -910,7 +910,7 @@ bool Client::ApplyShroud(uint32 template_id, uint8 shroud_type, int64 shared_tas
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"UPDATE `character_currency` SET `platinum` = 0, `gold` = 0, `silver` = 0, `copper` = 0, "
+			"UPDATE `currency` SET `platinum` = 0, `gold` = 0, `silver` = 0, `copper` = 0, "
 			"`platinum_cursor` = 0, `gold_cursor` = 0, `silver_cursor` = 0, `copper_cursor` = 0 WHERE `id` = {}",
 			cid
 		)
@@ -1014,7 +1014,7 @@ bool Client::RemoveShroud()
 		fmt::format(
 			"SELECT `race`, `class`, `gender`, `level`, `exp`, `aa_exp`, `aa_points`, `aa_points_spent`, `cur_hp`, "
 			"`mana`, `endurance`, `str`, `sta`, `cha`, `dex`, `int`, `agi`, `wis`, `platinum`, `gold`, `silver`, "
-			"`copper` FROM `character_shroud_state` WHERE `character_id` = {} FOR UPDATE",
+			"`copper` FROM `shroud_state` WHERE `character_id` = {} FOR UPDATE",
 			cid
 		)
 	);
@@ -1082,7 +1082,7 @@ bool Client::RemoveShroud()
 		));
 		ok = ok && StrictOk(database.QueryDatabase(
 			fmt::format(
-				"DELETE FROM `sharedbank` WHERE `account_id` = {} AND `custom_data` LIKE '%{}^%'",
+				"DELETE FROM `shared_bank` WHERE `account_id` = {} AND `custom_data` LIKE '%{}^%'",
 				AccountID(), kStartingItemKey
 			)
 		));
@@ -1096,7 +1096,7 @@ bool Client::RemoveShroud()
 	}
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_shroud_bank` (`character_id`, {0}) SELECT `character_id`, {1} FROM `inventory` "
+			"INSERT INTO `shroud_bank` (`character_id`, {0}) SELECT `character_id`, {1} FROM `inventory` "
 			"WHERE `character_id` = {2} AND {3} AND `item_id` > 0{4} ORDER BY `slot_id`",
 			kBankItemColumns, bank_select, cid, PossessionsClause(), bank_filter
 		)
@@ -1106,40 +1106,40 @@ bool Client::RemoveShroud()
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `inventory` ({0}) SELECT {0} FROM `character_shroud_stash_inventory` WHERE `character_id` = {1}",
+			"INSERT INTO `inventory` ({0}) SELECT {0} FROM `shroud_stash_inventory` WHERE `character_id` = {1}",
 			kInventoryColumns, cid
 		)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
-		fmt::format("DELETE FROM `character_shroud_stash_inventory` WHERE `character_id` = {}", cid)
+		fmt::format("DELETE FROM `shroud_stash_inventory` WHERE `character_id` = {}", cid)
 	));
-	ok = ok && StrictOk(database.QueryDatabase(fmt::format("DELETE FROM `character_skills` WHERE `id` = {}", cid)));
+	ok = ok && StrictOk(database.QueryDatabase(fmt::format("DELETE FROM `skills` WHERE `id` = {}", cid)));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_skills` (`id`, `skill_id`, `value`) "
-			"SELECT `character_id`, `skill_id`, `value` FROM `character_shroud_stash_skills` WHERE `character_id` = {}",
+			"INSERT INTO `skills` (`id`, `skill_id`, `value`) "
+			"SELECT `character_id`, `skill_id`, `value` FROM `shroud_stash_skills` WHERE `character_id` = {}",
 			cid
 		)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
-		fmt::format("DELETE FROM `character_shroud_stash_skills` WHERE `character_id` = {}", cid)
+		fmt::format("DELETE FROM `shroud_stash_skills` WHERE `character_id` = {}", cid)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
-		fmt::format("DELETE FROM `character_alternate_abilities` WHERE `id` = {}", cid)
+		fmt::format("DELETE FROM `alternate_abilities` WHERE `id` = {}", cid)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_alternate_abilities` (`id`, `aa_id`, `aa_value`, `charges`) "
-			"SELECT `character_id`, `aa_id`, `aa_value`, `charges` FROM `character_shroud_stash_aa` WHERE `character_id` = {}",
+			"INSERT INTO `alternate_abilities` (`id`, `aa_id`, `aa_value`, `charges`) "
+			"SELECT `character_id`, `aa_id`, `aa_value`, `charges` FROM `shroud_stash_aa` WHERE `character_id` = {}",
 			cid
 		)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
-		fmt::format("DELETE FROM `character_shroud_stash_aa` WHERE `character_id` = {}", cid)
+		fmt::format("DELETE FROM `shroud_stash_aa` WHERE `character_id` = {}", cid)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"UPDATE `character_data` SET `race` = {}, `class` = {}, `gender` = {}, `level` = {}, `exp` = {}, "
+			"UPDATE `characters` SET `race` = {}, `class` = {}, `gender` = {}, `level` = {}, `exp` = {}, "
 			"`aa_exp` = {}, `aa_points` = {}, `aa_points_spent` = {}, `str` = {}, `sta` = {}, `cha` = {}, "
 			"`dex` = {}, `int` = {}, `agi` = {}, `wis` = {} WHERE `id` = {}",
 			race_id, class_id, gender_id, level_id, exp, aa_exp, aa_points, aa_points_spent, stats[0], stats[1],
@@ -1148,13 +1148,13 @@ bool Client::RemoveShroud()
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
 		fmt::format(
-			"UPDATE `character_currency` SET `platinum` = {}, `gold` = {}, `silver` = {}, `copper` = {}, "
+			"UPDATE `currency` SET `platinum` = {}, `gold` = {}, `silver` = {}, `copper` = {}, "
 			"`platinum_cursor` = 0, `gold_cursor` = 0, `silver_cursor` = 0, `copper_cursor` = 0 WHERE `id` = {}",
 			restored_coin[0], restored_coin[1], restored_coin[2], restored_coin[3], cid
 		)
 	));
 	ok = ok && StrictOk(database.QueryDatabase(
-		fmt::format("DELETE FROM `character_shroud_state` WHERE `character_id` = {}", cid)
+		fmt::format("DELETE FROM `shroud_state` WHERE `character_id` = {}", cid)
 	));
 
 	if (!ok) {
@@ -1465,7 +1465,7 @@ void Client::SendShroudBankList()
 {
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"SELECT `id`, `item_id`, `charges` FROM `character_shroud_bank` WHERE `character_id` = {} ORDER BY `id`",
+			"SELECT `id`, `item_id`, `charges` FROM `shroud_bank` WHERE `character_id` = {} ORDER BY `id`",
 			CharacterID()
 		)
 	);
@@ -1504,7 +1504,7 @@ EQ::ItemInstance *Client::LoadShroudBankItem(uint64 key)
 {
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"SELECT {} FROM `character_shroud_bank` WHERE `id` = {} AND `character_id` = {}",
+			"SELECT {} FROM `shroud_bank` WHERE `id` = {} AND `character_id` = {}",
 			kBankItemColumns, key, CharacterID()
 		)
 	);
@@ -1555,7 +1555,7 @@ bool Client::WithdrawShroudBankItem(uint64 key)
 		}
 		m_shroud_bank_discard_key = 0;
 		auto removed = database.QueryDatabase(
-			fmt::format("DELETE FROM `character_shroud_bank` WHERE `id` = {} AND `character_id` = {}", key, CharacterID())
+			fmt::format("DELETE FROM `shroud_bank` WHERE `id` = {} AND `character_id` = {}", key, CharacterID())
 		);
 		if (removed.Success() && removed.RowsAffected() == 1) {
 			LogInfo("[{}] discarded lore duplicate [{}] ({}) from the Shroud Bank", GetCleanName(), item->Name, item->ID);
@@ -1582,7 +1582,7 @@ bool Client::WithdrawShroudBankItem(uint64 key)
 		return false;
 	}
 	auto removed = database.QueryDatabase(
-		fmt::format("DELETE FROM `character_shroud_bank` WHERE `id` = {} AND `character_id` = {}", key, CharacterID())
+		fmt::format("DELETE FROM `shroud_bank` WHERE `id` = {} AND `character_id` = {}", key, CharacterID())
 	);
 	bool ok = StrictOk(removed) && removed.RowsAffected() == 1;
 	ok      = ok && database.SaveInventory(CharacterID(), inst.get(), slot_id) && !database.TransactionStrictFailed();

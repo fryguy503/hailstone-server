@@ -108,7 +108,7 @@ Outcome Run(const std::string &blob, uint64 expected_epoch, bool require_expired
 		if (!leases.empty()) {
 			auto rows = database.QueryDatabase(fmt::format(
 				"SELECT l.character_id,l.session_id,l.lease_token,d.last_login FROM hs_character_online l "
-				"JOIN character_data d ON d.id=l.character_id AND d.account_id=l.account_id "
+				"JOIN characters d ON d.id=l.character_id AND d.account_id=l.account_id "
 				"WHERE l.zone_id={} AND l.instance_id={} AND l.state=1", zone_id, inst));
 			if (!rows.Success()) {
 				o.why = "could not verify transferred play sessions";

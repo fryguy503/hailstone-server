@@ -38,6 +38,7 @@ class SetupTest(unittest.TestCase):
 echo db >> calls
 case "$*" in
     *"show tables"*) echo login_accounts ;;
+    *"schema_family"*) echo "${FIXTURE_V1-1}" ;;
     *"select count"*) echo 0 ;;
 esac""")
         self.bin = root / "src/build/bin"
@@ -70,6 +71,12 @@ esac""")
                                 text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result
+
+    def test_stock_seed_stops_before_updates(self):
+        result = self.setup_script(success=False, HST_CONTROL_ONLY="1", FIXTURE_V1="0")
+        self.assertIn("hs_layout.py", result.stderr)
+        self.assertNotIn("world database:updates", (self.runtime / "calls").read_text())
+        self.assertFalse((self.runtime / ".setup-done").exists())
 
     def test_missing_gui(self):
         (self.bin / "hs-control-web/manifest.json").unlink()

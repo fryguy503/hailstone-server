@@ -16,8 +16,8 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 // Player support repairs: Move a character to a zone's safe point, or restore a soft-deleted one.
-// Both writes modify character_data, which a running zone holds in memory, so the character must be offline
-// (AskWorldOnline on the loop, then RefuseOnline under the character_data row lock).
+// Both writes modify characters, which a running zone holds in memory, so the character must be offline
+// (AskWorldOnline on the loop, then RefuseOnline under the characters row lock).
 #include "hs-control/api/repair.h"
 #include "hs-control/api/transactional.h"
 #include "common/eqemu_config.h"
@@ -248,7 +248,7 @@ http::Response RepairCharacterGet(WorkerContext& ctx, uint32_t character)
 		return Invalid("Check the character ID.");
 	auto rows = ctx.db.QueryDatabase(fmt::format(
 		"SELECT id,name,account_id,level,zone_id,x,y,z,deleted_at IS NOT NULL "
-		"FROM character_data WHERE id={} LIMIT 2", character), false);
+		"FROM characters WHERE id={} LIMIT 2", character), false);
 	if (!rows.Success() || rows.RowCount() > 1) return CharacterUnavailable();
 	if (rows.RowCount() == 0) return NotFound("Character not found.");
 	auto row = rows.begin();
@@ -298,13 +298,13 @@ http::Response RepairCharacterMove(WorkerContext& ctx, const json& input, hs::au
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return CharacterUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data")) return CharacterUnavailable();
+		if (!Transactional(ctx.db, "characters")) return CharacterUnavailable();
 		if (!parsed) return Invalid(error);
 		if (!zone.readable) return CharacterUnavailable();
 		if (!zone.found) return NotFound("Zone not found.");
 		auto cur = ctx.db.QueryDatabase(fmt::format(
 			"SELECT name,zone_id,zone_instance,x,y,z,heading,deleted_at IS NOT NULL "
-			"FROM character_data WHERE id={} FOR UPDATE", req.character), false);
+			"FROM characters WHERE id={} FOR UPDATE", req.character), false);
 		if (!cur.Success()) return CharacterUnavailable();
 		if (!cur.RowCount()) return NotFound("Character not found.");
 		if (cur.RowCount() != 1) return CharacterUnavailable();
@@ -321,12 +321,12 @@ http::Response RepairCharacterMove(WorkerContext& ctx, const json& input, hs::au
 		if (auto refused = RefuseOnline(ctx, req.character, holder_dead_s, online_in_world, "moving the character"))
 			return *refused;
 		auto updated = ctx.db.QueryDatabase(fmt::format(
-			"UPDATE character_data SET zone_id={},zone_instance=0,x={:.6f},y={:.6f},z={:.6f},heading={:.6f} "
+			"UPDATE characters SET zone_id={},zone_instance=0,x={:.6f},y={:.6f},z={:.6f},heading={:.6f} "
 			"WHERE id={} AND deleted_at IS NULL",
 			zone.zone_id, zone.safe_x, zone.safe_y, zone.safe_z, zone.safe_heading, req.character), false);
 		if (!updated.Success()) return CharacterUnavailable();
 		auto saved = ctx.db.QueryDatabase(fmt::format(
-			"SELECT zone_id,zone_instance FROM character_data WHERE id={} AND deleted_at IS NULL",
+			"SELECT zone_id,zone_instance FROM characters WHERE id={} AND deleted_at IS NULL",
 			req.character), false);
 		if (!saved.Success() || saved.RowCount() != 1) return CharacterUnavailable();
 		int64_t saved_zone = 0, saved_instance = 0;
@@ -382,10 +382,10 @@ http::Response RepairCharacterRestore(WorkerContext& ctx, const json& input, hs:
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return CharacterUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data")) return CharacterUnavailable();
+		if (!Transactional(ctx.db, "characters")) return CharacterUnavailable();
 		if (!parsed) return Invalid(error);
 		auto cur = ctx.db.QueryDatabase(fmt::format(
-			"SELECT name,deleted_at IS NOT NULL FROM character_data WHERE id={} FOR UPDATE",
+			"SELECT name,deleted_at IS NOT NULL FROM characters WHERE id={} FOR UPDATE",
 			req.character), false);
 		if (!cur.Success()) return CharacterUnavailable();
 		if (!cur.RowCount()) return NotFound("Character not found.");
@@ -406,7 +406,7 @@ http::Response RepairCharacterRestore(WorkerContext& ctx, const json& input, hs:
 			return Invalid("Character name must be 4 to 15 letters only. Provide a valid name.");
 		const std::string quoted_name = Quote(ctx.db, restored_name);
 		auto taken_char = ctx.db.QueryDatabase(fmt::format(
-			"SELECT id FROM character_data WHERE id<>{} AND LOWER(name)=LOWER({}) LIMIT 1 FOR UPDATE",
+			"SELECT id FROM characters WHERE id<>{} AND LOWER(name)=LOWER({}) LIMIT 1 FOR UPDATE",
 			req.character, quoted_name), false);
 		if (!taken_char.Success()) return CharacterUnavailable();
 		if (taken_char.RowCount() > 0)
@@ -421,7 +421,7 @@ http::Response RepairCharacterRestore(WorkerContext& ctx, const json& input, hs:
 			if (taken_bot.RowCount() > 0) return Conflict("That name is already used by a bot. Provide a different name.");
 		}
 		auto updated = ctx.db.QueryDatabase(fmt::format(
-			"UPDATE character_data SET name={},deleted_at=NULL WHERE id={} AND deleted_at IS NOT NULL",
+			"UPDATE characters SET name={},deleted_at=NULL WHERE id={} AND deleted_at IS NOT NULL",
 			quoted_name, req.character), false);
 		if (!updated.Success()) {
 			const bool duplicate = updated.ErrorNumber() == 1062 ||
@@ -431,7 +431,7 @@ http::Response RepairCharacterRestore(WorkerContext& ctx, const json& input, hs:
 		}
 		if (updated.RowsAffected() != 1) return CharacterUnavailable();
 		auto saved = ctx.db.QueryDatabase(fmt::format(
-			"SELECT name,deleted_at IS NULL FROM character_data WHERE id={}", req.character), false);
+			"SELECT name,deleted_at IS NULL FROM characters WHERE id={}", req.character), false);
 		if (!saved.Success() || saved.RowCount() != 1 || !saved.begin()[0] || !saved.begin()[1] ||
 		    std::string(saved.begin()[0]) != restored_name || std::string_view(saved.begin()[1]) != "1")
 			return CharacterUnavailable();
@@ -499,7 +499,7 @@ void RegisterRepairCharacter(http::Router& router, Services& s, const EQEmuConfi
 			const auto reason = StringField(*body, "reason").value_or("");
 			if (!ReasonText(reason))
 				return reply(Invalid("Provide a reason of up to 200 bytes."));
-			auto entry = Actor(req, "repair.character.move", "character_data", reason);
+			auto entry = Actor(req, "repair.character.move", "characters", reason);
 			int64_t character = 0;
 			const bool valid_id = ReadInt(*body, "character", 1, INT32_MAX, character);
 			auto run = [&s, input = std::move(*body), entry, holder_dead_s, reply](bool online) {
@@ -517,7 +517,7 @@ void RegisterRepairCharacter(http::Router& router, Services& s, const EQEmuConfi
 			const auto reason = StringField(*body, "reason").value_or("");
 			if (!ReasonText(reason))
 				return reply(Invalid("Provide a reason of up to 200 bytes."));
-			auto entry = Actor(req, "repair.character.restore", "character_data", reason);
+			auto entry = Actor(req, "repair.character.restore", "characters", reason);
 			int64_t character = 0;
 			const bool valid_id = ReadInt(*body, "character", 1, INT32_MAX, character);
 			auto run = [&s, input = std::move(*body), entry, holder_dead_s, reply](bool online) {

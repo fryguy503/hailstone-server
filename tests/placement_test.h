@@ -32,7 +32,7 @@
 #include "common/hs_placement.h"
 #include "common/hs_zone_copy.h"
 #include "common/json/json.hpp"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "cppunit/cpptest.h"
 #include "hs-control/cluster.h"
 
@@ -40,8 +40,6 @@
 #include <map>
 #include <string>
 #include <vector>
-
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class PlacementTest : public Test::Suite {
 public:
@@ -608,7 +606,7 @@ private:
 		const ManifestEntry* hosts = nullptr;
 		const ManifestEntry* place = nullptr;
 		int                  top   = 0;
-		for (const auto& e : manifest_entries_custom) {
+		for (const auto& e : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, e.version);
 			if (e.description.find("hs_zone_hosts") != std::string::npos) {
 				hosts = &e;
@@ -621,7 +619,7 @@ private:
 		if (!hosts || !place) {
 			return;
 		}
-		TEST_ASSERT_EQUALS(top, CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT_EQUALS(top, LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT_EQUALS(place->version, hosts->version + 1);
 		for (const auto* e : {hosts, place}) {
 			TEST_ASSERT(e->phase == MigrationPhase::Expand);

@@ -397,12 +397,12 @@ std::string CheckTaskChanges(Database& content, Database& player, const TaskEdit
 		// statement. Do not send character identifiers or counts to editors.
 		const auto ids = fmt::format("({})", fmt::join(protected_ids, ","));
 		std::string sql = "SELECT 0";
-		for (const auto* name : {"character_tasks", "character_activities", "character_enabledtasks", "completed_tasks",
-		                         "character_task_timers", "character_task_reward_instances", "character_task_reward_selections",
+		for (const auto* name : {"task_progress", "task_activity_progress", "enabled_tasks", "completed_tasks",
+		                         "task_timers", "task_reward_instances", "task_reward_selections",
 		                         "shared_tasks", "completed_shared_tasks", "shroud_task_templates"}) {
 			const std::string_view table = name;
-			const bool legacy = table == "character_tasks" || table == "character_activities" ||
-			                    table == "character_enabledtasks" || table == "completed_tasks";
+			const bool legacy = table == "task_progress" || table == "task_activity_progress" ||
+			                    table == "enabled_tasks" || table == "completed_tasks";
 			sql += fmt::format(" OR EXISTS(SELECT 1 FROM {} WHERE {} IN {})", name, legacy ? "taskid" : "task_id", ids);
 		}
 		auto used = player.QueryDatabase(sql, false);
@@ -427,9 +427,9 @@ std::string CheckAchievementChanges(Database& content, Database& player, const s
 		if (!cc::ParseCanonical(change.key, key) || !key["id"] || !Strings::IsNumber(*key["id"]))
 			return "Invalid achievement key.";
 		std::string sql = "SELECT 0";
-		for (const auto* table : {"character_achievements", "character_achievement_progress",
-		                         "character_achievement_rewards", "character_achievement_reward_selections",
-		                         "character_achievement_pending_updates"}) {
+		for (const auto* table : {"earned_achievements", "achievement_progress",
+		                         "achievement_reward_claims", "achievement_reward_selections",
+		                         "achievement_pending_updates"}) {
 			sql += fmt::format(" OR EXISTS(SELECT 1 FROM {} WHERE achievement_id={})", table, *key["id"]);
 		}
 		auto used = player.QueryDatabase(sql, false);
@@ -924,7 +924,7 @@ Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req, 
 		return fail(Answer::Error(422, "invalid", "Cannot verify that this table is unused by global loot."));
 	// A revert would have to reinsert this before-image. Keep legacy rows
 	// that cannot pass the merchant checks visible but read-only, even for deletes.
-	if (t->name == "merchantlist" && cur.row && !MerchantRestorable(db, *t, *cur.row, false))
+	if (t->name == "merchant_stock" && cur.row && !MerchantRestorable(db, *t, *cur.row, false))
 		return fail(Answer::Error(422, "invalid", "This legacy merchant slot cannot be safely restored."));
 	if (op != Op::Delete && !t->zone_column.empty()) {
 		// delivery names repop zones by short name (protocol::ValidShortName)
@@ -1468,7 +1468,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 			return refuse(422, "invalid", "Cannot verify that this table is unused by global loot.");
 		}
 		// Also guard drafts created before the merchant checks were introduced.
-		if (t->name == "merchantlist" && cur.row && !MerchantRestorable(db, *t, *cur.row, true)) {
+		if (t->name == "merchant_stock" && cur.row && !MerchantRestorable(db, *t, *cur.row, true)) {
 			rollback();
 			return refuse(422, "invalid", "This legacy merchant slot cannot be safely restored.");
 		}
@@ -1520,7 +1520,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 			rollback();
 			return refuse(422, "invalid", fmt::format("row {} {} cannot be read back", c->table, c->key));
 		}
-		if (t->name == "merchantlist" && row["merchantid"] && row["item"] &&
+		if (t->name == "merchant_stock" && row["merchantid"] && row["item"] &&
 		    !assigned.emplace(MerchantItem{*row["merchantid"], *row["item"]}, c).second) {
 			rollback();
 			return refuse(422, "invalid", "A merchant cannot offer the same item in multiple slots.");
@@ -1539,7 +1539,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 	// the original update in the audit, reference checks and revert.
 	std::set<const RowChange*> reinsert;
 	for (const auto* c : order) {
-		if (c->table != "merchantlist" || c->op != Op::Update || !current.at(c).row) {
+		if (c->table != "merchant_stock" || c->op != Op::Update || !current.at(c).row) {
 			continue;
 		}
 		const auto& before = *current.at(c).row;
@@ -1652,7 +1652,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 	}
 	if (!recipe_keys.empty()) {
 		auto learned = (player ? *player : db).QueryDatabase(fmt::format(
-			"SELECT 1 FROM char_recipe_list WHERE recipe_id IN ({}) LIMIT 1", fmt::join(recipe_keys, ",")), false);
+			"SELECT 1 FROM learned_recipes WHERE recipe_id IN ({}) LIMIT 1", fmt::join(recipe_keys, ",")), false);
 		if (!learned.Success() || learned.RowCount()) {
 			rollback();
 			return refuse(422, "invalid", "Cannot confirm recipe IDs are free of learned recipes and combine counts.");
@@ -1762,7 +1762,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		}
 		if (!aura_ids.empty()) {
 			auto result = db.QueryDatabase(fmt::format(
-				"SELECT a.type FROM auras a JOIN spells_new s ON s.id=a.type JOIN spells_new e ON e.id=a.spell_id "
+				"SELECT a.type FROM auras a JOIN spells s ON s.id=a.type JOIN spells e ON e.id=a.spell_id "
 				"JOIN npc_types n ON n.id=a.npc_type WHERE a.type IN ({}) "
 				"AND ASCII(s.player_1)>0 AND ASCII(e.player_1)>0 AND {} AND NOT {}",
 				in_list(aura_ids), HasPersistentEffect(AuraSpell::Cast), HasPersistentEffect(AuraSpell::Effect)), false);
@@ -1966,7 +1966,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		return refuse(422, "validation_failed", out.error.empty() ? "the content does not validate" : out.error);
 	}
 	// rows the journal took that no change set row named: direct edits of the content tables (management.md
-	// "Direct edits outside change sets"). The change set's own rows of journaled tables (spells_new, items, the
+	// "Direct edits outside change sets"). The change set's own rows of journaled tables (spells, items, the
 	// Fellowship kit tables) are journaled by this publish too, and are not direct edits.
 	const auto direct_keys = cc::DirectKeysOf(out.changes.keys, own);
 	validation["direct_edits"] = direct_keys.size();

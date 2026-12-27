@@ -28,9 +28,9 @@ fail=0
 ok() { pass=$((pass + 1)); echo "PASS $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 
-# hs_backup_runs as custom migration 27 makes it (common/database/database_update_manifest_custom.h)
+# hs_backup_runs as custom migration 27 makes it (utils/db/legacy/database_update_manifest_custom.h)
 runs_sql() {
-	sed -n '/\.description = "2026_12_14_hs_backup_runs"/,/^)",/p' "$repo/common/database/database_update_manifest_custom.h" |
+	sed -n '/\.description = "2026_12_14_hs_backup_runs"/,/^)",/p' "$repo/utils/db/legacy/database_update_manifest_custom.h" |
 		sed -n '/^CREATE TABLE/,/^) ENGINE/p'
 }
 
@@ -49,7 +49,7 @@ up() {
 			echo "CREATE DATABASE IF NOT EXISTS peq; CREATE DATABASE IF NOT EXISTS peq_logs; CREATE DATABASE IF NOT EXISTS peq_runtime;"
 			echo "USE peq;"
 			runs_sql
-			echo "CREATE TABLE IF NOT EXISTS peq.character_data (id int unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY, name varchar(64), at datetime(3)) ENGINE=InnoDB;"
+			echo "CREATE TABLE IF NOT EXISTS peq.characters (id int unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY, name varchar(64), at datetime(3)) ENGINE=InnoDB;"
 			echo "CREATE TABLE IF NOT EXISTS peq_logs.hs_audit_log (id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY, action varchar(64), at datetime(3)) ENGINE=InnoDB;"
 			echo "CREATE TABLE IF NOT EXISTS peq_runtime.spawn2_disabled (id int unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY, at datetime(3)) ENGINE=InnoDB;"
 			echo "CREATE USER IF NOT EXISTS 'load'@'%' IDENTIFIED BY 'load'; GRANT INSERT, SELECT, DELETE ON peq.* TO 'load'@'%';"
@@ -62,9 +62,9 @@ up() {
 			i=0
 			while true; do
 				i=$((i+1))
-				q="INSERT INTO peq.character_data (name, at) VALUES (CONCAT(\"c\", $i), NOW(3));"
+				q="INSERT INTO peq.characters (name, at) VALUES (CONCAT(\"c\", $i), NOW(3));"
 				[ $((i % 10)) = 0 ] && q="$q INSERT INTO peq_logs.hs_audit_log (action, at) VALUES (\"load\", NOW(3)); INSERT INTO peq_runtime.spawn2_disabled (at) VALUES (NOW(3));"
-				[ $((i % 3000)) = 0 ] && q="$q DELETE FROM peq.character_data WHERE at < NOW() - INTERVAL 1 HOUR;"
+				[ $((i % 3000)) = 0 ] && q="$q DELETE FROM peq.characters WHERE at < NOW() - INTERVAL 1 HOUR;"
 				mariadb -h '"$DB"' -uload -pload -e "$q" 2>/dev/null || sleep 2
 				sleep 0.2
 			done' >/dev/null

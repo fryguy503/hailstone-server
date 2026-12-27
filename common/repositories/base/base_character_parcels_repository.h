@@ -112,7 +112,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_parcels");
+		return std::string("parcel_deliveries");
 	}
 
 	static std::string BaseSelect()

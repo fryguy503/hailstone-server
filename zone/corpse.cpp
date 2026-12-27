@@ -939,7 +939,7 @@ bool Corpse::ProcessStale()
 			return true;
 		}
 		const auto r = database.QueryDatabase(fmt::format(
-			"SELECT `id` FROM `character_corpses` WHERE `id` = {} AND `charid` = {} AND `zone_id` = {} AND "
+			"SELECT `id` FROM `corpses` WHERE `id` = {} AND `charid` = {} AND `zone_id` = {} AND "
 			"`instance_id` = {} AND `is_buried` = 0 LIMIT 1",
 			m_corpse_db_id, m_character_id, zone->GetZoneID(), zone->GetInstanceID()));
 		if (!r.Success()) {

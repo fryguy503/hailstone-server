@@ -47,6 +47,7 @@ set(tests_headers
 	content_export_test.h
 	data_verification_test.h
 	db_roles_test.h
+	character_maintenance_test.h
 	db_unit_test.h
 	dbcore_thread_test.h
 	db_unit_fence_test.h

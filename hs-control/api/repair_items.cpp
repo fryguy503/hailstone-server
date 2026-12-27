@@ -17,7 +17,7 @@
 */
 // Player support repairs: Keyring, zone flags and offline inventory repairs.
 // A zone holds a logged-in character's inventory, keyring and zone flags in memory and saves over them, so every write here
-// checks world (AskWorldOnline) and locks the character_data and online-lease rows (RefuseOnline) before writing.
+// checks world (AskWorldOnline) and locks the characters and online-lease rows (RefuseOnline) before writing.
 #include "hs-control/api/repair.h"
 #include "hs-control/api/transactional.h"
 #include "common/content_feed.h"
@@ -113,7 +113,7 @@ hs::audit::Entry Actor(const http::Request& req, const std::string& action, cons
 std::optional<Response> LockCharacter(WorkerContext& ctx, uint32_t character, Response unavailable)
 {
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
+		"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
 	if (!owner.Success()) return unavailable;
 	if (!owner.RowCount()) return NotFound("Character not found.");
 	if (owner.RowCount() != 1 || !owner.begin()[0]) return unavailable;
@@ -325,7 +325,7 @@ http::Response RepairKeysRead(WorkerContext& ctx, uint32_t character)
 		return Invalid("Check the character.");
 	if (!ctx.connected) return KeysUnavailable();
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL", character), false);
+		"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL", character), false);
 	if (!owner.Success()) return KeysUnavailable();
 	if (!owner.RowCount()) return NotFound("Character not found.");
 	auto rows = ctx.db.QueryDatabase(fmt::format(
@@ -390,7 +390,7 @@ http::Response RepairKeys(WorkerContext& ctx, const json& input, hs::audit::Entr
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return KeysUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "keyring"))
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "keyring"))
 			return KeysUnavailable();
 		if (!parsed) return Invalid(error);
 		if (req.add) {
@@ -475,7 +475,7 @@ http::Response RepairItemRemove(WorkerContext& ctx, const json& input, hs::audit
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return ItemsUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "inventory"))
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "inventory"))
 			return ItemsUnavailable();
 		if (!parsed) return Invalid(error);
 		if (auto refused = LockCharacter(ctx, req.character, ItemsUnavailable())) return *refused;
@@ -565,7 +565,7 @@ http::Response RepairItemAdd(WorkerContext& ctx, const json& input, hs::audit::E
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return ItemsUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "inventory"))
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "inventory"))
 			return ItemsUnavailable();
 		if (!parsed) return Invalid(error);
 		if (!item.readable) return ItemsUnavailable();
@@ -760,7 +760,7 @@ http::Response RepairItemsRead(WorkerContext& ctx, uint32_t character, int slot)
 	if (!character || character > INT32_MAX || slot < -1 || slot > INT16_MAX) return Invalid("Check the character and slot.");
 	try {
 		auto owner = ctx.db.QueryDatabase(fmt::format(
-			"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL", character), false);
+			"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL", character), false);
 		if (!owner.Success()) return ItemsUnavailable();
 		if (!owner.RowCount()) return NotFound("Character not found.");
 		return Ok({{"rows", InventoryRows(ctx, character, slot, false)}});
@@ -830,7 +830,7 @@ http::Response RepairItemEdit(WorkerContext& ctx, const json& input, hs::audit::
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return ItemsUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "inventory")) return ItemsUnavailable();
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "inventory")) return ItemsUnavailable();
 		if (!parsed) return Invalid("Check character, slot, expected row, charges, augments and reason.");
 		if (auto refused = LockCharacter(ctx, static_cast<uint32_t>(character), ItemsUnavailable())) return *refused;
 		if (auto refused = RefuseOnline(ctx, static_cast<uint32_t>(character), holder_dead_s, online_in_world, "editing inventory")) return *refused;
@@ -946,7 +946,7 @@ http::Response RepairProgressRead(WorkerContext& ctx, uint32_t character)
 	if (!character || character > INT32_MAX) return Invalid("Check the character.");
 	try {
 		auto owner = ctx.db.QueryDatabase(fmt::format(
-			"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL", character), false);
+			"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL", character), false);
 		if (!owner.Success()) return ProgressUnavailable();
 		if (!owner.RowCount()) return NotFound("Character not found.");
 		return Ok({{"buckets", ProgressRows(ctx, false, fmt::format("character_id={}{}", character, bucket_scope), false)},
@@ -974,7 +974,7 @@ http::Response RepairProgress(WorkerContext& ctx, const json& input, hs::audit::
 		entry.target_key = std::to_string(character);
 		entry.message = reason;
 		const std::string table = globals ? "quest_globals" : "data_buckets";
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, table)) return ProgressUnavailable();
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, table)) return ProgressUnavailable();
 		int64_t value_limit = 65535;
 		if (globals) {
 			// The legacy quest_globals schema comes from the installed player database.
@@ -1124,7 +1124,7 @@ Response RepairZoneFlagsRead(WorkerContext& ctx, uint32_t character)
 	if (!character || character > INT32_MAX) return Invalid("Check the character.");
 	if (!ctx.connected) return FlagsUnavailable();
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL", character), false);
+		"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL", character), false);
 	if (!owner.Success()) return FlagsUnavailable();
 	if (!owner.RowCount()) return NotFound("Character not found.");
 	auto flags = ReadFlags(ctx, character, false);
@@ -1172,7 +1172,7 @@ Response RepairZoneFlags(WorkerContext& ctx, const json& input, hs::audit::Entry
 	}
 	if (!ctx.db.TransactionBeginStrict().Success()) return FlagsUnavailable();
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "zone_flags"))
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "zone_flags"))
 			return FlagsUnavailable();
 		if (!parsed) return Invalid("Check the character, reason and list of 1 to 100 zones.");
 		if (!zones) return FlagsUnavailable();

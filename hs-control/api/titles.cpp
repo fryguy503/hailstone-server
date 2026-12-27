@@ -76,7 +76,7 @@ Response Browse(WorkerContext& ctx, const json& input, bool grants)
 	const auto q = ctx.db.Escape(*query);
 	if (grants) {
 		auto result = ctx.db.QueryDatabase(fmt::format(
-			"SELECT p.char_id,c.name,p.title_set FROM player_titlesets p LEFT JOIN character_data c ON c.id=p.char_id "
+			"SELECT p.char_id,c.name,p.title_set FROM player_titlesets p LEFT JOIN characters c ON c.id=p.char_id "
 			"WHERE ({}=0 OR p.title_set={}) AND (LOCATE('{}',c.name)>0 OR LOCATE('{}',p.char_id)>0) "
 			"ORDER BY p.id LIMIT 51 OFFSET {}", set, set, q, q, offset));
 		if (!result.Success()) return Unavailable();
@@ -112,7 +112,7 @@ Response Browse(WorkerContext& ctx, const json& input, bool grants)
 		"LOCATE('{0}',prefix)>0 OR LOCATE('{0}',suffix)>0 OR LOCATE('{0}',id)>0 "
 		"OR LOCATE('{0}',item_id)>0 OR LOCATE('{0}',title_set)>0 OR LOCATE('{0}',char_id)>0",q);
 	if (names && !q.empty())
-		match += fmt::format(" OR EXISTS(SELECT 1 FROM character_data c WHERE c.id=titles.char_id "
+		match += fmt::format(" OR EXISTS(SELECT 1 FROM characters c WHERE c.id=titles.char_id "
 		                     "AND c.deleted_at IS NULL AND LOCATE('{}',c.name)>0)",q);
 	if (!q.empty() && ctx.ContentReady()) {
 		auto refs = ctx.db.QueryDatabase("SELECT DISTINCT item_id FROM titles WHERE item_id>0");
@@ -157,7 +157,7 @@ Response Browse(WorkerContext& ctx, const json& input, bool grants)
 	}
 	if (names) {
 		page["characters"]=json::object();
-		auto labels = ctx.db.QueryDatabase("SELECT id,name FROM character_data WHERE deleted_at IS NULL AND id>0 AND id IN ("+characters+")");
+		auto labels = ctx.db.QueryDatabase("SELECT id,name FROM characters WHERE deleted_at IS NULL AND id>0 AND id IN ("+characters+")");
 		if (!labels.Success()) return Unavailable();
 		for (auto row : labels) if (row[1]) page["characters"][row[0]]=row[1];
 	}
@@ -203,7 +203,7 @@ Response Membership(WorkerContext& ctx, const json& input, bool grant, hs::audit
 	if (!titles.Success()) return Unavailable();
 	if (!titles.RowCount()) return Conflict("No title uses this set.");
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character));
+		"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL FOR UPDATE", character));
 	if (!owner.Success()) return Unavailable();
 	if (!owner.RowCount()) return Conflict("Character is unavailable.");
 	if (auto refused = RefuseOnline(ctx, character, holder_dead_s, online_in_world, "changing title sets")) return *refused;
@@ -268,7 +268,7 @@ Response Save(WorkerContext& ctx, const json& input, bool remove, hs::audit::Ent
 	}
 	if (character > 0) {
 		auto found = ctx.db.QueryDatabase(fmt::format(
-			"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character));
+			"SELECT id FROM characters WHERE id={} AND deleted_at IS NULL FOR UPDATE", character));
 		if (!found.Success()) return Unavailable();
 		if (!found.RowCount()) return Invalid("Character not found.");
 	}

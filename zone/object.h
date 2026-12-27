@@ -225,7 +225,7 @@ public:
 	bool IsDroppedItem() const { return m_inst && !m_ground_spawn && m_type == ObjectTypes::Temporary; }
 	uint32 GetGroundItemId() const { return m_ground_id; }
 	// World containers (docs/server/zone-state.md 16.13, slice WC): a tradeskill object from the object table (not a
-	// ground spawn or a dropped item) with a bag in it, whose contents are in object_contents. Its last user is a
+	// ground spawn or a dropped item) with a bag in it, whose contents are in world_container_items. Its last user is a
 	// character id, not a Client pointer, so the same character keeps its no-drop and no-rent items across a zone
 	// restart, a load, a move or a takeover (common/hs_world_container.h).
 	bool IsWorldContainer() const;

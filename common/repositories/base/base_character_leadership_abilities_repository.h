@@ -41,11 +41,6 @@ public:
 		uint16_t rank_;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -76,7 +71,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_leadership_abilities");
+		return std::string("leadership_abilities");
 	}
 
 	static std::string BaseSelect()
@@ -108,63 +103,28 @@ public:
 		return e;
 	}
 
-	static CharacterLeadershipAbilities GetCharacterLeadershipAbilities(
-		const std::vector<CharacterLeadershipAbilities> &character_leadership_abilitiess,
-		int character_leadership_abilities_id
-	)
+	static std::string KeyFilter(const CharacterLeadershipAbilities& key)
 	{
-		for (auto &character_leadership_abilities : character_leadership_abilitiess) {
-			if (character_leadership_abilities.id == character_leadership_abilities_id) {
-				return character_leadership_abilities;
-			}
-		}
+		return fmt::format("`id` = {} AND `slot` = {}", key.id, key.slot);
+	}
 
+	static CharacterLeadershipAbilities GetCharacterLeadershipAbilities(const std::vector<CharacterLeadershipAbilities>& rows, const CharacterLeadershipAbilities& key)
+	{
+		for (const auto& row : rows) {
+			if (row.id == key.id && row.slot == key.slot) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterLeadershipAbilities FindOne(
-		Database& db,
-		int character_leadership_abilities_id
-	)
+	static CharacterLeadershipAbilities FindOne(Database& db, const CharacterLeadershipAbilities& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_leadership_abilities_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterLeadershipAbilities e{};
-
-			e.id    = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.slot  = row[1] ? static_cast<uint16_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.rank_ = row[2] ? static_cast<uint16_t>(strtoul(row[2], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_leadership_abilities_id
-	)
+	static int DeleteOne(Database& db, const CharacterLeadershipAbilities& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_leadership_abilities_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -176,17 +136,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.id));
-		v.push_back(columns[1] + " = " + std::to_string(e.slot));
 		v.push_back(columns[2] + " = " + std::to_string(e.rank_));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
+				KeyFilter(e)
 			)
 		);
 
@@ -213,7 +170,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -328,19 +284,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

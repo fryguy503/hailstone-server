@@ -156,7 +156,7 @@ http::Response RepairPetitionsList(WorkerContext& ctx, const json& input)
 	if (!live::Number(selected, character) || !character) return Invalid("Select a valid character ID.");
 
 	auto owner = ctx.db.QueryDatabase(fmt::format(
-		"SELECT name FROM character_data WHERE id={} AND deleted_at IS NULL", character));
+		"SELECT name FROM characters WHERE id={} AND deleted_at IS NULL", character));
 	if (!owner.Success()) return Unavailable("Cannot read character records.");
 	if (owner.RowCount() != 1 || !owner.begin()[0])
 		return Response::Error(404, "missing", "Active character not found.");
@@ -196,14 +196,14 @@ http::Response Write(WorkerContext& ctx, const json& input, hs::audit::Entry ent
 	if (!ctx.db.TransactionBeginStrict().Success())
 		return Unavailable("Petition update unavailable. Refresh before retrying.");
 	const auto change = [&]() -> Response {
-		if (!Transactional(ctx.db, "character_data") || !Transactional(ctx.db, "petitions") ||
+		if (!Transactional(ctx.db, "characters") || !Transactional(ctx.db, "petitions") ||
 		    (answer && !Transactional(ctx.db, "mail")))
 			return Unavailable("Petition tables are unavailable or not transactional.");
 		if (!parsed)
 			return Invalid("Check the petition selection, message and reason.");
 
 		auto owner = ctx.db.QueryDatabase(fmt::format(
-			"SELECT name FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
+			"SELECT name FROM characters WHERE id={} AND deleted_at IS NULL FOR UPDATE", character), false);
 		if (!owner.Success()) return Unavailable("Cannot read character records.");
 		if (owner.RowCount() != 1 || !owner.begin()[0])
 			return Response::Error(404, "missing", "Active character not found.");

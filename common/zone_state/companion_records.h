@@ -50,7 +50,7 @@
 namespace hs::zone_state {
 
 // Who owns a pet (Mob::ownerid). Player-side owners keep their pets across a restart through the player DB (a client's
-// pet is remade from character_pet_info at zone-in, a bot's by the bot); an NPC's pet lives only in the zone.
+// pet is remade from pet_info at zone-in, a bot's by the bot); an NPC's pet lives only in the zone.
 enum class OwnerKind : uint32 { kNpc = 0, kClient = 1, kBot = 2, kMerc = 3 };
 
 constexpr uint32 kPetTypeCharmed = 3;   // PetType::Charmed (common/emu_constants.h); checked in the zone code

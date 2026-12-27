@@ -39,7 +39,7 @@
 //   6 grant              entity_uid the source's uid (the NPC whose event ran, 0 for the zone or a player's event),
 //                        slot the event key (EventKey), character_id, and what was given: item_id with charges, or coin
 //                        (copper), exp, aa_exp
-//   7 container_changed  entity_uid the object's uid, slot the object_contents parent id, character_id the user
+//   7 container_changed  entity_uid the object's uid, slot the world_container_items parent id, character_id the user
 //
 // Retention (world-ha.md R-W2): a zone prunes its rows only below the seq of the oldest full copy its backup keeps
 // (DbPrune, S5-19 calls it); world's sweep (every kSweepEverySeconds, in batches) deletes rows older than

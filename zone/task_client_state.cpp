@@ -98,7 +98,7 @@ std::optional<uint64_t> ReserveTaskRewardInstance(
 )
 {
 	auto reserved = database.QueryDatabase(fmt::format(
-		"REPLACE INTO character_task_reward_instances "
+		"REPLACE INTO task_reward_instances "
 		"(character_id, task_id, accepted_time) VALUES ({}, {}, {})",
 		character_id,
 		task_id,
@@ -121,7 +121,7 @@ std::optional<uint64_t> EnsureTaskRewardInstance(
 {
 	auto existing = database.QueryDatabase(fmt::format(
 		"SELECT occurrence_id, accepted_time "
-		"FROM character_task_reward_instances "
+		"FROM task_reward_instances "
 		"WHERE character_id = {} AND task_id = {} LIMIT 1",
 		character_id,
 		task_id
@@ -145,7 +145,7 @@ std::optional<uint64_t> EnsureTaskRewardInstance(
 			// after the reservation is created. Keep the occurrence identity
 			// stable and update only its diagnostic timestamp.
 			database.QueryDatabase(fmt::format(
-				"UPDATE character_task_reward_instances "
+				"UPDATE task_reward_instances "
 				"SET accepted_time = {} WHERE occurrence_id = {} "
 				"AND character_id = {}",
 				accepted_time,
@@ -395,7 +395,7 @@ void ClientTaskState::EnableTask(int character_id, int task_count, int *task_lis
 	}
 
 	std::stringstream query_stream;
-	query_stream << "REPLACE INTO character_enabledtasks (charid, taskid) VALUES ";
+	query_stream << "REPLACE INTO enabled_tasks (charid, taskid) VALUES ";
 	for (unsigned int i = 0; i < tasks_enabled.size(); i++) {
 		query_stream << (i ? ", " : "") << StringFormat("(%i, %i)", character_id, tasks_enabled[i]);
 	}
@@ -442,7 +442,7 @@ void ClientTaskState::DisableTask(int character_id, int task_count, int *task_li
 	}
 
 	std::stringstream queryStream;
-	queryStream << StringFormat("DELETE FROM character_enabledtasks WHERE charid = %i AND (", character_id);
+	queryStream << StringFormat("DELETE FROM enabled_tasks WHERE charid = %i AND (", character_id);
 
 	for (unsigned int i = 0; i < tasks_disabled.size(); i++)
 		queryStream
@@ -1287,7 +1287,7 @@ bool ClientTaskState::RewardTask(
 		}
 
 		auto pending = database.QueryDatabase(fmt::format(
-			"INSERT IGNORE INTO character_task_reward_selections "
+			"INSERT IGNORE INTO task_reward_selections "
 			"(character_id, task_id, accepted_time, source_instance_id, "
 			"reward_set_id, status) "
 			"VALUES ({}, {}, {}, {}, {}, 0)",
@@ -1333,7 +1333,7 @@ bool ClientTaskState::RewardTask(
 			auto existing = database.QueryDatabase(fmt::format(
 				"SELECT pending_reward_id, task_id, accepted_time, "
 				"source_instance_id, reward_set_id, selected_option_id, status "
-				"FROM character_task_reward_selections "
+				"FROM task_reward_selections "
 				"WHERE character_id = {} AND source_instance_id = {} "
 				"LIMIT 1",
 				c->CharacterID(),
@@ -1646,7 +1646,7 @@ void ClientTaskState::SendRewardSelection(Client *client, uint32_t task_id)
 	std::optional<uint64_t> active_source_instance_id;
 	if (active_accepted_time) {
 		auto instance = database.QueryDatabase(fmt::format(
-			"SELECT occurrence_id FROM character_task_reward_instances "
+			"SELECT occurrence_id FROM task_reward_instances "
 			"WHERE character_id = {} AND task_id = {} AND accepted_time = {} "
 			"LIMIT 1",
 			client->CharacterID(),
@@ -1668,7 +1668,7 @@ void ClientTaskState::SendRewardSelection(Client *client, uint32_t task_id)
 		auto existing = database.QueryDatabase(fmt::format(
 			"SELECT pending_reward_id, task_id, accepted_time, "
 			"source_instance_id, reward_set_id, selected_option_id, status "
-			"FROM character_task_reward_selections WHERE character_id = {} "
+			"FROM task_reward_selections WHERE character_id = {} "
 			"AND task_id = {} AND source_instance_id = {} "
 			"ORDER BY pending_reward_id DESC LIMIT 1",
 			client->CharacterID(),
@@ -1725,7 +1725,7 @@ void ClientTaskState::RestorePendingRewardSelection(Client *client)
 	// If no entry remains in flight, the per-entry ledger makes replay safe:
 	// delivered entries are skipped and explicit failures are retried.
 	auto interrupted_ambiguous = database.QueryDatabase(fmt::format(
-		"UPDATE character_task_reward_selections AS selections "
+		"UPDATE task_reward_selections AS selections "
 		"SET status = 3, "
 		"last_error = "
 		"'interrupted delivery has an in-flight reward entry' "
@@ -1733,7 +1733,7 @@ void ClientTaskState::RestorePendingRewardSelection(Client *client)
 		"AND selections.status = 0 "
 		"AND selections.selected_option_id <> 0 "
 		"AND EXISTS ("
-		"SELECT 1 FROM character_task_rewards AS entries "
+		"SELECT 1 FROM task_reward_claims AS entries "
 		"WHERE entries.pending_reward_id = selections.pending_reward_id "
 		"AND entries.character_id = selections.character_id "
 		"AND entries.status = 0"
@@ -1749,7 +1749,7 @@ void ClientTaskState::RestorePendingRewardSelection(Client *client)
 	}
 	else {
 		auto interrupted_retryable = database.QueryDatabase(fmt::format(
-			"UPDATE character_task_reward_selections "
+			"UPDATE task_reward_selections "
 			"SET status = 2, "
 			"last_error = 'resuming an interrupted ledger-safe delivery' "
 			"WHERE character_id = {} AND status = 0 "
@@ -1768,7 +1768,7 @@ void ClientTaskState::RestorePendingRewardSelection(Client *client)
 	auto pending = database.QueryDatabase(fmt::format(
 		"SELECT pending_reward_id, task_id, accepted_time, source_instance_id, "
 		"reward_set_id, selected_option_id, status "
-		"FROM character_task_reward_selections "
+		"FROM task_reward_selections "
 		"WHERE character_id = {} AND "
 		"((status = 0 AND selected_option_id = 0) OR status = 2) "
 		"ORDER BY pending_reward_id LIMIT 100",
@@ -1858,7 +1858,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 	auto selection_result = database.QueryDatabase(fmt::format(
 		"SELECT pending_reward_id, task_id, accepted_time, source_instance_id, "
 		"reward_set_id, selected_option_id, status "
-		"FROM character_task_reward_selections "
+		"FROM task_reward_selections "
 		"WHERE pending_reward_id = {} AND character_id = {} LIMIT 1",
 		claim.session.pending_reward_id,
 		client->CharacterID()
@@ -1935,7 +1935,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 
 	const auto now = static_cast<uint32_t>(std::time(nullptr));
 	auto lock = database.QueryDatabase(fmt::format(
-		"UPDATE character_task_reward_selections "
+		"UPDATE task_reward_selections "
 		"SET selected_option_id = {}, status = 0, "
 		"attempt_count = attempt_count + 1, last_attempt_at = {}, "
 		"last_error = '' "
@@ -1963,7 +1963,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 	for (const auto &reward : expected_rewards) {
 		const auto entry_now = static_cast<uint32_t>(std::time(nullptr));
 		auto entry_claim = database.QueryDatabase(fmt::format(
-			"INSERT IGNORE INTO character_task_rewards "
+			"INSERT IGNORE INTO task_reward_claims "
 			"(character_id, pending_reward_id, reward_id, status, "
 			"attempt_count, last_attempt_at) "
 			"VALUES ({}, {}, {}, 0, 1, {})",
@@ -1982,7 +1982,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 		bool owns_entry = entry_claim.RowsAffected() != 0;
 		if (!owns_entry) {
 			auto existing_entry = database.QueryDatabase(fmt::format(
-				"SELECT status FROM character_task_rewards "
+				"SELECT status FROM task_reward_claims "
 				"WHERE character_id = {} AND pending_reward_id = {} "
 				"AND reward_id = {} LIMIT 1",
 				client->CharacterID(),
@@ -2016,7 +2016,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 			}
 
 			auto retry_entry = database.QueryDatabase(fmt::format(
-				"UPDATE character_task_rewards "
+				"UPDATE task_reward_claims "
 				"SET status = 0, attempt_count = attempt_count + 1, "
 				"last_attempt_at = {}, last_error = '' "
 				"WHERE character_id = {} AND pending_reward_id = {} "
@@ -2041,7 +2041,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 		);
 		if (grant_result == RewardSelectionDeliveryResult::Delivered) {
 			auto finalized = database.QueryDatabase(fmt::format(
-				"UPDATE character_task_rewards "
+				"UPDATE task_reward_claims "
 				"SET status = 1, granted_at = {}, last_error = '' "
 				"WHERE character_id = {} AND pending_reward_id = {} "
 				"AND reward_id = {} AND status = 0",
@@ -2058,7 +2058,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 			grant_result == RewardSelectionDeliveryResult::RetryableFailure
 		) {
 			auto failed = database.QueryDatabase(fmt::format(
-				"UPDATE character_task_rewards "
+				"UPDATE task_reward_claims "
 				"SET status = 2, last_error = 'delivery API reported failure' "
 				"WHERE character_id = {} AND pending_reward_id = {} "
 				"AND reward_id = {} AND status = 0",
@@ -2076,7 +2076,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 		}
 		else {
 			database.QueryDatabase(fmt::format(
-				"UPDATE character_task_rewards "
+				"UPDATE task_reward_claims "
 				"SET last_error = 'delivery persistence result was ambiguous' "
 				"WHERE character_id = {} AND pending_reward_id = {} "
 				"AND reward_id = {} AND status = 0",
@@ -2103,7 +2103,7 @@ RewardSelectionDeliveryResult ClientTaskState::ClaimRewardSelection(
 	}
 
 	auto finalized_selection = database.QueryDatabase(fmt::format(
-		"UPDATE character_task_reward_selections "
+		"UPDATE task_reward_selections "
 		"SET status = {}, claimed_at = {}, last_error = '{}' "
 		"WHERE pending_reward_id = {} AND character_id = {} "
 		"AND reward_set_id = {} AND selected_option_id = {} AND status = 0",
@@ -2964,7 +2964,7 @@ void ClientTaskState::RemoveTask(Client *client, int sequence_number, TaskType t
 		: nullptr;
 	if (removed_task && removed_task->reward_method == METHODSELECT) {
 		database.QueryDatabase(fmt::format(
-			"DELETE FROM character_task_reward_instances "
+			"DELETE FROM task_reward_instances "
 			"WHERE character_id = {} AND task_id = {}",
 			character_id,
 			task_id

@@ -47,7 +47,7 @@ it('retains schema defaults and checks slot, status, level, bucket and expansion
 it('moves all restrictions between existing keys and removes only merchant slots', () => {
 	const card = fixture();
 	const plan = merchantPlan(card, { index: 1, delta: -1 });
-	expect(plan.rows[0]).toEqual({ table: 'merchantlist', key: { merchantid: '80', slot: '9' }, op: 'update', partial: true,
+	expect(plan.rows[0]).toEqual({ table: 'merchant_stock', key: { merchantid: '80', slot: '9' }, op: 'update', partial: true,
 		row: { item: '51', probability: '80', content_flags: 'winter' } });
 	expect(plan.rows[1].row?.content_flags).toBeNull();
 	expect(merchantPlan(card).rows.map(r => r.op)).toEqual(['delete', 'delete']);

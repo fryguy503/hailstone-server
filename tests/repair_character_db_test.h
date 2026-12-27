@@ -10,7 +10,7 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 	const auto sql = [&](const char* statement) {
 		return ctx.db.QueryDatabase(statement).Success();
 	};
-	Check(sql("ALTER TABLE character_data "
+	Check(sql("ALTER TABLE characters "
 	          "ADD COLUMN IF NOT EXISTS account_id INT NOT NULL DEFAULT 0,"
 	          "ADD COLUMN IF NOT EXISTS level INT UNSIGNED NOT NULL DEFAULT 1,"
 	          "ADD COLUMN IF NOT EXISTS zone_id INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -34,8 +34,8 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 	          "(91010,9101,0,'repairhome',10.5,-20.25,3.5,128.0),"
 	          "(91020,9102,1,'repairalt',99.0,99.0,99.0,0.0)"),
 		"seed repair zones");
-	Check(sql("DELETE FROM character_data WHERE id IN (9101,9102,9103,9104,9105)") &&
-	      sql("INSERT INTO character_data(id,name,deleted_at,account_id,level,zone_id,zone_instance,x,y,z,heading) VALUES"
+	Check(sql("DELETE FROM characters WHERE id IN (9101,9102,9103,9104,9105)") &&
+	      sql("INSERT INTO characters(id,name,deleted_at,account_id,level,zone_id,zone_instance,x,y,z,heading) VALUES"
 	          "(9101,'RepairHero',NULL,42,60,9101,7,1.0,2.0,3.0,45.0),"
 	          "(9102,'FallenHero-deleted-1700000000',NOW(),42,55,9101,0,0,0,0,0),"
 	          "(9103,'TakenName-deleted-1700000001',NOW(),42,50,9101,0,0,0,0,0),"
@@ -50,7 +50,7 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 	const auto entry = [](const char* action) {
 		hs::audit::Entry e;
 		e.action = action;
-		e.target_type = "character_data";
+		e.target_type = "characters";
 		e.admin_id = 1;
 		e.admin_name = "fixture";
 		e.role = "admin";
@@ -75,7 +75,7 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 	const auto snapshot = [&](int id) {
 		return one(fmt::format(
 			"SELECT CONCAT(name,'|',IFNULL(deleted_at,'NULL'),'|',zone_id,'|',zone_instance,'|',x,'|',y,'|',z,'|',heading) "
-			"FROM character_data WHERE id={}", id));
+			"FROM characters WHERE id={}", id));
 	};
 	const auto setLease = [&](int char_id, bool live) {
 		Check(ctx.db.QueryDatabase(fmt::format("DELETE FROM hs_character_online WHERE character_id={}", char_id)).Success(),
@@ -188,7 +188,7 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 		      body.at("zone_instance") == 0, "move response fields");
 		auto row = ctx.db.QueryDatabase(
 			"SELECT zone_id,zone_instance,ROUND(x,2),ROUND(y,2),ROUND(z,2),ROUND(heading,2) "
-			"FROM character_data WHERE id=9101");
+			"FROM characters WHERE id=9101");
 		Check(row.Success() && row.RowCount() == 1 && std::string(row.begin()[0]) == "9101" &&
 		      std::string(row.begin()[1]) == "0" && std::string(row.begin()[2]) == "10.50" &&
 		      std::string(row.begin()[3]) == "-20.25" && std::string(row.begin()[4]) == "3.50" &&
@@ -254,8 +254,8 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 		Check(body.at("character") == 9102 && body.at("name") == "FallenHero" &&
 		      body.at("message").get<std::string>().find("bots") != std::string::npos,
 			"restore response strips suffix and notes bots");
-		Check(one("SELECT name FROM character_data WHERE id=9102") == "FallenHero" &&
-		      one("SELECT deleted_at IS NULL FROM character_data WHERE id=9102") == "1",
+		Check(one("SELECT name FROM characters WHERE id=9102") == "FallenHero" &&
+		      one("SELECT deleted_at IS NULL FROM characters WHERE id=9102") == "1",
 			"restore cleared deleted_at and restored name");
 		auto audit = ctx.db.QueryDatabase(
 			"SELECT `before`,`after`,message FROM hs_audit_log WHERE action='repair.character.restore' "
@@ -281,8 +281,8 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 		Check(r.status == 200, "restore deleted character with explicit name");
 		const auto body = TestJson::parse(r.body);
 		Check(body.at("name") == "Freshname" &&
-		      one("SELECT name FROM character_data WHERE id=9103") == "Freshname" &&
-		      one("SELECT deleted_at IS NULL FROM character_data WHERE id=9103") == "1",
+		      one("SELECT name FROM characters WHERE id=9103") == "Freshname" &&
+		      one("SELECT deleted_at IS NULL FROM characters WHERE id=9103") == "1",
 			"explicit restore name saved");
 	}
 
@@ -291,11 +291,11 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 	Check(sql("DELETE FROM hs_character_online WHERE character_id IN (9101,9102,9103,9104,9105)"),
 		"clean repair char leases");
 	Check(sql("DELETE FROM hs_holders WHERE holder_id='repair-char-zone'"), "clean repair char holder");
-	Check(sql("DELETE FROM character_data WHERE id IN (9101,9102,9103,9104,9105)"), "clean repair characters");
+	Check(sql("DELETE FROM characters WHERE id IN (9101,9102,9103,9104,9105)"), "clean repair characters");
 	Check(sql("DELETE FROM zone WHERE zoneidnumber IN (9101,9102)"), "clean repair zones");
-	Check(sql("ALTER TABLE character_data DROP COLUMN account_id, DROP COLUMN level, DROP COLUMN zone_id, "
+	Check(sql("ALTER TABLE characters DROP COLUMN account_id, DROP COLUMN level, DROP COLUMN zone_id, "
 	          "DROP COLUMN zone_instance, DROP COLUMN x, DROP COLUMN y, DROP COLUMN z, DROP COLUMN heading"),
-		"restore fixture character_data columns");
+		"restore fixture characters columns");
 	Check(sql("ALTER TABLE zone DROP COLUMN id, DROP COLUMN version, DROP COLUMN short_name, "
 	          "DROP COLUMN safe_x, DROP COLUMN safe_y, DROP COLUMN safe_z, DROP COLUMN safe_heading"),
 		"restore fixture zone columns");

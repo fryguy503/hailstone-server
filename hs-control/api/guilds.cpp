@@ -54,7 +54,7 @@ Response GuildSearch(WorkerContext& ctx, const std::string& query, uint32_t offs
 	if (query.size() > 128 || offset > 1000000) return Invalid();
 	if (!ctx.connected) return Unavailable();
 	auto rows = ctx.db.QueryDatabase(fmt::format(
-		"SELECT g.id,g.name,g.leader,c.name FROM guilds g LEFT JOIN character_data c ON c.id=g.leader "
+		"SELECT g.id,g.name,g.leader,c.name FROM guilds g LEFT JOIN characters c ON c.id=g.leader "
 		"WHERE g.name LIKE {} ESCAPE '!' ORDER BY g.name,g.id LIMIT {} OFFSET {}",
 		Like(ctx.db, query), page_size + 1, offset), false);
 	if (!rows.Success()) return Unavailable();
@@ -71,7 +71,7 @@ Response GuildDetail(WorkerContext& ctx, uint32_t id, uint32_t offset)
 	if (!ctx.connected) return Unavailable();
 	auto guild = ctx.db.QueryDatabase(fmt::format(
 		"SELECT g.id,g.name,g.leader,c.name,g.motd,g.tribute,g.favor "
-		"FROM guilds g LEFT JOIN character_data c ON c.id=g.leader WHERE g.id={}", id), false);
+		"FROM guilds g LEFT JOIN characters c ON c.id=g.leader WHERE g.id={}", id), false);
 	if (!guild.Success()) return Unavailable();
 	if (!guild.RowCount()) return Response::Error(404, "missing", "Guild not found.");
 	auto g = guild.begin();
@@ -79,7 +79,7 @@ Response GuildDetail(WorkerContext& ctx, uint32_t id, uint32_t offset)
 		{"leader_name", Text(g[3])}, {"motd", Text(g[4])}, {"tribute", Number(g[5])}, {"favor", Number(g[6])}};
 	auto members = ctx.db.QueryDatabase(fmt::format(
 		"SELECT m.char_id,c.name,c.level,c.`class`,m.`rank`,c.last_login,m.total_tribute,m.tribute_enable "
-		"FROM guild_members m LEFT JOIN character_data c ON c.id=m.char_id WHERE m.guild_id={} "
+		"FROM guild_members m LEFT JOIN characters c ON c.id=m.char_id WHERE m.guild_id={} "
 		"ORDER BY c.name,m.char_id LIMIT {} OFFSET {}", id, page_size + 1, offset), false);
 	auto ranks = ctx.db.QueryDatabase(fmt::format(
 		"SELECT `rank`,title FROM guild_ranks WHERE guild_id={} ORDER BY `rank`", id), false);

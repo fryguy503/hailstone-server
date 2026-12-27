@@ -13,7 +13,7 @@ import re
 from collections.abc import Mapping
 
 
-# common/database/database_update_manifest.h, entry 9329. Check every column,
+# utils/db/legacy/database_update_manifest.h, entry 9329. Check every column,
 # since a single character_spells probe misses partially applied conversions.
 _SPELL_IDS = {
     "blocked_spells": ("spellid", "INT NULL"),

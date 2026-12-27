@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # D5-6a's live test on the test server (hot-patch-ops.md 15, D5-6a "Live"): `hsctl deploy plan` between two releases
 # shows the compatibility table (4.7), and its dry run stages the target release on every supervisor (release.fetch:
-# files and signature checked there) and records the dry run in hs_deploys / hs_deploy_steps. Nothing is switched:
+# files and signature checked there) and records the dry run in deployments / deployment_steps. Nothing is switched:
 # no process is started or stopped, <server>/current is not touched (the script checks both).
 #
 # Run by the integrator on the host once world and hs-control run a build with D5-6a (custom migration 20 applied:

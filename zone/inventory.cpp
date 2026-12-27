@@ -1963,7 +1963,7 @@ bool Client::SwapItem(MoveItem_Struct* move_in) {
 		((src_slot_id >= EQ::invslot::WORLD_BEGIN && src_slot_id <= EQ::invslot::WORLD_END) ||
 		 (dst_slot_id >= EQ::invslot::WORLD_BEGIN && dst_slot_id <= EQ::invslot::WORLD_END))) {
 		// hailstorm (zone-state.md 10.1, S5-12): a move between a world container and the inventory is one
-		// transaction (object_contents, the inventory rows and the kind 7 row), so a kill -9 leaves the item in
+		// transaction (world_container_items, the inventory rows and the kind 7 row), so a kill -9 leaves the item in
 		// exactly one place. Inside a unit (Hailstorm:UnitMode 1 or more) the packet's unit is that transaction.
 		hs::effects::OneTransaction one(database, "world container move");
 		hs::effects::ContainerUser container_user(CharacterID());

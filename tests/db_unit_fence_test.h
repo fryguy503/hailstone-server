@@ -295,7 +295,7 @@ private:
 			hs::db::UnitScope tick(db, "tick", 0, hs::db::UnitKind::CatchAll);
 			for (uint32 c = 1; c <= 5; ++c) {
 				hs::db::UnitScope save(db, "client tick", c);
-				db.QueryDatabase("UPDATE character_data SET x = 1 WHERE id = " + std::to_string(c));
+				db.QueryDatabase("UPDATE characters SET x = 1 WHERE id = " + std::to_string(c));
 				hs::db::MarkFullSave(c);
 				outs.push_back(save.Close());
 			}
@@ -331,7 +331,7 @@ private:
 		Fake db;
 		{
 			hs::db::UnitScope u(db, "client tick", 7);
-			db.QueryDatabase("UPDATE character_data SET x = 1");
+			db.QueryDatabase("UPDATE characters SET x = 1");
 			hs::db::MarkFullSave(7);
 			hs::db::MarkFullSave(7); // twice in one unit: one bump
 			TEST_ASSERT(hs::db::Touch(8));
@@ -344,7 +344,7 @@ private:
 		Fake db2;
 		{
 			hs::db::UnitScope u(db2, "world message", 0);
-			db2.QueryDatabase("UPDATE character_data SET x = 1");
+			db2.QueryDatabase("UPDATE characters SET x = 1");
 			hs::db::MarkFullSave(8);
 			TEST_ASSERT_EQUALS(db2.Unit().participants.size(), (size_t) 1);
 		}
@@ -369,7 +369,7 @@ private:
 			Fake db;
 			{
 				hs::db::UnitScope u(db, "world message", 0);
-				db.QueryDatabase("UPDATE character_data SET x = 1 WHERE id = 9");
+				db.QueryDatabase("UPDATE characters SET x = 1 WHERE id = 9");
 				TEST_ASSERT(hs::db::Touch(9));
 			}
 			TEST_ASSERT(db.Has(hs::db::FenceOfflineSql(9, 15)));
@@ -381,7 +381,7 @@ private:
 			hs::db::UnitOutcome o;
 			{
 				hs::db::UnitScope u(db, "world message", 0);
-				db.QueryDatabase("UPDATE character_data SET x = 1 WHERE id = 9");
+				db.QueryDatabase("UPDATE characters SET x = 1 WHERE id = 9");
 				TEST_ASSERT(hs::db::Touch(9));
 				o = u.Close();
 			}
@@ -394,7 +394,7 @@ private:
 			db.rows.push_back({sel, {Row({"zone-b", "4", "99", "0"})}});
 			{
 				hs::db::UnitScope u(db, "world message", 0);
-				db.QueryDatabase("UPDATE character_data SET x = 1 WHERE id = 9");
+				db.QueryDatabase("UPDATE characters SET x = 1 WHERE id = 9");
 				TEST_ASSERT(hs::db::Touch(9));
 			}
 			TEST_ASSERT_EQUALS(db.sent.back(), std::string("COMMIT"));
@@ -405,7 +405,7 @@ private:
 			f.released.insert(99);
 			{
 				hs::db::UnitScope u(db, "world message", 0);
-				db.QueryDatabase("UPDATE character_data SET x = 1 WHERE id = 9");
+				db.QueryDatabase("UPDATE characters SET x = 1 WHERE id = 9");
 				TEST_ASSERT(hs::db::Touch(9));
 			}
 			TEST_ASSERT_EQUALS(db.sent.back(), std::string("COMMIT"));
@@ -476,7 +476,7 @@ private:
 			hs::db::UnitOutcome o;
 			{
 				hs::db::UnitScope u(db, "world message", 0);
-				db.QueryDatabase("UPDATE character_data SET x = 1");
+				db.QueryDatabase("UPDATE characters SET x = 1");
 				TEST_ASSERT(hs::db::Touch(9));
 				o = u.Close();
 			}
@@ -528,7 +528,7 @@ private:
 			hs::db::UnitOutcome o;
 			{
 				hs::db::UnitScope u(db, "OP_CastSpell", 0); // a rez: the corpse's owner is in another zone
-				db.QueryDatabase("UPDATE character_corpses SET is_rezzed = 1");
+				db.QueryDatabase("UPDATE corpses SET is_rezzed = 1");
 				TEST_ASSERT(hs::db::TouchCorpse(9, 22, 0));
 				TEST_ASSERT(db.Unit().participants.empty());
 				o = u.Close();
@@ -544,7 +544,7 @@ private:
 			hs::db::UnitOutcome o;
 			{
 				hs::db::UnitScope t(db, "tick", 0, hs::db::UnitKind::CatchAll);
-				db.QueryDatabase("UPDATE character_corpses SET x = 1");
+				db.QueryDatabase("UPDATE corpses SET x = 1");
 				hs::db::AddZoneParticipant(22, 0);
 				hs::db::AddZoneParticipant(22, 0); // once
 				TEST_ASSERT_EQUALS(db.Unit().zones.size(), (size_t) 1);
@@ -656,7 +656,7 @@ private:
 				{
 					hs::db::OutsideUnit outside;
 					hs::db::UnitScope ghost(db, "ghost save", 7);
-					db.QueryDatabase("UPDATE character_data SET x = 1 WHERE id = 7");
+					db.QueryDatabase("UPDATE characters SET x = 1 WHERE id = 7");
 					const auto o = ghost.Close();
 					TEST_ASSERT(o.committed && !o.fence_failed);
 				}
@@ -695,7 +695,7 @@ private:
 			{
 				hs::db::OutsideUnit outside;
 				hs::db::UnitScope ghost(db, "ghost save", 7);
-				db.QueryDatabase("UPDATE character_data SET x = 1 WHERE id = 7");
+				db.QueryDatabase("UPDATE characters SET x = 1 WHERE id = 7");
 				o = ghost.Close();
 			}
 			TEST_ASSERT(o.fence_failed && !o.committed);

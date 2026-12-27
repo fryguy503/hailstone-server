@@ -89,7 +89,7 @@ struct NpcCorpseRecord {
 };
 
 // Section 9 kind 2: a player corpse's runtime fields. Its items, coin, place and rez experience are the player DB's
-// (character_corpses); a load finds the corpse the zone loaded from the DB by its corpse DB id and puts these in.
+// (corpses); a load finds the corpse the zone loaded from the DB by its corpse DB id and puts these in.
 struct PlayerCorpseRecord {
 	uint16      entity_id = 0;
 	uint32      corpse_db_id = 0;

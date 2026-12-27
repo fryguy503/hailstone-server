@@ -2,7 +2,7 @@
 # kill -9, played by OTHER_CHAR (a GM of status 255, not the one who left the item). A different character opening the
 # world container clears its no-drop and no-rent items as stock does (stock's ClearByFlags clears every item: its
 # no-drop case falls through), so it opens empty; zs_effects.sh then checks that the clear was written back
-# (object_contents has no row of the container). zs_effects.sh fills in @ZONE@ and @X@ @Y@ @Z@.
+# (world_container_items has no row of the container). zs_effects.sh fills in @ZONE@ and @X@ @Y@ @Z@.
 zone @ZONE@
 wait 8
 goto @X@ @Y@ @Z@

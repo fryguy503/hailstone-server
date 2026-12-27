@@ -28,7 +28,7 @@
 
 #include "common/database/database_update.h"
 #include "common/hs_audit.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 
 #include "cppunit/cpptest.h"
 
@@ -44,8 +44,6 @@
 #include <sys/wait.h>
 #endif
 #include <vector>
-
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class HsControlBackupsTest : public Test::Suite {
 public:
@@ -373,7 +371,7 @@ private:
 	void MigrationTest()
 	{
 		const ManifestEntry* e = nullptr;
-		for (const auto& m : manifest_entries_custom) {
+		for (const auto& m : DatabaseUpdate::ImportCustomEntries()) {
 			if (m.description == "2026_12_14_hs_backup_runs") {
 				e = &m;
 			}
@@ -382,7 +380,7 @@ private:
 		if (!e) {
 			return;
 		}
-		TEST_ASSERT(e->version <= CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT(e->version <= LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT(e->phase == MigrationPhase::Expand);
 		TEST_ASSERT(!e->content_schema_update); // the player schema
 		TEST_ASSERT(e->sql.find("CREATE TABLE IF NOT EXISTS `hs_backup_runs`") != std::string::npos);

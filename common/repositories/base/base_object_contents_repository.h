@@ -50,11 +50,6 @@ public:
 		int32_t  augslot6;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("parentid");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -103,7 +98,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("object_contents");
+		return std::string("world_container_items");
 	}
 
 	static std::string BaseSelect()
@@ -144,72 +139,28 @@ public:
 		return e;
 	}
 
-	static ObjectContents GetObjectContents(
-		const std::vector<ObjectContents> &object_contentss,
-		int object_contents_id
-	)
+	static std::string KeyFilter(const ObjectContents& key)
 	{
-		for (auto &object_contents : object_contentss) {
-			if (object_contents.parentid == object_contents_id) {
-				return object_contents;
-			}
-		}
+		return fmt::format("`parentid` = {} AND `bagidx` = {}", key.parentid, key.bagidx);
+	}
 
+	static ObjectContents GetObjectContents(const std::vector<ObjectContents>& rows, const ObjectContents& key)
+	{
+		for (const auto& row : rows) {
+			if (row.parentid == key.parentid && row.bagidx == key.bagidx) return row;
+		}
 		return NewEntity();
 	}
 
-	static ObjectContents FindOne(
-		Database& db,
-		int object_contents_id
-	)
+	static ObjectContents FindOne(Database& db, const ObjectContents& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				object_contents_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			ObjectContents e{};
-
-			e.zoneid   = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.parentid = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.bagidx   = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.itemid   = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.charges  = row[4] ? static_cast<int16_t>(atoi(row[4])) : 0;
-			e.droptime = strtoll(row[5] ? row[5] : "-1", nullptr, 10);
-			e.augslot1 = row[6] ? static_cast<uint32_t>(strtoul(row[6], nullptr, 10)) : 0;
-			e.augslot2 = row[7] ? static_cast<uint32_t>(strtoul(row[7], nullptr, 10)) : 0;
-			e.augslot3 = row[8] ? static_cast<uint32_t>(strtoul(row[8], nullptr, 10)) : 0;
-			e.augslot4 = row[9] ? static_cast<uint32_t>(strtoul(row[9], nullptr, 10)) : 0;
-			e.augslot5 = row[10] ? static_cast<uint32_t>(strtoul(row[10], nullptr, 10)) : 0;
-			e.augslot6 = row[11] ? static_cast<int32_t>(atoi(row[11])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int object_contents_id
-	)
+	static int DeleteOne(Database& db, const ObjectContents& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				object_contents_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -222,8 +173,6 @@ public:
 		auto columns = Columns();
 
 		v.push_back(columns[0] + " = " + std::to_string(e.zoneid));
-		v.push_back(columns[1] + " = " + std::to_string(e.parentid));
-		v.push_back(columns[2] + " = " + std::to_string(e.bagidx));
 		v.push_back(columns[3] + " = " + std::to_string(e.itemid));
 		v.push_back(columns[4] + " = " + std::to_string(e.charges));
 		v.push_back(columns[5] + " = FROM_UNIXTIME(" + (e.droptime > 0 ? std::to_string(e.droptime) : "null") + ")");
@@ -236,11 +185,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.parentid
+				KeyFilter(e)
 			)
 		);
 
@@ -276,7 +224,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.parentid = results.LastInsertedID();
 			return e;
 		}
 
@@ -418,19 +365,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

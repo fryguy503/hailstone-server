@@ -201,7 +201,7 @@ const std::vector<HistoryTable>& Tables()
 {
 	static const std::vector<HistoryTable> tables = {
 		{kDomainStrings, "db_str", {"type", "id"}, "", "", false},
-		{kDomainSpells, "spells_new", {"id"}, "", "", false},
+		{kDomainSpells, "spells", {"id"}, "", "", false},
 		{kDomainBaseData, "base_data", {"level", "class"}, "", "", false},
 		{kDomainSkillCaps, "skill_caps", {"class_id", "skill_id"}, "", "`level`", true},
 		{kDomainZones, "zone", {"zoneidnumber"}, "`version` = 0", "`id`", true, "id", {"short_name", "long_name", "expansion"}},

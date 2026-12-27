@@ -1433,7 +1433,7 @@ uint32 ZoneDatabase::DeleteSpawnLeaveInNPCTypeTable(const std::string& zone, Cli
 			return 0;
 		}
 
-		if (!SpawnentryRepository::DeleteOne(*this, e.spawngroupID)) {
+		if (!SpawnentryRepository::DeleteWhere(*this, fmt::format("spawngroupID = {}", e.spawngroupID))) {
 			return 0;
 		}
 	}
@@ -1472,7 +1472,7 @@ uint32 ZoneDatabase::DeleteSpawnRemoveFromNPCTypeTable(
 		return 0;
 	}
 
-	if (!SpawnentryRepository::DeleteOne(*this, e.spawngroupID)) {
+	if (!SpawnentryRepository::DeleteWhere(*this, fmt::format("spawngroupID = {}", e.spawngroupID))) {
 		return 0;
 	}
 

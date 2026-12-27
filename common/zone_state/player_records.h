@@ -390,8 +390,8 @@ std::map<uint32, HeldPlayer> PlanHeld(const PlayerState &players, const Companio
 // placeholder).
 enum class Arrival : uint8 { kZoneIn, kResume };
 // Whether a zone-in may use the hold (a resume always may). Only an owner who comes back from character select
-// (`login_from_world`: character_data.ingame, which world sets at enter-world and a zone clears at the player's
-// disconnect) and whose character was last saved (`last_save_unix`: character_data.last_login, Client::Save's stamp,
+// (`login_from_world`: characters.ingame, which world sets at enter-world and a zone clears at the player's
+// disconnect) and whose character was last saved (`last_save_unix`: characters.last_login, Client::Save's stamp,
 // as the zone-in read it) before the hold began (`hold_started_unix`) was away the whole time: it camped or lost its
 // link, as a takeover's player may log in again. A player who comes from another zone, or who was saved anywhere
 // after the hold began, played on elsewhere: its pet may have died, its bots been camped, its fights ended, so the

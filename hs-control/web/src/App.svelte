@@ -370,7 +370,7 @@
 			<p class="error">Viewing titles and flags requires content.read.</p>
 		{/if}
 	{:else if app.route.name === 'table'}
-		{#key app.route.params.table + (['items', 'spells_new'].includes(app.route.params.table) ? JSON.stringify(app.route.query) : '')}
+		{#key app.route.params.table + (['items', 'spells'].includes(app.route.params.table) ? JSON.stringify(app.route.query) : '')}
 			<Table table={app.route.params.table} query={app.route.query} />
 		{/key}
 	{:else if app.route.name === 'row'}

@@ -8,14 +8,10 @@
 # modules
 #############################################
 use warnings FATAL => 'all';
-no warnings 'experimental::smartmatch';
-use experimental 'smartmatch';
-use File::Find;
-use Data::Dumper;
-use DBI;
-use DBD::mysql;
-use JSON;
-my $json = new JSON();
+use strict;
+use JSON::PP;
+use FindBin;
+my $json = JSON::PP->new;
 
 if (!$ARGV[0]) {
     print "\@example      perl ~/code/utils/scripts/generators/repository-generator.pl ~/server/ [table|all] [base|extended|all]\n";
@@ -26,91 +22,19 @@ if (!$ARGV[0]) {
 # args
 #############################################
 my $server_path                  = $ARGV[0];
-my $config_path                  = $server_path . "/eqemu_config.json";
 my $requested_table_to_generate  = $ARGV[1] ? $ARGV[1] : "all";
 my $repository_generation_option = $ARGV[2] ? $ARGV[2] : "all";
 
 #############################################
-# world path
+# Query the four real schemas. Do not start World or enumerate compatibility views.
 #############################################
-my $world_binary     = ($^O eq "MSWin32") ? "world.exe" : "world";
-my $world_path       = $server_path . "/" . $world_binary;
-my $world_path_bin   = $server_path . "/bin/" . $world_binary;
-my $found_world_path = "";
-
-if (-e $world_path) {
-    $found_world_path = $world_path;
-}
-elsif (-e $world_path_bin) {
-    $found_world_path = $world_path_bin;
-}
-
-if ($found_world_path eq "") {
-    print "Error! Cannot find world binary!\n";
-    exit;
-}
-
-#############################################
-# validate config
-#############################################
-if (!-e $config_path) {
-    print "Error! Config file [$config_path] not found\n";
-    exit;
-}
-
-#############################################
-# fetch schema from world
-#############################################
-my $output          = `cd $server_path && $found_world_path database:schema`;
-my $database_schema = $json->decode($output);
-
-#############################################
-# database
-#############################################
-my $content;
-open(my $fh, '<', $config_path) or die "cannot open file $config_path";
-{
-    local $/;
-    $content = <$fh>;
-}
-close($fh);
-
-#############################################
-# database
-#############################################
-my $config        = $json->decode($content);
-my $database_name = $config->{"server"}{"database"}{"db"};
-my $host          = $config->{"server"}{"database"}{"host"};
-my $user          = $config->{"server"}{"database"}{"username"};
-my $pass          = $config->{"server"}{"database"}{"password"};
-my $port          = $config->{"server"}{"database"}{"port"};
-my $dsn           = "dbi:mysql:$database_name:$host:$port";
-my $connect       = DBI->connect($dsn, $user, $pass);
-
-my @tables = ();
-if ($requested_table_to_generate eq "all" || !$requested_table_to_generate) {
-    my $table_names_exec = $connect->prepare(
-        "
-            SELECT
-              TABLE_NAME
-            FROM
-              INFORMATION_SCHEMA.COLUMNS
-            WHERE
-              TABLE_SCHEMA = ?
-            GROUP BY
-              TABLE_NAME
-        ");
-
-    $table_names_exec->execute($database_name);
-
-    while (my @row = $table_names_exec->fetchrow_array()) {
-        push(@tables, $row[0]);
-    }
-}
-
-if ($requested_table_to_generate ne "all") {
-    @tables = ($requested_table_to_generate);
-}
+my $python = $ENV{'PYTHON'} || "python3";
+open(my $metadata, "-|", $python, "$FindBin::Bin/repository_schema.py", $server_path,
+     $requested_table_to_generate) or die "Cannot start repository schema reader";
+my $raw = do { local $/; <$metadata> };
+close($metadata) or die "Repository metadata inspection failed";
+my $tasks = $json->decode($raw);
+my @tables = sort keys %{$tasks};
 
 my @cereal_enabled_tables = (
     "data_buckets",
@@ -123,80 +47,19 @@ my $generated_repository_files      = "";
 
 foreach my $table_to_generate (@tables) {
 
-    my $table_found_in_schema = 0;
-
-    my @categories = (
-        "bot_tables",
-        "content_tables",
-        "version_tables",
-        "state_tables",
-        "server_tables",
-        "player_tables",
-        "login_tables",
-    );
-
-    # These tables don't have a typical schema
-    my @table_ignore_list = (
-        "character_enabledtasks",
-        # "grid",         # Manually created
-        # "tradeskill_recipe",     # Manually created
-        "guild_bank",
-        "inventory_versions",
-        "raid_leaders",
-        "trader_audit",
-        "eqtime",
-        "db_version",
-        "keyring",
-        "profanity_list",
-        "zone_flags",
-    );
-
-    foreach my $category (@categories) {
-        if ( grep {  $_ eq $table_to_generate } @{$database_schema->{$category}}) {
-            $table_found_in_schema = 1;
-        }
-    }
-
-    if ( grep { $_ eq $table_to_generate } @table_ignore_list) {
-        print "Table [$table_to_generate] is on ignore list... skipping...\n";
-        $table_found_in_schema = 0;
-    }
-
-    my $cereal_enabled = 0;
-    if ( grep { $_ eq $table_to_generate } @cereal_enabled_tables ) {
-        $cereal_enabled = 1;
-    }
-
-    if ($table_found_in_schema == 0 && ($requested_table_to_generate eq "" || $requested_table_to_generate eq "all")) {
-        print "Table [$table_to_generate] not found in schema, skipping\n";
-        next;
-    }
-
-    my $ex = $connect->prepare(
-        "
-        SELECT
-          COLUMN_NAME,
-          TABLE_NAME,
-          DATA_TYPE,
-          COLUMN_TYPE,
-          ORDINAL_POSITION,
-          COLUMN_KEY,
-          COLUMN_DEFAULT,
-          EXTRA
-        FROM
-          INFORMATION_SCHEMA.COLUMNS
-        WHERE
-          TABLE_SCHEMA = ?
-          AND TABLE_NAME = ?
-          ORDER BY TABLE_NAME, ORDINAL_POSITION
-    "
-    );
-
-    $ex->execute($database_name, $table_to_generate);
+    my $task = $tasks->{$table_to_generate};
+    my $physical_table = $task->{"physical"};
+    my @keys = @{$task->{"key"}};
+    my %is_key = map { $_ => 1 } @keys;
+    my (@filters, @values, @matches);
+    my $auto_column = "";
+    my $primary_key_type = "int";
+    my $cereal_enabled = grep { $_ eq $table_to_generate } @cereal_enabled_tables;
 
     my $longest_column_length     = 0;
     my $longest_data_type_length  = 0;
-    while (my @row                = $ex->fetchrow_array()) {
+    for my $column (@{$task->{"columns"}}) {
+        my @row = @{$column};
         my $column_name           = $row[0];
         my $column_name_formatted = format_column_name_for_cpp_var($column_name);
         my $data_type             = $row[2];
@@ -226,10 +89,10 @@ foreach my $table_to_generate (@tables) {
     my $all_entries                = "";
     my $index                      = 0;
     my %table_data                 = ();
-    my %table_primary_key          = ();
-    $ex->execute($database_name, $table_to_generate);
+    my %column_type_by_name;
 
-    while (my @row                = $ex->fetchrow_array()) {
+    for my $column (@{$task->{"columns"}}) {
+        my @row = @{$column};
         my $column_name           = $row[0];
         my $column_name_formatted = format_column_name_for_cpp_var($column_name);
         my $table_name            = $row[1];
@@ -237,14 +100,14 @@ foreach my $table_to_generate (@tables) {
         my $column_type           = $row[3];
         my $ordinal_position      = $row[4];
         my $column_key            = $row[5];
-        my $column_default        = ($row[6] ? $row[6] : "");
+        my $column_default        = ($row[6] // "");
         my $extra                 = ($row[7] ? $row[7] : "");
 
-        if (!$table_primary_key{$table_name}) {
-            if (($column_key eq "PRI" && $data_type =~ /int/) || ($ordinal_position == 0 && $column_name =~ /id/i)) {
-                $table_primary_key{$table_name} = $column_name;
-            }
+        $column_type_by_name{$column_name} = $data_type;
+        if ($is_key{$column_name} && $data_type eq "bigint") {
+            $primary_key_type = translate_mysql_data_type_to_c($data_type, $column_type);
         }
+        $auto_column = $column_name_formatted if $extra eq "auto_increment";
 
         my $default_value = 0;
         if ($column_default eq "current_timestamp()") {
@@ -257,7 +120,7 @@ foreach my $table_to_generate (@tables) {
         elsif ($column_default eq "''") {
             $default_value = '""';
         }
-        elsif ((trim($column_default) eq "" || $column_default eq "NULL") && $column_type =~ /text|varchar/i) {
+        elsif ((trim($column_default) eq "" || $column_default eq "NULL") && $column_type =~ /text|char|^date$|^time$|^enum/i) {
             $default_value = '""';
         }
         elsif ((trim($column_default) eq "" || $column_default eq "NULL") && $column_type =~ /blob/i) {
@@ -291,7 +154,7 @@ foreach my $table_to_generate (@tables) {
         }
 
         # update one
-        if ($extra ne "auto_increment") {
+        if ($extra ne "auto_increment" && !$is_key{$column_name}) {
             my $query_value = sprintf('\'" + Strings::Escape(e.%s) + "\'");', $column_name_formatted);
             if ($data_type =~ /int|float|double|decimal/) {
                 $query_value = sprintf('" + std::to_string(e.%s));', $column_name_formatted);
@@ -374,11 +237,6 @@ foreach my $table_to_generate (@tables) {
 
     }
 
-    if (!$table_primary_key{$table_to_generate}) {
-        print "Table primary key [$table_to_generate] has no primary key! Skipping... \n";
-        next;
-    }
-
     #############################################
     # base repository template
     #############################################
@@ -414,7 +272,7 @@ foreach my $table_to_generate (@tables) {
         close $fh;
     }
 
-    if (trim($repository_template_file) eq "") {
+    if (trim($repository_template) eq "") {
         print "Repository template not found! [$repository_template_file]\n";
         exit;
     }
@@ -422,12 +280,19 @@ foreach my $table_to_generate (@tables) {
     my $table_name_camel_case = $table_to_generate;
     my $table_name_upper_case = uc($table_to_generate);
     $table_name_camel_case =~ s#(_|^)(.)#\u$2#g;
-    my $primary_key         = ($table_primary_key{$table_to_generate} ? $table_primary_key{$table_to_generate} : "");
-    my $database_connection = "database";
-
-    if ( grep { $_ eq $table_to_generate } $database_schema->{"content_tables"} ) {
-        $database_connection = "content_db";
+    my $primary_key = $keys[0];
+    my $database_connection = $task->{"role"} eq "content" ? "content_db" : "database";
+    for my $key (@keys) {
+        my $field = format_column_name_for_cpp_var($key);
+        my $type = $column_type_by_name{$key};
+        my $numeric = $type =~ /int|float|double|decimal/;
+        push @filters, "`$key` = " . ($numeric ? "{}" : "'{}'");
+        push @values, $numeric ? "key.$field" : "Strings::Escape(key.$field)";
+        push @matches, "row.$field == key.$field";
     }
+    my $key_filter = join(" AND ", @filters);
+    my $key_values = join(", ", @values);
+    my $key_match = join(" && ", @matches);
 
     my $additional_includes = "";
     if ($cereal_enabled) {
@@ -464,9 +329,26 @@ foreach my $table_to_generate (@tables) {
 
     # Base repository
     my $new_base_repository = $base_repository_template;
+    $new_base_repository =~ s/\r\n/\n/g;
+    my $compound = @keys > 1 || $column_type_by_name{$keys[0]} !~ /int/;
+    my %sections = (
+        SINGLE => !$compound, SINGLE_ACCESS => !$compound, SINGLE_MAX => !$compound,
+        SINGLE_UPDATE => !$compound, COMPOSITE => $compound, COMPOSITE_UPDATE => $compound,
+        UPDATE => length($update_one_entries), AUTO_INCREMENT => length($auto_column),
+    );
+    # Expand nested sections from the inside out.
+    for my $section (qw(SINGLE_UPDATE COMPOSITE_UPDATE SINGLE SINGLE_ACCESS SINGLE_MAX COMPOSITE UPDATE AUTO_INCREMENT)) {
+        $new_base_repository =~ s!\{\{#$section\}\}\n(.*?)\{\{/$section\}\}\n!$sections{$section} ? $1 : ""!gse;
+    }
+    $new_base_repository =~ s/\{\{PHYSICAL_TABLE}}/$physical_table/g;
+    $new_base_repository =~ s/\{\{KEY_FILTER}}/$key_filter/g;
+    $new_base_repository =~ s/\{\{KEY_VALUES}}/$key_values/g;
+    $new_base_repository =~ s/\{\{KEY_MATCH}}/$key_match/g;
+    $new_base_repository =~ s/\{\{AUTO_COLUMN}}/$auto_column/g;
     $new_base_repository =~ s/\{\{TABLE_NAME_CLASS}}/$table_name_camel_case/g;
     $new_base_repository =~ s/\{\{TABLE_NAME_UPPER}}/$table_name_upper_case/g;
     $new_base_repository =~ s/\{\{PRIMARY_KEY_STRING}}/$primary_key/g;
+    $new_base_repository =~ s/\{\{PRIMARY_KEY_TYPE}}/$primary_key_type/g;
     $new_base_repository =~ s/\{\{TABLE_NAME_STRUCT}}/$table_name_camel_case/g;
     $new_base_repository =~ s/\{\{TABLE_NAME_VAR}}/$table_to_generate/g;
     $new_base_repository =~ s/\{\{DATABASE_CONNECTION}}/$database_connection/g;
@@ -517,7 +399,7 @@ foreach my $table_to_generate (@tables) {
         my $cmake_generated_base_reference = $generated_base_repository;
         $cmake_generated_base_reference =~ s/.\/common\///g;
         $generated_base_repository_files .= $cmake_generated_base_reference . "\n";
-        open(FH, '>', $generated_base_repository) or die $!;
+        open(FH, '>:encoding(UTF-8)', $generated_base_repository) or die $!;
         print FH $new_base_repository;
         close(FH);
     }

@@ -15,7 +15,7 @@ namespace hs::control::api {
 // Replies 503 and does not call it when world cannot say.
 void AskWorldOnline(Services& services, uint32_t character_id, http::Reply reply, std::function<void(bool online)> then);
 
-// Worker thread, inside the write's transaction, after the character_data row is locked. Locks the lease row.
+// Worker thread, inside the write's transaction, after the characters row is locked. Locks the lease row.
 // Returns the refusal (409 online, 503 unreadable), or nothing when the write may go ahead. online_in_world is
 // AskWorldOnline's answer; action completes "Log them out before ...".
 std::optional<http::Response> RefuseOnline(WorkerContext& ctx, uint32_t character_id, uint32_t holder_dead_s,

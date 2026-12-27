@@ -122,7 +122,7 @@ public:
 
 	static PlayerEventAaPurchase GetPlayerEventAaPurchase(
 		const std::vector<PlayerEventAaPurchase> &player_event_aa_purchases,
-		int player_event_aa_purchase_id
+		uint64_t player_event_aa_purchase_id
 	)
 	{
 		for (auto &player_event_aa_purchase : player_event_aa_purchases) {
@@ -136,7 +136,7 @@ public:
 
 	static PlayerEventAaPurchase FindOne(
 		Database& db,
-		int player_event_aa_purchase_id
+		uint64_t player_event_aa_purchase_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -167,7 +167,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_aa_purchase_id
+		uint64_t player_event_aa_purchase_id
 	)
 	{
 		auto results = db.QueryDatabase(

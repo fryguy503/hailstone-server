@@ -599,7 +599,7 @@ std::vector<std::string> IntentSql(const Intent& i, uint32_t character_id, std::
 		case Intent::Kind::Bind:
 			// WorldDatabase::MoveCharacterToBind's write, in one statement (no row for that slot: nothing moves)
 			return {fmt::format(
-				"UPDATE `character_data` cd JOIN `character_bind` b ON b.`id` = cd.`id` AND b.`slot` = {1} SET "
+				"UPDATE `characters` cd JOIN `bind_points` b ON b.`id` = cd.`id` AND b.`slot` = {1} SET "
 				"cd.`zone_id` = b.`zone_id`, cd.`zone_instance` = b.`instance_id`, cd.`x` = b.`x`, cd.`y` = b.`y`, "
 				"cd.`z` = b.`z`, cd.`heading` = b.`heading` WHERE cd.`id` = {0}",
 				character_id, i.slot
@@ -607,13 +607,13 @@ std::vector<std::string> IntentSql(const Intent& i, uint32_t character_id, std::
 		case Intent::Kind::Zone:
 			// Database::MoveCharacterToZone's write
 			return {fmt::format(
-				"UPDATE `character_data` SET `zone_id` = {}, `x` = -1, `y` = -1, `z` = -1 WHERE `id` = {}",
+				"UPDATE `characters` SET `zone_id` = {}, `x` = -1, `y` = -1, `z` = -1 WHERE `id` = {}",
 				i.zone_id, character_id
 			)};
 		case Intent::Kind::Place:
 			// WorldDatabase::MoveCharacterToInstanceSafeReturn's write
 			return {fmt::format(
-				"UPDATE `character_data` SET `zone_id` = {}, `zone_instance` = {}, `x` = {}, `y` = {}, `z` = {}, "
+				"UPDATE `characters` SET `zone_id` = {}, `zone_instance` = {}, `x` = {}, `y` = {}, `z` = {}, "
 				"`heading` = {} WHERE `id` = {}",
 				i.zone_id, i.instance_id, Num(i.x), Num(i.y), Num(i.z), Num(i.heading), character_id
 			)};
@@ -621,7 +621,7 @@ std::vector<std::string> IntentSql(const Intent& i, uint32_t character_id, std::
 			// world/client.cpp's GroupIdRepository::DeleteWhere and Database::SetLoginFlags(id, false, false, 1)
 			return {
 				fmt::format("DELETE FROM `group_id` WHERE `character_id` = {} AND `name` = '{}'", character_id, escaped_name),
-				fmt::format("UPDATE `character_data` SET `ingame` = 1, `lfg` = 0, `lfp` = 0 WHERE `id` = {}", character_id),
+				fmt::format("UPDATE `characters` SET `ingame` = 1, `lfg` = 0, `lfp` = 0 WHERE `id` = {}", character_id),
 			};
 	}
 	return {};
@@ -630,7 +630,7 @@ std::vector<std::string> IntentSql(const Intent& i, uint32_t character_id, std::
 std::string BindReadSql(uint32_t character_id, uint8_t slot)
 {
 	return fmt::format(
-		"SELECT `zone_id`, `instance_id`, `x`, `y`, `z`, `heading` FROM `character_bind` WHERE `id` = {} AND `slot` = {} "
+		"SELECT `zone_id`, `instance_id`, `x`, `y`, `z`, `heading` FROM `bind_points` WHERE `id` = {} AND `slot` = {} "
 		"LIMIT 1",
 		character_id, slot > 4 ? 0 : slot
 	);

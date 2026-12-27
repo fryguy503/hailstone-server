@@ -109,7 +109,7 @@ void command_content(Client *c, const Seperator *sep)
 		return;
 	}
 
-	c->Message(Chat::White, "Usage: #content apply [note] - Validate and apply edits to the content tables (db_str, spells_new, base_data, skill_caps, zone, quest data drafts and the other content domains); players get them at once");
+	c->Message(Chat::White, "Usage: #content apply [note] - Validate and apply edits to the content tables (db_str, spells, base_data, skill_caps, zone, quest data drafts and the other content domains); players get them at once");
 	c->Message(Chat::White, "Usage: #content apply only <domain>:<key>[,<key>...] [...] [note] - Apply only these rows (<domain>:* for a whole domain); other edits stay unapplied. Domains by number or name: 2 or spell, 16 or item, 22 or quest");
 	c->Message(Chat::White, "Usage: #content check - Validate the edits an apply would take (items, spells and quest data included) and list the problems; writes nothing");
 	c->Message(Chat::White, "Usage: #content check all - The same, and also list every unchanged row that breaks a strict rule (warnings)");

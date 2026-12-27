@@ -86,10 +86,10 @@ json BucketUsage(WorkerContext& ctx, const std::string& key)
 			return read(db, sql);
 		};
 		return json{
-			{"merchantlist", read(ctx.Content(),
+			{"merchant_stock", read(ctx.Content(),
 				"SELECT CONCAT('Merchant ', m.merchantid, ' slot ', m.slot, ' · ', "
 				"COALESCE(NULLIF(i.Name,''), CONCAT('Item #', m.item))), m.bucket_comparison, m.bucket_value, COUNT(*) OVER() "
-				"FROM merchantlist m LEFT JOIN items i ON i.id=m.item "
+				"FROM merchant_stock m LEFT JOIN items i ON i.id=m.item "
 				"WHERE m.bucket_name=? ORDER BY m.merchantid, m.slot LIMIT 6")},
 			{"spell_buckets", read(ctx.db,
 				"SELECT CONCAT('Spell #', spell_id), bucket_comparison, bucket_value, COUNT(*) OVER() "
@@ -404,7 +404,7 @@ http::Response UpdateBucket(WorkerContext& ctx, const json& input, hs::audit::En
 					return std::nullopt;
 				}
 			};
-			const auto m = count(ctx.Content(), "merchantlist");
+			const auto m = count(ctx.Content(), "merchant_stock");
 			if (!m) return Unavailable();
 			const auto s = count(ctx.db, "spell_buckets");
 			if (!s) return Unavailable();
@@ -416,7 +416,7 @@ http::Response UpdateBucket(WorkerContext& ctx, const json& input, hs::audit::En
 				auto response = Response::Error(409, "referenced", "Key is referenced by content records.");
 				auto out = json::parse(response.body);
 				out["error"]["details"]["counts"] = {
-					{"merchantlist", merchants}, {"spell_buckets", spells}, {"bot_spells_entries", bots}};
+					{"merchant_stock", merchants}, {"spell_buckets", spells}, {"bot_spells_entries", bots}};
 				response.body = out.dump();
 				return response;
 			}

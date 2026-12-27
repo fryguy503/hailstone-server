@@ -6,7 +6,7 @@
 # that with it when clicked off). After a failure, buff_retire.sql + buff_cleanup.quest leave nothing pending.
 #
 # Usage: buff.sh HOST[:PORT] USER PASS CHAR [SPELL]
-#   SPELL      the test buff's spell id (default 44995): an id spells_new lacks, or this test's own from an earlier
+#   SPELL      the test buff's spell id (default 44995): an id spells lacks, or this test's own from an earlier
 #              run (live or retired; it is replaced). No content row may name it.
 #   MARIADB    the client command for the content database, as one string (default: mariadb). For example
 #              MARIADB='docker exec -i <db-container> mariadb -u<user> -p<pass> <content-db>'. Its password is the

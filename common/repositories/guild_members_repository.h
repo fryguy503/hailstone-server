@@ -78,7 +78,7 @@ public:
 		auto results = db.QueryDatabase(
 			fmt::format(
 				"SELECT gm.char_id, gm.guild_id, gm.tribute_enable, cd.`name`, cd.`level`, cd.deleted_at "
-				"FROM guild_members gm JOIN character_data cd ON cd.id = gm.char_id "
+				"FROM guild_members gm JOIN characters cd ON cd.id = gm.char_id "
 				"WHERE ISNULL(cd.deleted_at) AND gm.tribute_enable = 1 AND gm.guild_id = '{}';",
 				guild_id
 			)

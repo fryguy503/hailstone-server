@@ -317,7 +317,8 @@ bool WorldBoot::LoadDatabaseConnections(bool maintenance)
 					if (row[0] && c->DatabaseDB == row[0]) in_player = true;
 				}
 				if (in_player && !in_schema) {
-					LogError("[{}] is still in [{}], not [{}]: run `world database:split`", t, c->DatabaseDB, schema);
+					LogError("Missing [{}].[{}]. Check the four-schema configuration and conversion manifest", schema, t);
+					if (hs::db::V1Configured()) return false;
 				}
 			}
 		}
@@ -333,6 +334,10 @@ bool WorldBoot::LoadDatabaseConnections(bool maintenance)
 
 	// data buckets split by scope (docs/server/databases.md): global, zone and NPC buckets are runtime state
 	// (hot-patch-ops.md 5.4: without the table every bucket read and write would fail, so world does not start)
+	if (!DatabaseUpdate::HasBaseline(database)) {
+		LogError("World needs a converted Hailstone v1 database and all four schema names");
+		return false;
+	}
 	if (!DataBucket::PrepareTables(database)) {
 		LogError("Cannot continue without runtime_data_buckets");
 		return false;

@@ -40,11 +40,6 @@ public:
 		uint32_t charid;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -104,87 +99,28 @@ public:
 		return e;
 	}
 
-	static InstanceListPlayer GetInstanceListPlayer(
-		const std::vector<InstanceListPlayer> &instance_list_players,
-		int instance_list_player_id
-	)
+	static std::string KeyFilter(const InstanceListPlayer& key)
 	{
-		for (auto &instance_list_player : instance_list_players) {
-			if (instance_list_player.id == instance_list_player_id) {
-				return instance_list_player;
-			}
-		}
+		return fmt::format("`charid` = {} AND `id` = {}", key.charid, key.id);
+	}
 
+	static InstanceListPlayer GetInstanceListPlayer(const std::vector<InstanceListPlayer>& rows, const InstanceListPlayer& key)
+	{
+		for (const auto& row : rows) {
+			if (row.charid == key.charid && row.id == key.id) return row;
+		}
 		return NewEntity();
 	}
 
-	static InstanceListPlayer FindOne(
-		Database& db,
-		int instance_list_player_id
-	)
+	static InstanceListPlayer FindOne(Database& db, const InstanceListPlayer& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				instance_list_player_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			InstanceListPlayer e{};
-
-			e.id     = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.charid = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int instance_list_player_id
-	)
+	static int DeleteOne(Database& db, const InstanceListPlayer& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				instance_list_player_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int UpdateOne(
-		Database& db,
-		const InstanceListPlayer &e
-	)
-	{
-		std::vector<std::string> v;
-
-		auto columns = Columns();
-
-		v.push_back(columns[0] + " = " + std::to_string(e.id));
-		v.push_back(columns[1] + " = " + std::to_string(e.charid));
-
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
-				TableName(),
-				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static InstanceListPlayer InsertOne(
@@ -206,7 +142,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -318,19 +253,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

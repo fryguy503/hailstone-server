@@ -42,11 +42,6 @@ public:
 		time_t      lastused;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("accid");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -112,64 +107,28 @@ public:
 		return e;
 	}
 
-	static AccountIp GetAccountIp(
-		const std::vector<AccountIp> &account_ips,
-		int account_ip_id
-	)
+	static std::string KeyFilter(const AccountIp& key)
 	{
-		for (auto &account_ip : account_ips) {
-			if (account_ip.accid == account_ip_id) {
-				return account_ip;
-			}
-		}
+		return fmt::format("`accid` = {} AND `ip` = '{}'", key.accid, Strings::Escape(key.ip));
+	}
 
+	static AccountIp GetAccountIp(const std::vector<AccountIp>& rows, const AccountIp& key)
+	{
+		for (const auto& row : rows) {
+			if (row.accid == key.accid && row.ip == key.ip) return row;
+		}
 		return NewEntity();
 	}
 
-	static AccountIp FindOne(
-		Database& db,
-		int account_ip_id
-	)
+	static AccountIp FindOne(Database& db, const AccountIp& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				account_ip_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			AccountIp e{};
-
-			e.accid    = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.ip       = row[1] ? row[1] : "";
-			e.count    = row[2] ? static_cast<int32_t>(atoi(row[2])) : 1;
-			e.lastused = strtoll(row[3] ? row[3] : "-1", nullptr, 10);
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int account_ip_id
-	)
+	static int DeleteOne(Database& db, const AccountIp& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				account_ip_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -181,18 +140,15 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.accid));
-		v.push_back(columns[1] + " = '" + Strings::Escape(e.ip) + "'");
 		v.push_back(columns[2] + " = " + std::to_string(e.count));
 		v.push_back(columns[3] + " = FROM_UNIXTIME(" + (e.lastused > 0 ? std::to_string(e.lastused) : "null") + ")");
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.accid
+				KeyFilter(e)
 			)
 		);
 
@@ -220,7 +176,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.accid = results.LastInsertedID();
 			return e;
 		}
 
@@ -338,19 +293,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

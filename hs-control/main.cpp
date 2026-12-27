@@ -1445,7 +1445,7 @@ int main(int argc, char** argv)
 				deploy_lane->Run([id, row](hs::control::WorkerContext& ctx) {
 					std::string error;
 					if (!ctx.connected || !hs::control::deploy::UpdateDeploy(ctx.db, id, row, error)) {
-						LogError("Deploy [{}]: hs_deploys row not written ({}): {}", id, row.dump(),
+						LogError("Deploy [{}]: deployments row not written ({}): {}", id, row.dump(),
 						         ctx.connected ? error : std::string("no database connection"));
 					}
 				});

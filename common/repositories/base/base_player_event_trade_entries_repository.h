@@ -154,7 +154,7 @@ public:
 
 	static PlayerEventTradeEntries GetPlayerEventTradeEntries(
 		const std::vector<PlayerEventTradeEntries> &player_event_trade_entriess,
-		int player_event_trade_entries_id
+		uint64_t player_event_trade_entries_id
 	)
 	{
 		for (auto &player_event_trade_entries : player_event_trade_entriess) {
@@ -168,7 +168,7 @@ public:
 
 	static PlayerEventTradeEntries FindOne(
 		Database& db,
-		int player_event_trade_entries_id
+		uint64_t player_event_trade_entries_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -207,7 +207,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_trade_entries_id
+		uint64_t player_event_trade_entries_id
 	)
 	{
 		auto results = db.QueryDatabase(

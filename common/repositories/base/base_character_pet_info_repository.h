@@ -47,11 +47,6 @@ public:
 		int8_t      taunting;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("char_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -94,7 +89,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_pet_info");
+		return std::string("pet_info");
 	}
 
 	static std::string BaseSelect()
@@ -132,69 +127,28 @@ public:
 		return e;
 	}
 
-	static CharacterPetInfo GetCharacterPetInfo(
-		const std::vector<CharacterPetInfo> &character_pet_infos,
-		int character_pet_info_id
-	)
+	static std::string KeyFilter(const CharacterPetInfo& key)
 	{
-		for (auto &character_pet_info : character_pet_infos) {
-			if (character_pet_info.char_id == character_pet_info_id) {
-				return character_pet_info;
-			}
-		}
+		return fmt::format("`char_id` = {} AND `pet` = {}", key.char_id, key.pet);
+	}
 
+	static CharacterPetInfo GetCharacterPetInfo(const std::vector<CharacterPetInfo>& rows, const CharacterPetInfo& key)
+	{
+		for (const auto& row : rows) {
+			if (row.char_id == key.char_id && row.pet == key.pet) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterPetInfo FindOne(
-		Database& db,
-		int character_pet_info_id
-	)
+	static CharacterPetInfo FindOne(Database& db, const CharacterPetInfo& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_pet_info_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterPetInfo e{};
-
-			e.char_id  = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.pet      = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.petname  = row[2] ? row[2] : "";
-			e.petpower = row[3] ? static_cast<int32_t>(atoi(row[3])) : 0;
-			e.spell_id = row[4] ? static_cast<int32_t>(atoi(row[4])) : 0;
-			e.hp       = row[5] ? static_cast<int32_t>(atoi(row[5])) : 0;
-			e.mana     = row[6] ? static_cast<int32_t>(atoi(row[6])) : 0;
-			e.size     = row[7] ? strtof(row[7], nullptr) : 0;
-			e.taunting = row[8] ? static_cast<int8_t>(atoi(row[8])) : 1;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_pet_info_id
-	)
+	static int DeleteOne(Database& db, const CharacterPetInfo& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_pet_info_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -206,8 +160,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.char_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.pet));
 		v.push_back(columns[2] + " = '" + Strings::Escape(e.petname) + "'");
 		v.push_back(columns[3] + " = " + std::to_string(e.petpower));
 		v.push_back(columns[4] + " = " + std::to_string(e.spell_id));
@@ -218,11 +170,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.char_id
+				KeyFilter(e)
 			)
 		);
 
@@ -255,7 +206,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.char_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -388,19 +338,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

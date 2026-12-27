@@ -23,7 +23,7 @@
 // rule.
 //
 // Items are domain 16 (`items`, hashed in SQL over kItemColumnKinds' columns), spell server data domain 17
-// (`damageshieldtypes`), spells domain 2 (`spells_new`, fed; checked here on top of the feed's own checks).
+// (`damageshieldtypes`), spells domain 2 (`spells`, fed; checked here on top of the feed's own checks).
 
 #include "common/content_build.h"
 #include "common/content_feed.h"
@@ -185,7 +185,7 @@ const std::vector<SpellIdEffect>& SpellIdEffects();
 // The spell id an effect slot names, or 0 when the effect holds none there. base, limit and max are the slot's values.
 int64 EffectSpellId(int effect, int64 base, int64 limit, int64 max);
 
-// The spells_new columns the rules read, as field numbers of a feed spell payload.
+// The spells columns the rules read, as field numbers of a feed spell payload.
 struct SpellFields {
 	int effectid[12];
 	int base[12];
@@ -212,7 +212,7 @@ bool CheckDamageShield(uint32 spell_id, RowClass cls, const NextIds& next, Findi
 struct Reference {
 	uint8       domain = 0; // kDomainItems or kDomainSpells: what it names
 	uint32      id     = 0;
-	std::string table;      // "lootdrop_entries", "spells_new (spell 2050 RecourseLink)", ...
+	std::string table;      // "lootdrop_entries", "spells (spell 2050 RecourseLink)", ...
 };
 
 // The tables named in 6.5, as the SQL store reads them (one query per table, WHERE <column> IN (ids)). A list

@@ -19,7 +19,7 @@ player() { sh -c "$PLAYER_SQL -N -B"; }
 read -r scripts own zid < <(fill zs_items_check.sql | content)
 [[ $scripts -gt 0 && $own == 0 && $zid =~ ^[1-9][0-9]*$ ]]
 ctl --json cluster | jq -e '[.hosts[] | select(.connected)] | length == 2 and all(.[]; .zones == [])' >/dev/null
-cid=$(echo "SELECT id FROM character_data c WHERE c.name='$4' AND c.zone_id=$zid AND NOT EXISTS
+cid=$(echo "SELECT id FROM characters c WHERE c.name='$4' AND c.zone_id=$zid AND NOT EXISTS
  (SELECT 1 FROM inventory i WHERE i.character_id=c.id AND (i.item_id=$item OR i.slot_id=33))" | player)
 [[ $cid =~ ^[1-9][0-9]*$ ]]
 last=$(echo 'SELECT COALESCE(MAX(id),0) FROM hs_zone_effects' | player)

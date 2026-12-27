@@ -37,19 +37,19 @@
 #   handin    A probe quest (quest_scripts hs_probe/w5_6_handin.lua) on an NPC of ZONE with no quest of its own gives
 #             two experience rewards for any hand-in. PLAYER gets HANDIN_ITEM, hands it in, and the moment the item is
 #             gone from its inventory rows the zone process is killed (kill -9).
-#             H1. PLAYER's character_data.exp after the kill is above the one before: the reward was saved in the
+#             H1. PLAYER's characters.exp after the kill is above the one before: the reward was saved in the
 #                 hand-in's unit (stock left it to the autosave, lost with the process)
 #             H2. the zone logged one "Save for [PLAYER] took [...] ms [quest exp]" for the hand-in: two rewards, one
 #                 save
-#   aa        PLAYER buys AA_RANK (playprobe --aa 1 --aa-buy); the moment its character_alternate_abilities rows change
+#   aa        PLAYER buys AA_RANK (playprobe --aa 1 --aa-buy); the moment its alternate_abilities rows change
 #             the zone process is killed.
-#             A1. the rank is in character_alternate_abilities and character_data.aa_points fell by what aa_points_spent
+#             A1. the rank is in alternate_abilities and characters.aa_points fell by what aa_points_spent
 #                 rose (above 0): the unspent points were saved with the rank (stock saved the rank and left the
 #                 points to the autosave: after a crash the points came back with the rank kept)
 #             A2. after login again, playprobe shows the rank owned (reported)
 #   buy       PLAYER's free general slots and cursor are filled with FILLER_ITEM (rows added while offline), then it
 #             buys BUY_ITEM from MERCHANT.
-#             B1. PLAYER's coin (character_currency, all four) is what it was: the room check came before the money
+#             B1. PLAYER's coin (currency, all four) is what it was: the room check came before the money
 #             B2. no BUY_ITEM row was added and the filler rows are all there
 #             The filler rows are deleted afterwards (also on a failure).
 #   durations BOTS sessions stay in ZONE for DURATION_S; the zone logs' "Save for [...] took [N] ms [reason]" lines
@@ -127,7 +127,7 @@ has() { [[ " $checks " == *" $1 "* ]]; }
 
 command -v "$probe" >/dev/null || [ -x "$probe" ] || { echo "playprobe not found (set PLAYPROBE)"; exit 2; }
 pname=$(char_of "$PLAYER")
-cid=$(sql "SELECT id FROM character_data WHERE name = $(q "$pname") AND deleted_at IS NULL")
+cid=$(sql "SELECT id FROM characters WHERE name = $(q "$pname") AND deleted_at IS NULL")
 [[ $cid =~ ^[0-9]+$ ]] || { echo "PLAYER's character not found"; exit 2; }
 
 # zone log lines stamped at or after $1 (unix seconds); the stamp is "[MM-DD-YYYY HH:MM:SS]" in UTC
@@ -257,7 +257,7 @@ if has handin; then
 	echo "== handin"
 	# a named NPC that is always up (one entry, chance 100; not an "a_..." mob a fighter may have killed) and
 	# nearest to PLAYER, so playprobe finds it
-	read -r px py < <(sql "SELECT ROUND(x), ROUND(y) FROM character_data WHERE id = $cid")
+	read -r px py < <(sql "SELECT ROUND(x), ROUND(y) FROM characters WHERE id = $cid")
 	npc=$(csql "SELECT nt.id, nt.name
 		FROM spawn2 s JOIN spawnentry se ON se.spawngroupID = s.spawngroupID JOIN npc_types nt ON nt.id = se.npcID
 		WHERE s.zone = '$zone' AND s.version IN (0, -1) AND nt.name REGEXP '^[A-Za-z]+(_[A-Za-z]+)+\$'
@@ -289,7 +289,7 @@ if has handin; then
 		csql "REPLACE INTO quest_scripts (path, body, checksum, updated_by) VALUES ('$probe_path', $(q "$body"), MD5($(q "$body")), 'w5-6-smoke')"
 		gm_quest reload "zone $zone" "say #rq" "wait 5" "camp" || echo "   (the GM's #rq quest reported a failure; going on)"
 		sql "INSERT INTO inventory (character_id, slot_id, item_id, charges) VALUES ($cid, $slot, $handin_item, 1)"
-		exp0=$(sql "SELECT exp FROM character_data WHERE id = $cid")
+		exp0=$(sql "SELECT exp FROM characters WHERE id = $cid")
 		t0=$(date +%s)
 		player handin 60 --handin "$npc_name" --handin-item "$handin_item" # the spawn name as the client has it
 		killed=0
@@ -304,7 +304,7 @@ if has handin; then
 		wait "$ppid" 2>/dev/null
 		if [ "$killed" = 1 ]; then
 			offline
-			exp1=$(sql "SELECT exp FROM character_data WHERE id = $cid")
+			exp1=$(sql "SELECT exp FROM characters WHERE id = $cid")
 			[ -n "$exp1" ] && [ "$exp1" -gt "$exp0" ] 2>/dev/null &&
 				pass "hand-in reward kept after kill -9: exp $exp0 -> $exp1" ||
 				fail "hand-in reward lost with the zone: exp $exp0 -> ${exp1:-?}"
@@ -324,14 +324,14 @@ if has aa; then
 		fail "aa: set AA_RANK"
 	else
 		offline
-		sql "UPDATE character_data SET aa_points = $aa_points WHERE id = $cid AND aa_points < $aa_points"
-		read -r p0 s0 <<<"$(sql "SELECT aa_points, aa_points_spent FROM character_data WHERE id = $cid")"
-		r0=$(sql "SELECT COUNT(*), COALESCE(SUM(aa_value), 0) FROM character_alternate_abilities WHERE id = $cid" | tr '\t' ' ')
+		sql "UPDATE characters SET aa_points = $aa_points WHERE id = $cid AND aa_points < $aa_points"
+		read -r p0 s0 <<<"$(sql "SELECT aa_points, aa_points_spent FROM characters WHERE id = $cid")"
+		r0=$(sql "SELECT COUNT(*), COALESCE(SUM(aa_value), 0) FROM alternate_abilities WHERE id = $cid" | tr '\t' ' ')
 		player aa 60 --aa 1 --aa-buy "$AA_RANK"
 		killed=0
 		for _ in $(seq 1 900); do
 			if grep -q 'PROGRESS: aa_train(' "$work/aa.log" 2>/dev/null; then
-				r=$(sql "SELECT COUNT(*), COALESCE(SUM(aa_value), 0) FROM character_alternate_abilities WHERE id = $cid" | tr '\t' ' ')
+				r=$(sql "SELECT COUNT(*), COALESCE(SUM(aa_value), 0) FROM alternate_abilities WHERE id = $cid" | tr '\t' ' ')
 				if [ -n "$r" ] && [ "$r" != "$r0" ]; then kill_zone "AA buy" && killed=1; break; fi
 			fi
 			kill -0 "$ppid" 2>/dev/null || break
@@ -340,7 +340,7 @@ if has aa; then
 		wait "$ppid" 2>/dev/null
 		if [ "$killed" = 1 ]; then
 			offline
-			read -r p1 s1 <<<"$(sql "SELECT aa_points, aa_points_spent FROM character_data WHERE id = $cid")"
+			read -r p1 s1 <<<"$(sql "SELECT aa_points, aa_points_spent FROM characters WHERE id = $cid")"
 			if [ "$((s1 - s0))" -gt 0 ] && [ "$((p0 - p1))" = "$((s1 - s0))" ]; then
 				pass "AA buy kept after kill -9: unspent $p0 -> $p1, spent $s0 -> $s1"
 			else
@@ -389,12 +389,12 @@ if has buy; then
 				fac_old=$(sql "SELECT current_value, temp FROM faction_values WHERE char_id = $cid AND faction_id = $mfac" | tr '\t' ' ')
 				sql "REPLACE INTO faction_values (char_id, faction_id, current_value, temp) VALUES ($cid, $mfac, 2000, 0)"
 			fi
-			coin0=$(sql "SELECT platinum, gold, silver, copper FROM character_currency WHERE id = $cid" | tr '\t' ' ')
+			coin0=$(sql "SELECT platinum, gold, silver, copper FROM currency WHERE id = $cid" | tr '\t' ' ')
 			rows0=$(sql "SELECT COUNT(*) FROM inventory WHERE character_id = $cid")
 			player buy 40 --shop "$MERCHANT" --buy "$BUY_ITEM"
 			wait "$ppid" 2>/dev/null
 			offline
-			coin1=$(sql "SELECT platinum, gold, silver, copper FROM character_currency WHERE id = $cid" | tr '\t' ' ')
+			coin1=$(sql "SELECT platinum, gold, silver, copper FROM currency WHERE id = $cid" | tr '\t' ' ')
 			rows1=$(sql "SELECT COUNT(*) FROM inventory WHERE character_id = $cid")
 			if [[ ${mfac:-0} =~ ^[1-9][0-9]*$ ]]; then
 				if [ -n "$fac_old" ]; then

@@ -287,9 +287,9 @@ bool BotDatabase::LoadBotsList(const uint32 owner_id, std::list<BotsAvailableLis
 				SQL(
 					`owner_id` IN
 					(
-						SELECT `id` FROM `character_data` WHERE `account_id` =
+						SELECT `id` FROM `characters` WHERE `account_id` =
 						(
-							SELECT `account_id` FROM `character_data` WHERE `id` = {}
+							SELECT `account_id` FROM `characters` WHERE `id` = {}
 						)
 					)
 					AND
@@ -1099,7 +1099,7 @@ bool BotDatabase::DeleteItems(const uint32 bot_id)
 		return false;
 	}
 
-	BotInventoriesRepository::DeleteOne(database, bot_id);
+	BotInventoriesRepository::DeleteWhere(database, fmt::format("bot_id = {}", bot_id));
 
 	return true;
 }
@@ -1650,7 +1650,7 @@ bool BotDatabase::DeletePetItems(const uint32 bot_id)
 		return true;
 	}
 
-	BotPetInventoriesRepository::DeleteOne(database, saved_pet_index);
+	BotPetInventoriesRepository::DeleteWhere(database, fmt::format("pets_index = {}", saved_pet_index));
 
 	return true;
 }

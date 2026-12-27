@@ -209,7 +209,7 @@ MySQLRequestResult DBcore::QueryDatabase(const char *query, uint32 querylen, boo
 
 	// A split server's runtime and logs tables live in their own schemas (common/database/db_roles.h).
 	std::string qualified;
-	if (hs::db::QualifyTables(std::string_view(query, querylen), qualified)) {
+	if (hs::db::QualifyTables(std::string_view(query, querylen), qualified, m_database)) {
 		query    = qualified.c_str();
 		querylen = static_cast<uint32>(qualified.size());
 	}
@@ -749,7 +749,7 @@ private:
 	{
 		std::string qualified;
 		std::string sql(sql_in);
-		if (hs::db::QualifyTables(sql, qualified)) {
+		if (hs::db::QualifyTables(sql, qualified, m_db.m_database)) {
 			sql = std::move(qualified);
 		}
 		if (m_db.pStatus != Connected && !m_db.m_statement_hook) {
@@ -1370,7 +1370,7 @@ MySQLRequestResult DBcore::QueryDatabaseMulti(const std::string &query)
 	auto r = MySQLRequestResult{};
 
 	std::string qualified;
-	const std::string& sql = hs::db::QualifyTables(query, qualified) ? qualified : query;
+	const std::string& sql = hs::db::QualifyTables(query, qualified, m_database) ? qualified : query;
 	if (!GateAllows()) { // hailstorm (W5-1b): world's write gate
 		SetMultiStatementsOff();
 		return r;

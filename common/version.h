@@ -31,20 +31,9 @@
 #define LAST_MODIFIED	__TIMESTAMP__
 #endif
 
-/**
- * Every time a Database SQL is added to Github increment CURRENT_BINARY_DATABASE_VERSION
- * number and make sure you update the manifest
- *
- * Manifest: https://github.com/EQEmu/Server/blob/master/utils/sql/db_update_manifest.txt
- */
-
-// hailstorm: the server and bots versions follow upstream EQEmu (develop) exactly. Fork-only migrations go on
-// the custom track (database_update_manifest_custom.h, CUSTOM_BINARY_DATABASE_VERSION), never here.
-#define CURRENT_BINARY_DATABASE_VERSION 9330
-#define CURRENT_BINARY_BOTS_DATABASE_VERSION 9057
-#define CUSTOM_BINARY_DATABASE_VERSION 43
-// hailstorm (docs/server/hot-patch-ops.md 5.2, slice D5-3a): every custom expand entry up to this version must be
-// applied before any process of this build starts (DatabaseUpdate::BootCheck); data and contract entries never are.
-// It follows CUSTOM_BINARY_DATABASE_VERSION, so every expand entry this build carries is required. Set it to a number
-// below only when the code is known not to need the newer expand entries yet.
+// Hailstone's four-schema baseline. An installed bot track starts at 1, disabled bots at 0.
+// Import versions are deliberately separate from the release and startup contracts.
+#define CURRENT_BINARY_DATABASE_VERSION 1
+#define CURRENT_BINARY_BOTS_DATABASE_VERSION 1
+#define CUSTOM_BINARY_DATABASE_VERSION 1
 #define CUSTOM_REQUIRED_EXPAND CUSTOM_BINARY_DATABASE_VERSION

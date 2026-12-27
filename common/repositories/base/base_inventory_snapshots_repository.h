@@ -56,11 +56,6 @@ public:
 		uint64_t    guid;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("time_index");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -168,78 +163,28 @@ public:
 		return e;
 	}
 
-	static InventorySnapshots GetInventorySnapshots(
-		const std::vector<InventorySnapshots> &inventory_snapshotss,
-		int inventory_snapshots_id
-	)
+	static std::string KeyFilter(const InventorySnapshots& key)
 	{
-		for (auto &inventory_snapshots : inventory_snapshotss) {
-			if (inventory_snapshots.time_index == inventory_snapshots_id) {
-				return inventory_snapshots;
-			}
-		}
+		return fmt::format("`time_index` = {} AND `charid` = {} AND `slotid` = {}", key.time_index, key.charid, key.slotid);
+	}
 
+	static InventorySnapshots GetInventorySnapshots(const std::vector<InventorySnapshots>& rows, const InventorySnapshots& key)
+	{
+		for (const auto& row : rows) {
+			if (row.time_index == key.time_index && row.charid == key.charid && row.slotid == key.slotid) return row;
+		}
 		return NewEntity();
 	}
 
-	static InventorySnapshots FindOne(
-		Database& db,
-		int inventory_snapshots_id
-	)
+	static InventorySnapshots FindOne(Database& db, const InventorySnapshots& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				inventory_snapshots_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			InventorySnapshots e{};
-
-			e.time_index          = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.charid              = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.slotid              = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.itemid              = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.charges             = row[4] ? static_cast<uint16_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.color               = row[5] ? static_cast<uint32_t>(strtoul(row[5], nullptr, 10)) : 0;
-			e.augslot1            = row[6] ? static_cast<uint32_t>(strtoul(row[6], nullptr, 10)) : 0;
-			e.augslot2            = row[7] ? static_cast<uint32_t>(strtoul(row[7], nullptr, 10)) : 0;
-			e.augslot3            = row[8] ? static_cast<uint32_t>(strtoul(row[8], nullptr, 10)) : 0;
-			e.augslot4            = row[9] ? static_cast<uint32_t>(strtoul(row[9], nullptr, 10)) : 0;
-			e.augslot5            = row[10] ? static_cast<uint32_t>(strtoul(row[10], nullptr, 10)) : 0;
-			e.augslot6            = row[11] ? static_cast<int32_t>(atoi(row[11])) : 0;
-			e.instnodrop          = row[12] ? static_cast<uint8_t>(strtoul(row[12], nullptr, 10)) : 0;
-			e.custom_data         = row[13] ? row[13] : "";
-			e.ornamenticon        = row[14] ? static_cast<uint32_t>(strtoul(row[14], nullptr, 10)) : 0;
-			e.ornamentidfile      = row[15] ? static_cast<uint32_t>(strtoul(row[15], nullptr, 10)) : 0;
-			e.ornament_hero_model = row[16] ? static_cast<int32_t>(atoi(row[16])) : 0;
-			e.guid                = row[17] ? strtoull(row[17], nullptr, 10) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int inventory_snapshots_id
-	)
+	static int DeleteOne(Database& db, const InventorySnapshots& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				inventory_snapshots_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -251,9 +196,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.time_index));
-		v.push_back(columns[1] + " = " + std::to_string(e.charid));
-		v.push_back(columns[2] + " = " + std::to_string(e.slotid));
 		v.push_back(columns[3] + " = " + std::to_string(e.itemid));
 		v.push_back(columns[4] + " = " + std::to_string(e.charges));
 		v.push_back(columns[5] + " = " + std::to_string(e.color));
@@ -272,11 +214,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.time_index
+				KeyFilter(e)
 			)
 		);
 
@@ -318,7 +259,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.time_index = results.LastInsertedID();
 			return e;
 		}
 
@@ -478,19 +418,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

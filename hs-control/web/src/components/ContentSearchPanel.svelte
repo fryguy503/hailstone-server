@@ -8,7 +8,7 @@
 
 <fieldset class="search-fields">
 	<legend>{table === 'items' ? 'Item properties' : 'Spell properties'}</legend>
-	{#if table === 'spells_new'}
+	{#if table === 'spells'}
 		<label>Spell class
 			<select bind:value={values.spellClass}>
 				<option value="">All classes</option>

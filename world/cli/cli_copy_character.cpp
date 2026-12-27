@@ -21,9 +21,11 @@
 #include "common/eqemu_logsys.h"
 #include "world/worlddb.h"
 
+#include <cstdlib>
+
 void WorldserverCLI::CopyCharacter(int argc, char **argv, argh::parser &cmd, std::string &description)
 {
-	description = "Copies a character into a destination account";
+	description = "Copies character appearance, level, spells and training without assets, balances, AA or memberships";
 
 	std::vector<std::string> arguments = {
 		"source_character_name",
@@ -49,9 +51,8 @@ void WorldserverCLI::CopyCharacter(int argc, char **argv, argh::parser &cmd, std
 		destination_account_name
 	);
 
-	database.CopyCharacter(
-		source_character_name,
-		destination_character_name,
-		destination_account_name
-	);
+	if (!database.CopyCharacter(source_character_name, destination_character_name, destination_account_name)) {
+		LogError("Character copy failed or the commit could not be confirmed. Check the destination before retrying.");
+		std::exit(1);
+	}
 }

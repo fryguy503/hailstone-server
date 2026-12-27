@@ -660,6 +660,7 @@ set(repositories
 	repositories/spawn_condition_values_repository.h
 	repositories/spawn_conditions_repository.h
 	repositories/spawn_events_repository.h
+	repositories/spawn_event_schedules_repository.h
 	repositories/spawnentry_repository.h
 	repositories/spawngroup_repository.h
 	repositories/spell_buckets_repository.h

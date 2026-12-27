@@ -9,7 +9,7 @@
 #include "common/events/player_event_logs.h"
 #include "common/events/player_events.h"
 #include "common/json/json_archive_single_line.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "cppunit/cpptest.h"
 
 #include "cereal/archives/json.hpp"
@@ -24,8 +24,6 @@
 #include <sstream>
 #include <string>
 #include <vector>
-
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class EventSummaryTest : public Test::Suite {
 public:
@@ -222,7 +220,7 @@ private:
 		const ManifestEntry* table = nullptr;
 		const ManifestEntry* days  = nullptr;
 		int                  top   = 0;
-		for (const auto& e : manifest_entries_custom) {
+		for (const auto& e : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, e.version);
 			if (e.description.find("hs_event_summaries") != std::string::npos) table = &e;
 			if (e.description.find("event_retention_90_days") != std::string::npos) days = &e;
@@ -231,7 +229,7 @@ private:
 		if (!table || !days) {
 			return;
 		}
-		TEST_ASSERT_EQUALS(top, CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT_EQUALS(top, LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT(table->version < days->version);
 		TEST_ASSERT(table->phase == MigrationPhase::Expand);
 		TEST_ASSERT(!table->content_schema_update);

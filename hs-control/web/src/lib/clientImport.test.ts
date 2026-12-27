@@ -7,7 +7,7 @@ const db: TableDesc = {
 	...npcTypes(), name: 'db_str', key: ['type', 'id'], columns: [col('id', 'int'), col('type', 'int'), col('value', 'text')],
 };
 const spells: TableDesc = {
-	...npcTypes(), name: 'spells_new',
+	...npcTypes(), name: 'spells',
 	columns: [col('id', 'int'), col('name', 'text'), col('buffduration', 'int'), col('note', 'text', { nullable: true }),
 		col('extra', 'int'), col('kept', 'text', { writable: false })],
 };

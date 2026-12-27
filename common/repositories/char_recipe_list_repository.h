@@ -88,8 +88,8 @@ public:
 		}
 
 		auto results = db.QueryDatabase(fmt::format(
-			"INSERT INTO {0} (char_id, recipe_id, madecount) VALUES {1} ON DUPLICATE KEY UPDATE {2}={2}",
-			TableName(), fmt::join(values, ","), PrimaryKey()));
+			"INSERT INTO {} (char_id, recipe_id, madecount) VALUES {} ON DUPLICATE KEY UPDATE char_id=char_id",
+			TableName(), fmt::join(values, ",")));
 
 		return results.Success() ? results.RowsAffected() : 0;
 	}

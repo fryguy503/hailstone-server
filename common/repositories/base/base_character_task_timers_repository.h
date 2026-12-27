@@ -85,7 +85,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_task_timers");
+		return std::string("task_timers");
 	}
 
 	static std::string BaseSelect()

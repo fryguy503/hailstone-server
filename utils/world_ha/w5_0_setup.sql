@@ -8,14 +8,14 @@ START TRANSACTION;
 UPDATE `account` SET `status` = 255 WHERE `id` IN (@GM_ACCOUNT_IDS@);
 
 -- leader and member in two different zones, so the group invite crosses zones through world
-UPDATE `character_data` SET `zone_id` = @LEADER_ZONE_ID@, `zone_instance` = 0,
+UPDATE `characters` SET `zone_id` = @LEADER_ZONE_ID@, `zone_instance` = 0,
 	`x` = @LEADER_X@, `y` = @LEADER_Y@, `z` = @LEADER_Z@, `heading` = 0 WHERE `id` = @LEADER_ID@;
-UPDATE `character_data` SET `zone_id` = @MEMBER_ZONE_ID@, `zone_instance` = 0,
+UPDATE `characters` SET `zone_id` = @MEMBER_ZONE_ID@, `zone_instance` = 0,
 	`x` = @MEMBER_X@, `y` = @MEMBER_Y@, `z` = @MEMBER_Z@, `heading` = 0 WHERE `id` = @MEMBER_ID@;
 
 -- the trader in the bazaar, with a Trader's Satchel in its last general slot and priced-later items in it
 -- (playprobe --trader prices every satchel item and starts trader mode)
-UPDATE `character_data` SET `zone_id` = @BAZAAR_ZONE_ID@, `zone_instance` = 0,
+UPDATE `characters` SET `zone_id` = @BAZAAR_ZONE_ID@, `zone_instance` = 0,
 	`x` = @BAZAAR_X@, `y` = @BAZAAR_Y@, `z` = @BAZAAR_Z@, `heading` = 0 WHERE `id` = @TRADER_ID@;
 DELETE FROM `inventory` WHERE `character_id` = @TRADER_ID@
 	AND (`slot_id` = @BAG_SLOT@ OR `slot_id` BETWEEN @BAG_FIRST@ AND @BAG_LAST@);
@@ -23,8 +23,8 @@ INSERT INTO `inventory` (`character_id`, `slot_id`, `item_id`, `charges`, `color
 VALUES (@TRADER_ID@, @BAG_SLOT@, @SATCHEL_ID@, 1, 0, 0, '', 0)@TRADER_ITEM_ROWS@;
 
 -- the seller on a merchant's spawn point, with one item the merchant does not stock (so the sale writes a
--- merchantlist_temp row)
-UPDATE `character_data` SET `zone_id` = @SELL_ZONE_ID@, `zone_instance` = 0,
+-- merchant_resale_stock row)
+UPDATE `characters` SET `zone_id` = @SELL_ZONE_ID@, `zone_instance` = 0,
 	`x` = @SELL_X@, `y` = @SELL_Y@, `z` = @SELL_Z@, `heading` = 0 WHERE `id` = @SELLER_ID@;
 DELETE FROM `inventory` WHERE `character_id` = @SELLER_ID@
 	AND (`slot_id` = @BAG_SLOT@ OR `slot_id` BETWEEN @BAG_FIRST@ AND @BAG_LAST@);

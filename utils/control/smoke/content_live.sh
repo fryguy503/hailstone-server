@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hs-control slice M6 live checks, content change sets (docs/server/management.md slice 6): content rows drafted,
 # validated (column types, references, orphans), submitted by a content developer, approved and published by the
-# owner (the review rule, step4-plan.md section 5), live in game without a reload by hand: a fed row (spells_new
+# owner (the review rule, step4-plan.md section 5), live in game without a reload by hand: a fed row (spells
 # through the feed), loot (the Loot reload), a new and then a changed NPC type (NPC type invalidation), a new spawn
 # point with a repop; then every change reverted.
 #
@@ -18,7 +18,7 @@
 #      spawn point and the item found through `hsctl content find/get`; the ids free;
 #   2. refusals: a column value of the wrong type (422 at the put), a row naming an item that does not exist
 #      (`cs validate`: 422, the reference named); abandoned (AA rows: aa_control_live.sh);
-#   3. the developer's change set A: spells_new 3 renamed, loottable, lootdrop, loottable_entries, lootdrop_entries
+#   3. the developer's change set A: spells 3 renamed, loottable, lootdrop, loottable_entries, lootdrop_entries
 #      and an npc_types row (--like the template) inserted; validates; the developer's publish is a submit (202); the
 #      developer cannot approve it (403); the owner approves and publishes it (`cs approve --publish`); live; its
 #      effects name the Loot reload and the NPC type; `content refs loottable` names the new NPC type;
@@ -110,7 +110,7 @@ A=$(hsctl_dev --json cs new "M6 content live (developer)" -d "spell 3, a loot ta
 ok=1
 # dev_put ARGS...: one row into A as the developer
 dev_put() { out=$(hsctl_dev cs "$@" 2>&1) || { ok=0; fail "cs $*: $out"; }; }
-dev_put set "$A" spells_new id=3 "name=Control Test Spell"
+dev_put set "$A" spells id=3 "name=Control Test Spell"
 dev_put insert "$A" loottable "id=$LT" name=control_live_loot
 dev_put insert "$A" lootdrop "id=$LD" name=control_live_drop
 dev_put insert "$A" loottable_entries "loottable_id=$LT" "lootdrop_id=$LD" probability=100 multiplier=1 droplimit=1 mindrop=1
@@ -142,10 +142,10 @@ else
 	exit 1
 fi
 wait_live "$A" && pass "A live" || fail "A not live: $(cs_field "$A" live_state)"
-# spells_new 3 is A's own row: journaled by its publish, not a row edited outside change sets
+# spells 3 is A's own row: journaled by its publish, not a row edited outside change sets
 validation=$(hsctl --json cs show "$A" 2>/dev/null | jq -c '.validation')
 jq -e '[.direct_edit_keys[]? | select(.[0] == 2 and .[1] == "3")] | length == 0' <<<"$validation" >/dev/null 2>&1 &&
-	[[ $out != *"spells_new"*"outside change sets"* ]] &&
+	[[ $out != *"spells"*"outside change sets"* ]] &&
 	pass "A's spell 3 is not counted as a direct edit ($(jq -r '.direct_edits' <<<"$validation") direct edits)" ||
 	fail "A's validation lists its own spell as a direct edit: $validation"
 effects=$(hsctl --json cs show "$A" 2>/dev/null | jq -c .effects)
@@ -238,8 +238,8 @@ for t in loottable lootdrop npc_types spawngroup spawn2; do
 	hsctl content get "$t" "id=$base" >/dev/null 2>&1 && { gone=0; fail "$t $base still there after the reverts"; }
 done
 [ $gone = 1 ] && pass "the new rows are gone"
-[ "$(jfield "$(hsctl --json content get spells_new id=3)" '.row.name')" = "Summon Corpse" ] &&
-	pass "spells_new 3 is Summon Corpse again" || fail "spells_new 3: $(hsctl --json content get spells_new id=3 | jq -r .row.name)"
+[ "$(jfield "$(hsctl --json content get spells id=3)" '.row.name')" = "Summon Corpse" ] &&
+	pass "spells 3 is Summon Corpse again" || fail "spells 3: $(hsctl --json content get spells id=3 | jq -r .row.name)"
 
 # 9. audit
 sleep 1

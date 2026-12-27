@@ -42,11 +42,6 @@ public:
 		uint8_t  blocked_pet;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("bot_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -112,64 +107,28 @@ public:
 		return e;
 	}
 
-	static BotBlockedBuffs GetBotBlockedBuffs(
-		const std::vector<BotBlockedBuffs> &bot_blocked_buffss,
-		int bot_blocked_buffs_id
-	)
+	static std::string KeyFilter(const BotBlockedBuffs& key)
 	{
-		for (auto &bot_blocked_buffs : bot_blocked_buffss) {
-			if (bot_blocked_buffs.bot_id == bot_blocked_buffs_id) {
-				return bot_blocked_buffs;
-			}
-		}
+		return fmt::format("`bot_id` = {} AND `spell_id` = {}", key.bot_id, key.spell_id);
+	}
 
+	static BotBlockedBuffs GetBotBlockedBuffs(const std::vector<BotBlockedBuffs>& rows, const BotBlockedBuffs& key)
+	{
+		for (const auto& row : rows) {
+			if (row.bot_id == key.bot_id && row.spell_id == key.spell_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static BotBlockedBuffs FindOne(
-		Database& db,
-		int bot_blocked_buffs_id
-	)
+	static BotBlockedBuffs FindOne(Database& db, const BotBlockedBuffs& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				bot_blocked_buffs_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			BotBlockedBuffs e{};
-
-			e.bot_id      = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.spell_id    = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.blocked     = row[2] ? static_cast<uint8_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.blocked_pet = row[3] ? static_cast<uint8_t>(strtoul(row[3], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int bot_blocked_buffs_id
-	)
+	static int DeleteOne(Database& db, const BotBlockedBuffs& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				bot_blocked_buffs_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -181,18 +140,15 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.bot_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.spell_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.blocked));
 		v.push_back(columns[3] + " = " + std::to_string(e.blocked_pet));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.bot_id
+				KeyFilter(e)
 			)
 		);
 
@@ -220,7 +176,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.bot_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -338,19 +293,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

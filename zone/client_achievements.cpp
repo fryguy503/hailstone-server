@@ -216,7 +216,7 @@ bool GetOwnedItemCounts(
 	));
 	auto shared_bank_results = database.QueryDatabase(fmt::format(
 		"SELECT slot_id, item_id, charges, augment_one, augment_two, augment_three, "
-		"augment_four, augment_five, augment_six FROM sharedbank "
+		"augment_four, augment_five, augment_six FROM shared_bank "
 		"WHERE account_id = {} AND (slot_id BETWEEN {} AND {} OR "
 		"slot_id BETWEEN {} AND {})",
 		client.AccountID(),
@@ -444,7 +444,7 @@ bool ClientAchievementState::Load(bool allow_disabled)
 
 	auto completion_results = database.QueryDatabase(fmt::format(
 		"SELECT achievement_id, `version`, completed_at "
-		"FROM character_achievements WHERE character_id = {}",
+		"FROM earned_achievements WHERE character_id = {}",
 		character_id
 	));
 	if (!completion_results.Success()) {
@@ -475,7 +475,7 @@ bool ClientAchievementState::Load(bool allow_disabled)
 	auto progress_results = database.QueryDatabase(fmt::format(
 		"SELECT achievement_id, component_type, component_sequence, component_id, "
 		"current_count, `version` "
-		"FROM character_achievement_progress WHERE character_id = {}",
+		"FROM achievement_progress WHERE character_id = {}",
 		character_id
 	));
 	if (!progress_results.Success()) {
@@ -525,7 +525,7 @@ bool ClientAchievementState::Load(bool allow_disabled)
 		// Delete completion last so a partial reset remains discoverable and can
 		// be retried on the next zone entry.
 		const auto selection_delete = database.QueryDatabase(fmt::format(
-			"DELETE FROM character_achievement_reward_selections "
+			"DELETE FROM achievement_reward_selections "
 			"WHERE character_id = {} AND achievement_id = {}",
 			character_id,
 			achievement_id
@@ -541,7 +541,7 @@ bool ClientAchievementState::Load(bool allow_disabled)
 		}
 
 		const auto reward_delete = database.QueryDatabase(fmt::format(
-			"DELETE FROM character_achievement_rewards "
+			"DELETE FROM achievement_reward_claims "
 			"WHERE character_id = {} AND achievement_id = {}",
 			character_id,
 			achievement_id
@@ -556,7 +556,7 @@ bool ClientAchievementState::Load(bool allow_disabled)
 		}
 
 		const auto progress_delete = database.QueryDatabase(fmt::format(
-			"DELETE FROM character_achievement_progress "
+			"DELETE FROM achievement_progress "
 			"WHERE character_id = {} AND achievement_id = {}",
 			character_id,
 			achievement_id
@@ -571,7 +571,7 @@ bool ClientAchievementState::Load(bool allow_disabled)
 		}
 
 		const auto completion_delete = database.QueryDatabase(fmt::format(
-			"DELETE FROM character_achievements "
+			"DELETE FROM earned_achievements "
 			"WHERE character_id = {} AND achievement_id = {}",
 			character_id,
 			achievement_id
@@ -663,7 +663,7 @@ bool ClientAchievementState::DrainPendingStateUpdatesLocked(bool retry_blocked)
 	const auto character_id = m_client.CharacterID();
 	if (retry_blocked) {
 		const auto reset = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_pending_updates "
+			"UPDATE achievement_pending_updates "
 			"SET status = {}, last_attempt_at = 0, last_error = '' "
 			"WHERE character_id = {} AND status = {}",
 			static_cast<uint32_t>(Status::Pending),
@@ -679,7 +679,7 @@ bool ClientAchievementState::DrainPendingStateUpdatesLocked(bool retry_blocked)
 	auto results = database.QueryDatabase(fmt::format(
 		"SELECT update_id, operation, achievement_id, component_type, "
 		"component_id, requested_value, `version`, status, attempt_count "
-		"FROM character_achievement_pending_updates "
+		"FROM achievement_pending_updates "
 		"WHERE character_id = {} AND (status = {} "
 		"OR (status = {} AND last_attempt_at + {} <= UNIX_TIMESTAMP())) "
 		"ORDER BY update_id LIMIT {}",
@@ -703,7 +703,7 @@ bool ClientAchievementState::DrainPendingStateUpdatesLocked(bool retry_blocked)
 		uint32_t claim_token
 	) {
 		const auto result = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_pending_updates "
+			"UPDATE achievement_pending_updates "
 			"SET status = {}, last_error = '{}' "
 			"WHERE update_id = {} AND character_id = {} "
 			"AND status = {} AND attempt_count = {}",
@@ -737,7 +737,7 @@ bool ClientAchievementState::DrainPendingStateUpdatesLocked(bool retry_blocked)
 
 		const auto claim_token = previous_attempt_count + 1;
 		const auto attempt = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_pending_updates "
+			"UPDATE achievement_pending_updates "
 			"SET status = {}, attempt_count = attempt_count + 1, "
 			"last_attempt_at = UNIX_TIMESTAMP(), last_error = '' "
 			"WHERE update_id = {} AND character_id = {} "
@@ -807,7 +807,7 @@ bool ClientAchievementState::DrainPendingStateUpdatesLocked(bool retry_blocked)
 		auto &state = m_states[*definition_index];
 		auto completion_results = database.QueryDatabase(fmt::format(
 			"SELECT `version`, completed_at "
-			"FROM character_achievements "
+			"FROM earned_achievements "
 			"WHERE character_id = {} AND achievement_id = {} LIMIT 1",
 			character_id,
 			achievement_id
@@ -923,7 +923,7 @@ bool ClientAchievementState::DrainPendingStateUpdatesLocked(bool retry_blocked)
 				definition.components[component_type][*component_index];
 			auto progress_results = database.QueryDatabase(fmt::format(
 				"SELECT component_type, component_id, current_count, `version` "
-				"FROM character_achievement_progress "
+				"FROM achievement_progress "
 				"WHERE character_id = {} AND achievement_id = {}",
 				character_id,
 				achievement_id
@@ -1117,7 +1117,7 @@ bool ClientAchievementState::DrainPendingStateUpdatesLocked(bool retry_blocked)
 		}
 
 		const auto removed = database.QueryDatabase(fmt::format(
-			"DELETE FROM character_achievement_pending_updates "
+			"DELETE FROM achievement_pending_updates "
 			"WHERE update_id = {} AND character_id = {} "
 			"AND status = {} AND attempt_count = {}",
 			update_id,
@@ -1961,7 +1961,7 @@ bool ClientAchievementState::PersistProgress(
 	const auto now = static_cast<uint32_t>(std::time(nullptr));
 
 	const auto result = database.QueryDatabase(fmt::format(
-		"INSERT INTO character_achievement_progress "
+		"INSERT INTO achievement_progress "
 		"(character_id, achievement_id, component_type, component_sequence, component_id, "
 		"current_count, completed, `version`, updated_at) "
 		"VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}) "
@@ -1994,7 +1994,7 @@ bool ClientAchievementState::PersistCompletion(size_t definition_index, uint32_t
 {
 	const auto &definition = AchievementManager::Instance().Definitions()[definition_index];
 	const auto result = database.QueryDatabase(fmt::format(
-		"INSERT INTO character_achievements "
+		"INSERT INTO earned_achievements "
 		"(character_id, achievement_id, `version`, completed_at) "
 		"VALUES ({}, {}, {}, {}) "
 		"ON DUPLICATE KEY UPDATE `version` = VALUES(`version`), "
@@ -2078,13 +2078,13 @@ bool ClientAchievementState::Reset(uint32_t achievement_id, bool reset_rewards)
 	};
 
 	bool succeeded =
-		remove_rows("character_achievement_pending_updates") &&
-		remove_rows("character_achievement_progress") &&
-		remove_rows("character_achievements");
+		remove_rows("achievement_pending_updates") &&
+		remove_rows("achievement_progress") &&
+		remove_rows("earned_achievements");
 	if (succeeded && reset_rewards) {
 		succeeded =
-			remove_rows("character_achievement_reward_selections") &&
-			remove_rows("character_achievement_rewards");
+			remove_rows("achievement_reward_selections") &&
+			remove_rows("achievement_reward_claims");
 	}
 
 	if (!succeeded || !database.TransactionCommitStrict().Success()) {
@@ -2280,7 +2280,7 @@ ClientAchievementState::RewardGrantResult ClientAchievementState::GrantTrackedRe
 {
 	const auto now = static_cast<uint32_t>(std::time(nullptr));
 	const auto claim = database.QueryDatabase(fmt::format(
-		"INSERT IGNORE INTO character_achievement_rewards "
+		"INSERT IGNORE INTO achievement_reward_claims "
 		"(character_id, achievement_id, reward_id, status, attempt_count, last_attempt_at) "
 		"VALUES ({}, {}, {}, 0, 1, {})",
 		m_client.CharacterID(),
@@ -2300,7 +2300,7 @@ ClientAchievementState::RewardGrantResult ClientAchievementState::GrantTrackedRe
 	bool claimed = claim.RowsAffected() != 0;
 	if (!claimed) {
 		auto existing = database.QueryDatabase(fmt::format(
-			"SELECT status FROM character_achievement_rewards "
+			"SELECT status FROM achievement_reward_claims "
 			"WHERE character_id = {} AND achievement_id = {} AND reward_id = {} LIMIT 1",
 			m_client.CharacterID(),
 			achievement_id,
@@ -2324,7 +2324,7 @@ ClientAchievementState::RewardGrantResult ClientAchievementState::GrantTrackedRe
 		}
 
 		const auto retry = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_rewards "
+			"UPDATE achievement_reward_claims "
 			"SET status = 0, attempt_count = attempt_count + 1, "
 			"last_attempt_at = {}, last_error = '' "
 			"WHERE character_id = {} AND achievement_id = {} "
@@ -2356,7 +2356,7 @@ ClientAchievementState::RewardGrantResult ClientAchievementState::GrantTrackedRe
 	);
 	if (grant_result == RewardGrantResult::Delivered) {
 		const auto granted = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_rewards "
+			"UPDATE achievement_reward_claims "
 			"SET status = 1, granted_at = {}, last_error = '' "
 			"WHERE character_id = {} AND achievement_id = {} AND reward_id = {}",
 			static_cast<uint32_t>(std::time(nullptr)),
@@ -2377,7 +2377,7 @@ ClientAchievementState::RewardGrantResult ClientAchievementState::GrantTrackedRe
 	}
 	if (grant_result == RewardGrantResult::RetryableFailure) {
 		const auto failed = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_rewards "
+			"UPDATE achievement_reward_claims "
 			"SET status = 2, last_error = 'delivery API reported failure' "
 			"WHERE character_id = {} AND achievement_id = {} AND reward_id = {}",
 			m_client.CharacterID(),
@@ -2397,7 +2397,7 @@ ClientAchievementState::RewardGrantResult ClientAchievementState::GrantTrackedRe
 
 	// Keep status 0 because retrying an uncertain delivery could duplicate it.
 	const auto ambiguous = database.QueryDatabase(fmt::format(
-		"UPDATE character_achievement_rewards "
+		"UPDATE achievement_reward_claims "
 		"SET last_error = 'delivery persistence result was ambiguous' "
 		"WHERE character_id = {} AND achievement_id = {} AND reward_id = {}",
 		m_client.CharacterID(),
@@ -2598,7 +2598,7 @@ void ClientAchievementState::SendRewardDisplay(uint32_t definition_index)
 		std::vector<PersistedAchievementRewardSelection> persisted;
 		auto rows = database.QueryDatabase(fmt::format(
 			"SELECT reward_set_id, selected_option_id, status "
-			"FROM character_achievement_reward_selections "
+			"FROM achievement_reward_selections "
 			"WHERE character_id = {} AND achievement_id = {}",
 			m_client.CharacterID(),
 			definition.achievement_id
@@ -2722,7 +2722,7 @@ bool ClientAchievementState::RestorePendingRewardSelection()
 	// A status-zero entry makes replay ambiguous. Otherwise, skip delivered rows
 	// and retry explicit failures.
 	auto interrupted_ambiguous = database.QueryDatabase(fmt::format(
-		"UPDATE character_achievement_reward_selections AS selections "
+		"UPDATE achievement_reward_selections AS selections "
 		"SET status = 3, "
 		"last_error = "
 		"'interrupted delivery has an in-flight reward entry' "
@@ -2730,7 +2730,7 @@ bool ClientAchievementState::RestorePendingRewardSelection()
 		"AND selections.status = 0 "
 		"AND selections.selected_option_id <> 0 "
 		"AND EXISTS ("
-		"SELECT 1 FROM character_achievement_rewards AS entries "
+		"SELECT 1 FROM achievement_reward_claims AS entries "
 		"WHERE entries.character_id = selections.character_id "
 		"AND entries.achievement_id = selections.achievement_id "
 		"AND entries.status = 0"
@@ -2746,7 +2746,7 @@ bool ClientAchievementState::RestorePendingRewardSelection()
 	}
 	else {
 		auto interrupted_retryable = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_reward_selections "
+			"UPDATE achievement_reward_selections "
 			"SET status = 2, "
 			"last_error = 'resuming an interrupted ledger-safe delivery' "
 			"WHERE character_id = {} AND status = 0 "
@@ -2768,7 +2768,7 @@ bool ClientAchievementState::RestorePendingRewardSelection()
 	> persisted;
 	auto rows = database.QueryDatabase(fmt::format(
 		"SELECT achievement_id, reward_set_id, selected_option_id, status "
-		"FROM character_achievement_reward_selections "
+		"FROM achievement_reward_selections "
 		"WHERE character_id = {}",
 		m_client.CharacterID()
 	));
@@ -2902,7 +2902,7 @@ RewardSelectionDeliveryResult ClientAchievementState::ClaimReward(
 
 	const auto now = static_cast<uint32_t>(std::time(nullptr));
 	auto selection = database.QueryDatabase(fmt::format(
-		"INSERT IGNORE INTO character_achievement_reward_selections "
+		"INSERT IGNORE INTO achievement_reward_selections "
 		"(character_id, achievement_id, reward_set_id, selected_option_id, "
 		"status, attempt_count, last_attempt_at) "
 		"VALUES ({}, {}, {}, {}, 0, 1, {})",
@@ -2919,7 +2919,7 @@ RewardSelectionDeliveryResult ClientAchievementState::ClaimReward(
 	if (selection.RowsAffected() == 0) {
 		auto existing = database.QueryDatabase(fmt::format(
 			"SELECT selected_option_id, status "
-			"FROM character_achievement_reward_selections "
+			"FROM achievement_reward_selections "
 			"WHERE character_id = {} AND achievement_id = {} "
 			"AND reward_set_id = {} LIMIT 1",
 			m_client.CharacterID(),
@@ -2956,7 +2956,7 @@ RewardSelectionDeliveryResult ClientAchievementState::ClaimReward(
 		}
 
 		selection = database.QueryDatabase(fmt::format(
-			"UPDATE character_achievement_reward_selections "
+			"UPDATE achievement_reward_selections "
 			"SET selected_option_id = {}, status = 0, "
 			"attempt_count = attempt_count + 1, "
 			"last_attempt_at = {}, last_error = '' "
@@ -2989,7 +2989,7 @@ RewardSelectionDeliveryResult ClientAchievementState::ClaimReward(
 	}
 
 	const auto finalized = database.QueryDatabase(fmt::format(
-		"UPDATE character_achievement_reward_selections "
+		"UPDATE achievement_reward_selections "
 		"SET status = {}, claimed_at = {}, last_error = '{}' "
 		"WHERE character_id = {} AND achievement_id = {} "
 		"AND reward_set_id = {} AND selected_option_id = {} AND status = 0",

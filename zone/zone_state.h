@@ -121,7 +121,7 @@ struct HeldPlayers {
 	uint32                       until_ms = 0;  // Timer::GetCurrentTime() at which the hold ends
 	uint32                       started_unix = 0; // time() when the load made the hold (ZoneInDropsHold)
 	std::map<uint32, HeldPlayer> players;
-	// A held character's zone-in as Handle_Connect_OP_ZoneEntry read it (NoteZoneEntry): character_data.ingame and
+	// A held character's zone-in as Handle_Connect_OP_ZoneEntry read it (NoteZoneEntry): characters.ingame and
 	// last_login, before anything of the zone-in can save the character. By character id; taken by PlayerArrived.
 	struct ZoneEntry {
 		bool   login_from_world = false;

@@ -40,11 +40,6 @@ public:
 		int32_t zoneID;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("charID");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -104,87 +99,28 @@ public:
 		return e;
 	}
 
-	static ZoneFlags GetZoneFlags(
-		const std::vector<ZoneFlags> &zone_flagss,
-		int zone_flags_id
-	)
+	static std::string KeyFilter(const ZoneFlags& key)
 	{
-		for (auto &zone_flags : zone_flagss) {
-			if (zone_flags.charID == zone_flags_id) {
-				return zone_flags;
-			}
-		}
+		return fmt::format("`charID` = {} AND `zoneID` = {}", key.charID, key.zoneID);
+	}
 
+	static ZoneFlags GetZoneFlags(const std::vector<ZoneFlags>& rows, const ZoneFlags& key)
+	{
+		for (const auto& row : rows) {
+			if (row.charID == key.charID && row.zoneID == key.zoneID) return row;
+		}
 		return NewEntity();
 	}
 
-	static ZoneFlags FindOne(
-		Database& db,
-		int zone_flags_id
-	)
+	static ZoneFlags FindOne(Database& db, const ZoneFlags& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				zone_flags_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			ZoneFlags e{};
-
-			e.charID = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.zoneID = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int zone_flags_id
-	)
+	static int DeleteOne(Database& db, const ZoneFlags& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				zone_flags_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int UpdateOne(
-		Database& db,
-		const ZoneFlags &e
-	)
-	{
-		std::vector<std::string> v;
-
-		auto columns = Columns();
-
-		v.push_back(columns[0] + " = " + std::to_string(e.charID));
-		v.push_back(columns[1] + " = " + std::to_string(e.zoneID));
-
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
-				TableName(),
-				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.charID
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static ZoneFlags InsertOne(
@@ -206,7 +142,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.charID = results.LastInsertedID();
 			return e;
 		}
 
@@ -318,19 +253,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

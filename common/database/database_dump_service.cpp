@@ -27,8 +27,13 @@
 #include "common/strings.h"
 #include "common/termcolor/rang.hpp"
 
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
 #include <iterator>
 #include <map>
 #include <set>
@@ -107,6 +112,9 @@ std::string GetCredentialsFilePath(const std::string& dump_path)
 // must be one quoted shell word before it is interpolated into a command.
 std::string ShellQuote(const std::string& value)
 {
+#ifdef _WIN32
+	if (hs::db::V1Configured()) return "\"" + value + "\"";
+#endif
 	std::string out = "'";
 	for (const char c : value) {
 		if (c == '\'') out += "'\\''";
@@ -219,7 +227,102 @@ std::string DatabaseDumpService::GetSetDumpPath()
  */
 std::string DatabaseDumpService::GetDumpFileNameWithPath()
 {
+	if (hs::db::V1Configured()) return (std::filesystem::path(GetSetDumpPath()) / GetDumpFileName()).string();
 	return GetSetDumpPath() + GetDumpFileName();
+}
+
+// Process::execute merges stderr into the SQL and discards the child's exit
+// status. Stream the data instead, including large dumps and console exports.
+static bool StreamDump(const std::string& command, std::ostream& output)
+{
+#ifdef _WIN32
+	FILE* pipe = popen(command.c_str(), "rb");
+#else
+	FILE* pipe = popen(command.c_str(), "r");
+#endif
+	if (!pipe) return false;
+	char block[65536];
+	bool written = false;
+	while (const auto n = std::fread(block, 1, sizeof(block), pipe)) {
+		output.write(block, static_cast<std::streamsize>(n));
+		written = true;
+	}
+	const bool ok = (written || !command.starts_with("mysqldump ")) &&
+	                std::feof(pipe) && !std::ferror(pipe) && output.good();
+	return pclose(pipe) == 0 && ok;
+}
+
+bool DatabaseDumpService::ContentOnly() const
+{
+	return IsDumpContentTables() && !IsDumpAllTables() && !IsDumpPlayerTables() &&
+	       !IsDumpSystemTables() && !IsDumpLoginServerTables() && !IsDumpStateTables() &&
+	       !IsDumpBotTables() && !IsDumpMercTables() && !dump_static_instance_data;
+}
+
+bool DatabaseDumpService::DumpV1(const std::string& options, const std::string& tables, std::ostream& output)
+{
+	using hs::db::Role;
+	const auto* config = EQEmuConfig::get();
+	const auto schema = [&](Role role) -> std::string {
+		return role == Role::Player ? config->DatabaseDB : hs::db::Schema(role);
+	};
+	const auto credentials = "--defaults-extra-file=" + ShellQuote(GetCredentialsFilePath(GetSetDumpPath()));
+	const auto dump = "mysqldump " + credentials + " --default-character-set=utf8mb4 --hex-blob " + options +
+	                  (IsDumpTableLock() ? " --lock-all-tables " : " --single-transaction ");
+	// V1 has four distinct validated schema names on one server. A single
+	// --databases run includes every table and view, even those installed by
+	// external tools. Restore dependencies before Character's compatibility views.
+	constexpr Role order[] = {Role::Content, Role::Runtime, Role::Logs, Role::Player};
+	if (ContentOnly()) return StreamDump(dump + "--databases " + ShellQuote(schema(Role::Content)), output);
+	if (IsDumpAllTables() || (tables.find_first_not_of(' ') == std::string::npos && !IsDumpStaticInstanceData())) {
+		std::string command = dump + "--databases";
+		for (const auto role : order) command += " " + ShellQuote(schema(role));
+		return StreamDump(command, output);
+	}
+
+	// Categories may overlap and may include tables in other schemas. Never
+	// dump a compatibility view in place of the base rows it refers to.
+	std::map<Role, std::set<std::string>> selected;
+	for (auto table : Strings::Split(tables, ' ')) {
+		if (table.empty()) continue;
+		table = hs::db::PhysicalName(table);
+		selected[hs::db::TableRole(table)].insert(table);
+	}
+	if (IsDumpStaticInstanceData()) selected[Role::Runtime].erase("instance_list");
+
+	bool written = false;
+	for (const auto role : order) {
+		const auto db = schema(role);
+		if (role == Role::Content && IsDumpContentTables()) {
+			// Include the extra content and mercenary definitions and custom tables.
+			if (!StreamDump(dump + "--databases " + ShellQuote(db), output)) return false;
+			written = true;
+			continue;
+		}
+		std::string names;
+		if (!selected[role].empty()) {
+			const auto query = "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA='" +
+			                   db + "' AND TABLE_TYPE='BASE TABLE'";
+			std::ostringstream listing;
+			if (!StreamDump("mysql " + credentials + " -N -B -e " + ShellQuote(query), listing)) return false;
+			std::set<std::string> present;
+			for (auto line : Strings::Split(listing.str(), '\n')) present.insert(Strings::Trim(line));
+			for (const auto& table : selected[role]) {
+				if (present.contains(table)) names += " " + ShellQuote(table);
+				else LogInfo("Skipping absent table [{}].[{}]", db, table);
+			}
+		}
+		const bool instances = role == Role::Runtime && IsDumpStaticInstanceData();
+		if (names.empty() && !instances) continue;
+		output << "CREATE DATABASE IF NOT EXISTS `" << db << "`; USE `" << db << "`;\n";
+		if (!names.empty() && !StreamDump(dump + ShellQuote(db) + names, output)) return false;
+		if (instances && !StreamDump(dump + "--no-create-info --where=" +
+			ShellQuote("is_global > 0 AND never_expires > 0") + " " + ShellQuote(db) + " instance_list", output)) {
+			return false;
+		}
+		written = true;
+	}
+	return written;
 }
 
 void DatabaseDumpService::DatabaseDump()
@@ -230,8 +333,17 @@ void DatabaseDumpService::DatabaseDump()
 	// guard puts them back on every return; a dump to the console keeps its console silenced, as upstream does.
 	EQEmuLogSys::SettingsGuard log_settings(EQEmuLogSys::Instance());
 
+	const bool v1 = hs::db::V1Configured();
+#ifdef _WIN32
+	// cmd.exe expands environment variables even in double-quoted paths.
+	if (v1 && GetSetDumpPath().find_first_of("\"%!\r\n") != std::string::npos) {
+		LogError("Unsupported characters in the database dump path");
+		std::exit(1);
+	}
+#endif
 	if (!IsMySQLInstalled()) {
 		LogError("MySQL is not installed; Please check your PATH for a valid MySQL installation");
+		if (v1) std::exit(1);
 		return;
 	}
 
@@ -306,11 +418,20 @@ void DatabaseDumpService::DatabaseDump()
 		}
 	}
 
-	if (IsDumpStaticInstanceData()) {
+	if (v1 && IsDumpStaticInstanceData()) {
+		if (IsDumpAllTables() || IsDumpWithNoData()) {
+			std::cerr << "Use --static-instance-data separately from --all or --table-structure-only" << std::endl;
+			std::exit(1);
+		}
+		dump_descriptor += "-static-instances";
+		tables_to_dump += "instance_list";
+	}
+	else if (IsDumpStaticInstanceData()) {
 		tables_to_dump += "instance_list";
 		options += " --no-create-info --where=\"instance_list.is_global > 0 and instance_list.never_expires > 0\"";
 	}
 
+	if (v1 && IsDumpWithNoData()) dump_descriptor += "-structure";
 	if (!dump_descriptor.empty()) {
 		SetDumpFileName(GetDumpFileName() + dump_descriptor);
 	}
@@ -331,7 +452,15 @@ void DatabaseDumpService::DatabaseDump()
 		std::vector<std::string> tables = Strings::Split(tables_to_dump, ' ');
 
 		for (auto &table: tables) {
-			std::cout << "DROP TABLE IF EXISTS `" << table << "`;" << std::endl;
+			if (table.empty()) continue;
+			if (v1) {
+				table = hs::db::PhysicalName(table);
+				const auto& schema = hs::db::Schema(hs::db::TableRole(table));
+				std::cout << "DROP TABLE IF EXISTS `" << (schema.empty() ? config->DatabaseDB : schema)
+				          << "`.`" << table << "`;" << std::endl;
+			} else {
+				std::cout << "DROP TABLE IF EXISTS `" << table << "`;" << std::endl;
+			}
 		}
 
 		if (tables_to_dump.empty()) {
@@ -339,6 +468,37 @@ void DatabaseDumpService::DatabaseDump()
 		}
 
 		return;
+	}
+	else if (v1) {
+		if (!BuildCredentialsFile()) {
+			LogError("Could not create a private database dump credentials file");
+			std::exit(1);
+		}
+		// Keep a previous successful backup intact if the client exits with an
+		// error, the disk fills or one of the selected schemas is inaccessible.
+		const auto path = GetDumpFileNameWithPath() + ".sql";
+		const auto partial = path + ".partial";
+		bool ok = false;
+		if (IsDumpOutputToConsole()) {
+			ok = DumpV1(options, tables_to_dump, std::cout) && std::cout.flush().good();
+		} else {
+			std::ofstream file(partial, std::ios::binary | std::ios::trunc);
+			if (file) {
+				ok = DumpV1(options, tables_to_dump, file);
+				file.close();
+				ok = ok && file.good();
+				std::error_code error;
+				if (ok) std::filesystem::rename(partial, path, error);
+				ok = ok && !error;
+				if (!ok) std::filesystem::remove(partial, error);
+			}
+		}
+		if (!ok || IsDumpOutputToConsole()) RemoveCredentialsFile();
+		if (!ok) {
+			std::cerr << "Database dump failed. Check the dump client, schema grants and destination." << std::endl;
+			std::exit(1);
+		}
+		if (IsDumpOutputToConsole()) return;
 	}
 	else {
 		// A split server (common/database/db_roles.h): the runtime and logs tables are dumped from their own
@@ -436,7 +596,7 @@ void DatabaseDumpService::DatabaseDump()
 
 	log_settings.Restore();
 
-	if (!pipe_file.empty()) {
+	if (!v1 && !pipe_file.empty()) {
 		std::string file = fmt::format("{}.sql", GetDumpFileNameWithPath());
 		auto        r    = File::GetContents(file);
 		if (!r.error.empty()) {
@@ -449,6 +609,7 @@ void DatabaseDumpService::DatabaseDump()
 				LogError("Database dump failed. Correct the error before continuing or trying again");
 				LogError("This is to prevent data loss on behalf of the server operator");
 				RemoveSqlBackup();
+				RemoveCredentialsFile();
 				std::exit(1);
 			}
 		}
@@ -463,28 +624,31 @@ void DatabaseDumpService::DatabaseDump()
 		if (HasCompressionBinary()) {
 			LogInfo("Compression requested. Compressing dump [{}.sql]", GetDumpFileNameWithPath());
 
-			if (IsTarAvailable()) {
-				Process::execute(
-					fmt::format(
-						"tar -zcvf {} -C {} {}",
-						ShellQuote(GetDumpFileNameWithPath() + ".tar.gz"),
-						ShellQuote(GetSetDumpPath()),
-						ShellQuote(GetDumpFileName() + ".sql")
-					)
-				);
-				LogInfo("Compressed dump created at [{}.tar.gz]", GetDumpFileNameWithPath());
+			const auto compress = [&](const std::string& command) {
+				if (v1) {
+					std::ostringstream messages;
+					if (!StreamDump(command, messages)) {
+						LogError("Compression failed. Keeping uncompressed SQL backup");
+						return false;
+					}
+				} else {
+					Process::execute(command);
+				}
 				RemoveSqlBackup();
+				return true;
+			};
+			if (IsTarAvailable()) {
+				if (compress(fmt::format("tar -zcvf {} -C {} {}",
+					ShellQuote(GetDumpFileNameWithPath() + ".tar.gz"), ShellQuote(GetSetDumpPath()),
+					ShellQuote(GetDumpFileName() + ".sql")))) {
+					LogInfo("Compressed dump created at [{}.tar.gz]", GetDumpFileNameWithPath());
+				}
 			}
 			else if (Is7ZipAvailable()) {
-				Process::execute(
-					fmt::format(
-						"7z a -t7z {} {}",
-						ShellQuote(GetDumpFileNameWithPath() + ".zip"),
-						ShellQuote(GetDumpFileNameWithPath() + ".sql")
-					)
-				);
-				LogInfo("Compressed dump created at [{}.zip]", GetDumpFileNameWithPath());
-				RemoveSqlBackup();
+				if (compress(fmt::format("7z a -t7z {} {}", ShellQuote(GetDumpFileNameWithPath() + ".zip"),
+					ShellQuote(GetDumpFileNameWithPath() + ".sql")))) {
+					LogInfo("Compressed dump created at [{}.zip]", GetDumpFileNameWithPath());
+				}
 			}
 			else {
 				LogInfo("Compression requested, but no available compression binary was found");
@@ -670,14 +834,12 @@ void DatabaseDumpService::RemoveSqlBackup()
 			LogError("std::filesystem::remove err [{}]", e.what());
 		}
 	}
-
-	RemoveCredentialsFile();
 }
 
 bool DatabaseDumpService::BuildCredentialsFile()
 {
 	auto config = EQEmuConfig::get();
-	const bool content = IsDumpContentTables() && !config->ContentDbHost.empty();
+	const bool content = (hs::db::V1Configured() ? ContentOnly() : IsDumpContentTables()) && !config->ContentDbHost.empty();
 	const auto& user = content ? config->ContentDbUsername : config->DatabaseUsername;
 	const auto& password = content ? config->ContentDbPassword : config->DatabasePassword;
 	const auto& host = content ? config->ContentDbHost : config->DatabaseHost;

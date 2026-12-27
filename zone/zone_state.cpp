@@ -970,7 +970,7 @@ void ZoneAccess::Gather(ZoneLevelState &out, NpcCombatState *combat, const std::
 	}
 
 	// World containers' last users (slice WC, zone-state.md 16.13): the character each one answers to now (its user,
-	// else its last user). The contents are object_contents' (the player DB wins).
+	// else its last user). The contents are world_container_items' (the player DB wins).
 	out.has_world_containers = true;
 	for (const auto &[eid, o] : entity_list.object_list) {
 		if (!o->IsWorldContainer()) {
@@ -1395,7 +1395,7 @@ void ZoneAccess::Apply(const ZoneLevelState &in, std::vector<std::string> &notes
 		// not to an older copy's record
 		std::map<uint32, uint32> stamps;
 		if (!database.LoadWorldContainerLastUsers(ids, stamps)) {
-			notes.push_back("world containers: object_contents' last users could not be read; the state's are used");
+			notes.push_back("world containers: world_container_items' last users could not be read; the state's are used");
 			stamps.clear();
 		}
 		container_plan = PlanWorldContainers(in.world_containers, ids, stamps);

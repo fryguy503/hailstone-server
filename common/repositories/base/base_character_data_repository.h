@@ -385,7 +385,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_data");
+		return std::string("characters");
 	}
 
 	static std::string BaseSelect()

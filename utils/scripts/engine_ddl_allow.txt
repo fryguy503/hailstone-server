@@ -36,9 +36,7 @@ entry	hailstone_addon_policy	zone/addon_host.cpp AddonHost::EnsureTables
 entry	hailstone_addon_state	zone/addon_host.cpp AddonHost::EnsureTables
 
 outside	common/database/database_update.cpp	the migration runner itself: db_version's bots_version and custom_version columns (stock), only in RunUpdates
-outside	common/database/migration_runner.cpp	the migration runner's own table, hs_migrations_applied (step5-plan.md 1.6: made by the runner first thing)
+outside	common/database/migration_runner.cpp	the migration runner's own table, schema_migrations (step5-plan.md 1.6: made by the runner first thing)
 outside	common/database/database_dump_service.cpp	text written into a dump file, never run
 outside	world/cli/cli_database_split.cpp	world database:split, an offline command (hot-patch-ops.md 5.1: offline phase)
 outside	common/database/db_grants.cpp	text world database:grants prints for an administrator to run (the privileged creation of hs_audit_log, hot-patch-ops.md 12.6), never run by a process
-outside	world/cli/cli_bots_disable.cpp	world bots:disable, an offline admin command that drops the bot tables
-outside	world/cli/cli_mercs_disable.cpp	world mercs:disable, an offline admin command that drops the merc tables

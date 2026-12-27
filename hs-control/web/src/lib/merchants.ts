@@ -119,7 +119,7 @@ export function merchantPlan(card: Merchant, move?: { index: number; delta: -1 |
 	if (slots.some(entry => !entry)) throw new Error('Choose two adjacent slots.');
 	if (slots.some(readOnlySlot)) throw new Error('The selection includes read-only slots.');
 	const rows = slots.map(({ row }, index): PutRow => {
-		const table = 'merchantlist';
+		const table = 'merchant_stock';
 		const key = { merchantid: card.id, slot: row.slot };
 		if (!move) return { table, key, op: 'delete' };
 		const other = slots[1 - index].row;

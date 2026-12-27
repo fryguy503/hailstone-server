@@ -9,5 +9,5 @@ SELECT
 	(SELECT se.npcID FROM spawn2 s JOIN spawnentry se ON se.spawngroupID = s.spawngroupID
 		JOIN npc_types n ON n.id = se.npcID WHERE s.zone = '@ZONE@' AND n.bodytype <> 11
 		ORDER BY n.level, n.id LIMIT 1),
-	(SELECT MIN(sn.id) FROM spells_new sn JOIN pets p ON p.type = sn.teleport_zone
+	(SELECT MIN(sn.id) FROM spells sn JOIN pets p ON p.type = sn.teleport_zone
 		WHERE sn.effectid1 = 33 AND sn.id > 0);

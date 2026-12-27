@@ -16,6 +16,9 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 #include "zonedb.h"
+#include "common/database/character_maintenance.h"
+#include "zone/hs_units.h"
+#include "zone/zone_leases.h"
 #include "common/hs_zone_owner.h"
 #include "common/hs_db_unit.h"
 #include "common/hs_world_container.h"
@@ -1364,7 +1367,7 @@ bool ZoneDatabase::DeleteCharacterBandolier(uint32 character_id, uint32 bandolie
 
 bool ZoneDatabase::DeleteCharacterLeadershipAbilities(uint32 character_id)
 {
-	return CharacterLeadershipAbilitiesRepository::DeleteOne(*this, character_id);
+	return CharacterLeadershipAbilitiesRepository::DeleteWhere(*this, fmt::format("id = {}", character_id));
 }
 
 bool ZoneDatabase::DeleteCharacterAAs(uint32 character_id)
@@ -1380,7 +1383,7 @@ bool ZoneDatabase::DeleteCharacterAAs(uint32 character_id)
 
 bool ZoneDatabase::DeleteCharacterMaterialColor(uint32 character_id)
 {
-	return CharacterMaterialRepository::DeleteOne(*this, character_id);
+	return CharacterMaterialRepository::DeleteWhere(*this, fmt::format("id = {}", character_id));
 }
 
 bool ZoneDatabase::DeleteCharacterMemorizedSpell(uint32 character_id, uint32 slot_id)
@@ -1402,60 +1405,12 @@ bool ZoneDatabase::NoRentExpired(const std::string& name)
 	return seconds > 1800;
 }
 
-bool ZoneDatabase::SaveCharacterInvSnapshot(uint32 character_id) {
-	uint32 time_index = time(nullptr);
-	std::string query = StringFormat(
-		"INSERT "
-		"INTO"
-		" `inventory_snapshots` "
-		"(`time_index`,"
-		" `charid`,"
-		" `slotid`,"
-		" `itemid`,"
-		" `charges`,"
-		" `color`,"
-		" `augslot1`,"
-		" `augslot2`,"
-		" `augslot3`,"
-		" `augslot4`,"
-		" `augslot5`,"
-		" `augslot6`,"
-		" `instnodrop`,"
-		" `custom_data`,"
-		" `ornamenticon`,"
-		" `ornamentidfile`,"
-		" `ornament_hero_model`,"
-		" `guid`"
-		") "
-		"SELECT"
-		" %u,"
-		" `character_id`,"
-		" `slot_id`,"
-		" `item_id`,"
-		" `charges`,"
-		" `color`,"
-		" `augment_one`,"
-		" `augment_two`,"
-		" `augment_three`,"
-		" `augment_four`,"
-		" `augment_five`,"
-		" `augment_six`,"
-		" `instnodrop`,"
-		" `custom_data`,"
-		" `ornament_icon`,"
-		" `ornament_idfile`,"
-		" `ornament_hero_model`,"
-		" `guid` "
-		"FROM"
-		" `inventory` "
-		"WHERE"
-		" `character_id` = %u",
-		time_index,
-		character_id
-	);
-	auto results = database.QueryDatabase(query);
-	LogInventory("[{}] ([{}])", character_id, (results.Success() ? "pass" : "fail"));
-	return results.Success();
+bool ZoneDatabase::SaveCharacterInvSnapshot(uint32 character_id)
+{
+	if (!character_id || !hs::db::Touch(character_id)) return false;
+	auto result = QueryDatabase(hs::db::maintenance::SaveSnapshotSql(character_id, time(nullptr)), false);
+	LogInventory("[{}] ([{}])", character_id, result.Success() ? "pass" : "fail");
+	return result.Success();
 }
 
 int ZoneDatabase::CountCharacterInvSnapshots(uint32 character_id) {
@@ -1622,81 +1577,27 @@ void ZoneDatabase::DivergeCharacterInventoryFromInvSnapshot(uint32 character_id,
 		compare_list.emplace_back(std::pair<int16, uint32>(Strings::ToInt(row[0]), Strings::ToUnsignedInt(row[1])));
 }
 
-bool ZoneDatabase::RestoreCharacterInvSnapshot(uint32 character_id, uint32 timestamp) {
-	// we should know what we're doing by the time we call this function..but,
-	// this is to prevent inventory deletions where no timestamp entries exists
-	if (!ValidateCharacterInvSnapshotTimestamp(character_id, timestamp)) {
-		LogError("called for id: [{}] without valid snapshot entries @ [{}]", character_id, timestamp);
+bool ZoneDatabase::RestoreCharacterInvSnapshot(Client& target, uint32 timestamp)
+{
+	if (target.LeasePending() || target.LeaseRetired() || target.IsShrouded() ||
+	    target.IsTrader() || target.IsBuyer() || (target.trade && target.trade->state != TradeNone)) {
 		return false;
 	}
 
-	std::string query = StringFormat(
-		"DELETE "
-		"FROM"
-		" `inventory` "
-		"WHERE"
-		" `character_id` = %u",
-		character_id
-	);
-	auto results = database.QueryDatabase(query);
-	if (!results.Success())
-		return false;
-
-	query = StringFormat(
-		"INSERT "
-		"INTO"
-		" `inventory` "
-		"(`character_id`,"
-		" `slot_id`,"
-		" `item_id`,"
-		" `charges`,"
-		" `color`,"
-		" `augment_one`,"
-		" `augment_two`,"
-		" `augment_three`,"
-		" `augment_four`,"
-		" `augment_five`,"
-		" `augment_six`,"
-		" `instnodrop`,"
-		" `custom_data`,"
-		" `ornament_icon`,"
-		" `ornament_idfile`,"
-		" `ornament_hero_model`,"
-		" `guid` "
-		") "
-		"SELECT"
-		" `charid`,"
-		" `slotid`,"
-		" `itemid`,"
-		" `charges`,"
-		" `color`,"
-		" `augslot1`,"
-		" `augslot2`,"
-		" `augslot3`,"
-		" `augslot4`,"
-		" `augslot5`,"
-		" `augslot6`,"
-		" `instnodrop`,"
-		" `custom_data`,"
-		" `ornamenticon`,"
-		" `ornamentidfile`,"
-		" `ornament_hero_model`, "
-		" `guid` "
-		"FROM"
-		" `inventory_snapshots` "
-		"WHERE"
-		" `charid` = %u "
-		"AND"
-		" `time_index` = %u",
-		character_id,
-		timestamp
-	);
-	results = database.QueryDatabase(query);
-
-	LogInventory("[{}] snapshot for [{}] @ [{}]",
-		(results.Success() ? "restored" : "failed to restore"), character_id, timestamp);
-
-	return results.Success();
+	const auto holder = ZoneLeases::Holder();
+	const hs::db::maintenance::SnapshotOwner owner{
+		target.CharacterID(), target.AccountID(), ZoneLeases::Mode() == hs::lease::Mode::Enforce,
+		target.LeaseToken(), holder.holder_id, holder.epoch
+	};
+	// The command runs in the GM's action. Commit the restore in its own
+	// fenced unit so success is reported only after the target's commit.
+	hs::db::OutsideUnit outside;
+	const bool units = hs::UnitsOn();
+	hs::db::UnitScope unit(*this, "inventory snapshot restore", owner.character, hs::db::UnitKind::Action, units);
+	if ((units && !unit.Owner()) || !hs::db::Touch(owner.character)) return false;
+	const bool restored = hs::db::maintenance::RestoreSnapshot(*this, owner, timestamp, time(nullptr));
+	const auto outcome = unit.Close();
+	return restored && (!units || outcome.committed);
 }
 
 const NPCType *ZoneDatabase::LoadNPCTypesData(uint32 npc_type_id, bool bulk_load /*= false*/)
@@ -3178,7 +3079,7 @@ void ZoneDatabase::LoadBuffs(Client *client)
 
 void ZoneDatabase::SaveAuras(Client *c)
 {
-	CharacterAurasRepository::DeleteOne(database, c->CharacterID());
+	CharacterAurasRepository::DeleteWhere(database, fmt::format("id = {}", c->CharacterID()));
 
 	std::vector<CharacterAurasRepository::CharacterAuras> v;
 

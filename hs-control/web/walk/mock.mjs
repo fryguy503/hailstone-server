@@ -101,7 +101,7 @@ const TABLES = [
 	factionSchema('npc_faction', ['id'], { id: 'int', name: 'varchar(64)', primaryfaction: 'int', ignore_primary_assist: 'tinyint' }),
 	factionSchema('npc_faction_entries', ['npc_faction_id','faction_id'], { npc_faction_id: 'int unsigned',
 		faction_id: 'int unsigned', value: 'int', npc_value: 'tinyint', temp: 'tinyint' }),
-	{ name: 'merchantlist', section: 'merchants', key: ['merchantid','slot'], label: null, search: ['merchantid','item'],
+	{ name: 'merchant_stock', section: 'merchants', key: ['merchantid','slot'], label: null, search: ['merchantid','item'],
 		refs: [{ column: 'item', table: 'items', target: 'id', zero_is_none: false }], live: 'reload', reload: 'merchants',
 		editable: true, loaded: true, document: false,
 		columns: [C('merchantid','int'), C('slot','int unsigned'), C('item','int'),
@@ -110,7 +110,7 @@ const TABLES = [
 	{ name: 'db_str', section: 'strings', key: ['type', 'id'], label: 'value', search: ['value', 'id'], refs: [],
 		live: 'feed', editable: true, loaded: true, document: false, columns: [C('type', 'int'), C('id', 'int'), C('value', 'text')] },
 	{ name: 'auras', section: 'auras', key: ['type'], label: 'name', search: ['name', 'type', 'spell_id', 'npc_type'],
-		refs: ['type', 'spell_id', 'npc_type'].map((column) => ({ column, table: column === 'npc_type' ? 'npc_types' : 'spells_new', target: 'id', zero_is_none: false })),
+		refs: ['type', 'spell_id', 'npc_type'].map((column) => ({ column, table: column === 'npc_type' ? 'npc_types' : 'spells', target: 'id', zero_is_none: false })),
 		live: 'on_demand', editable: true, loaded: true, document: false, columns: [C('name', 'varchar(64)', { max_length: 64 }),
 			...['type', 'spell_id', 'npc_type', 'distance', 'aura_type', 'spawn_type', 'movement', 'duration', 'icon', 'cast_time'].map((name) => C(name, 'int'))] },
 	{ name: 'items', section: 'items', key: ['id'], label: 'Name', search: ['id', 'Name'], refs: [], live: 'feed', editable: true, loaded: true, document: false,
@@ -159,7 +159,7 @@ const TABLES = [
 		columns: [C('id', 'int'), C('spawngroupID', 'int'), C('zone', 'varchar(32)'), C('version', 'int', { has_default: true, default: '0' }),
 			...['x','y','z','heading'].map(name => C(name, 'float')), C('respawntime', 'int'),
 			...['variance','pathgrid'].map(name => C(name, 'int', { has_default: true, default: '0' }))] },
-	{ name: 'spells_new', section: 'spells', key: ['id'], label: 'name', search: ['name', 'id'], refs: [], live: 'feed', editable: true, loaded: true, document: false, columns: [C('id', 'int(11)'), C('name', 'varchar(64)', { max_length: 64 }), C('buffduration', 'int(11)')] },
+	{ name: 'spells', section: 'spells', key: ['id'], label: 'name', search: ['name', 'id'], refs: [], live: 'feed', editable: true, loaded: true, document: false, columns: [C('id', 'int(11)'), C('name', 'varchar(64)', { max_length: 64 }), C('buffduration', 'int(11)')] },
 	{ name: 'hs_client_policy', section: 'policy', key: ['section', 'name'], label: 'name', search: ['name', 'section', 'value'], refs: [], live: 'feed', editable: true, loaded: true, document: false, columns: [C('section', 'varchar(32)'), C('name', 'varchar(48)'), C('value', 'text'), C('note', 'varchar(255)')] },
 	{ name: 'hs_quest', section: 'quests', key: ['name'], label: null, search: [], refs: [], live: 'document', editable: true, loaded: true, document: true, columns: [{ name: 'document', writable: true, hashed: true }] },
 ];
@@ -210,7 +210,7 @@ const ROWS = {
 	npc_types: { 7: { id: '7', emoteid: '42', name: 'a_guard', level: '10', loottable_id: '55', runspeed: '1.25', lastname: null, updated: '2026-12-01 00:00:00' } },
 	loottable: { 55: { id: '55', name: 'guard loot' }, 56: { id: '56', name: 'Supply cache' } },
 	lootdrop: { 301: { id: '301', name: 'Gate supplies' } },
-	spells_new: {
+	spells: {
 		3: { id: '3', name: 'Control Test Spell', buffduration: '10', new_icon: '703' },
 		20: { id: '20', name: 'Shield field', buffduration: '10', effectid2: '351' },
 		21: { id: '21', name: 'Hidden trap', buffduration: '15', effectid1: '99', new_icon: '701' },
@@ -218,7 +218,7 @@ const ROWS = {
 	},
 };
 // A cast without Persistent Effect can only be diagnosed when every effect slot is known.
-for (const spell of Object.values(ROWS.spells_new))
+for (const spell of Object.values(ROWS.spells))
 	for (let i = 1; i <= 12; i++) spell['effectid' + i] ??= '254';
 for (const [, fields] of npcFields) Object.assign(ROWS.npc_types[7], fields);
 // The last member of the shared group is on a second page. Keep these NPCs
@@ -274,7 +274,7 @@ const merchants = Array.from({ length: 26 }, (_, i) => {
 	});
 	return { id, slots };
 });
-ROWS.merchantlist = merchants.flatMap(m => m.slots);
+ROWS.merchant_stock = merchants.flatMap(m => m.slots);
 const legacySlot = row => Number(row.slot) < 1 || Number(row.slot) > 500;
 function merchantPage(q, res, detail) {
 	const npcs = id => Object.values(ROWS.npc_types).filter(npc => npc.merchant_id === id)
@@ -1629,7 +1629,7 @@ function route(m, p, q, body, auth, res) {
 		return json(res, 200, {
 			value: createdValues.get(body.row.id) ?? (fixture ? gateValue : '<example>'),
 			usage: fixture ? {
-				merchantlist: { total: '7', samples: Array(7).fill(sample) },
+				merchant_stock: { total: '7', samples: Array(7).fill(sample) },
 				spell_buckets: { total: '0', samples: [] },
 				bot_spells_entries: { total: '1', samples: [{ label: 'bot sample', comparison: '10', value: '3' }] },
 			} : null,
@@ -1648,7 +1648,7 @@ function route(m, p, q, body, auth, res) {
 				return err(res, 400, 'invalid', 'Check the confirmation and reason.');
 			if (body.allowReferencedKey !== true)
 				return err(res, 409, 'referenced', 'Key is referenced by content records.',
-					{ counts: { merchantlist: 1, spell_buckets: 2, bot_spells_entries: 0 } });
+					{ counts: { merchant_stock: 1, spell_buckets: 2, bot_spells_entries: 0 } });
 			questStateRows.runtime.splice(questStateRows.runtime.findIndex(r => r.id === '54'), 1);
 			return json(res, 200, { ok: true });
 		}
@@ -1748,7 +1748,7 @@ function route(m, p, q, body, auth, res) {
 	case 'GET aura-directory': {
 		const persistent = spell => spell ? (Array.from({ length:12 }, (_, i) => spell['effectid' + (i + 1)]).includes('351') ? '1' : '0') : null;
 		const rows = Object.values(ROWS.auras).map(row => {
-			const cast = ROWS.spells_new[row.type], effect = ROWS.spells_new[row.spell_id];
+			const cast = ROWS.spells[row.type], effect = ROWS.spells[row.spell_id];
 			return { ...row, casting_name:cast?.name ?? null, spell_name:effect?.name ?? null,
 				npc_name:ROWS.npc_types[row.npc_type]?.name ?? null, new_icon:effect?.new_icon ?? null,
 				cast_persistent:persistent(cast), effect_persistent:persistent(effect) };
@@ -2021,10 +2021,10 @@ function route(m, p, q, body, auth, res) {
 			.map((r) => ({ key: Object.fromEntries(t.key.map((k) => [k, r[k]])), label: t.label ? r[t.label] : null,
 				...(t.name.startsWith('tradeskill_recipe') || t.name === 'alternate_currency' ? r : {}),
 				...(t.name === 'items_evolving_details' ? { ...r, item_name: ROWS.items[r.item_id]?.Name } : {}),
-				...(t.name === 'auras' ? { spell_name: ROWS.spells_new[r.spell_id]?.name, npc_name: ROWS.npc_types[r.npc_type]?.name, casting_name: ROWS.spells_new[r.type]?.name, aura_type: r.aura_type, spawn_type: r.spawn_type, movement: r.movement, distance: r.distance, duration: r.duration, spell_id: r.spell_id, npc_type: r.npc_type, cast_time: r.cast_time, icon: r.icon } : {}),
-				...(t.name === 'bot_spells_entries' ? { ...r, spell_name: ROWS.spells_new[r.spell_id]?.name,
+				...(t.name === 'auras' ? { spell_name: ROWS.spells[r.spell_id]?.name, npc_name: ROWS.npc_types[r.npc_type]?.name, casting_name: ROWS.spells[r.type]?.name, aura_type: r.aura_type, spawn_type: r.spawn_type, movement: r.movement, distance: r.distance, duration: r.duration, spell_id: r.spell_id, npc_type: r.npc_type, cast_time: r.cast_time, icon: r.icon } : {}),
+				...(t.name === 'bot_spells_entries' ? { ...r, spell_name: ROWS.spells[r.spell_id]?.name,
 					spell_mana: r.spell_id === '3' ? '75' : '40', spell_recast: r.spell_id === '3' ? '2500' : '6000' } : {}),
-				...(t.name === 'npc_spells_entries' ? { ...r, spell_name: ROWS.spells_new[r.spellid]?.name } : {}),
+				...(t.name === 'npc_spells_entries' ? { ...r, spell_name: ROWS.spells[r.spellid]?.name } : {}),
 				...(t.name === 'npc_emotes' ? { emoteid: r.emoteid, event_: r.event_, type: r.type } : {}) }));
 		// Split the full directory across two pages while preserving single-chain previews.
 		if (t.name === 'items_evolving_details' && q.get('limit') === '500' && !q.has('item_evo_id')) {
@@ -2042,7 +2042,7 @@ function route(m, p, q, body, auth, res) {
 	if ((mm = /^content\/([a-z_0-9]+)\/row$/.exec(p)) && m === 'GET') {
 		const key = JSON.parse(q.get('key') ?? '{}'), row = findContentRow(mm[1], key);
 		if (!row) return err(res, 404, 'not_found', `no ${mm[1]} ${q.get('key')}`);
-		return json(res, 200, { table: mm[1], key, row, base_hash: hashOf(row), editable: mm[1] !== 'merchantlist' || !legacySlot(row) });
+		return json(res, 200, { table: mm[1], key, row, base_hash: hashOf(row), editable: mm[1] !== 'merchant_stock' || !legacySlot(row) });
 	}
 	if ((mm = /^content\/([a-z_0-9]+)\/refs$/.exec(p)) && m === 'GET') {
 		const key = JSON.parse(q.get('key') ?? '{}');

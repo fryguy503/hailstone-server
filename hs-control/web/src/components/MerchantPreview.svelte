@@ -47,7 +47,7 @@
 	{#if edit && !busy}
 		<div class="row">
 			{#if card.nextSlot}
-				<a href={href('/content/merchantlist/row', { new: 1, merchantid: card.id, slot: card.nextSlot })}>Add slot</a>
+				<a href={href('/content/merchant_stock/row', { new: 1, merchantid: card.id, slot: card.nextSlot })}>Add slot</a>
 			{:else}
 				<span>No next slot available.</span>
 			{/if}
@@ -98,7 +98,7 @@
 						<td>{coins(entry.price)}<div>Alternate cost {row.alt_currency_cost ?? '—'}</div></td>
 						<td>{restrictions(row)}</td>
 						<td>
-							<a href={href('/content/merchantlist/row', { key: keyParam({ merchantid: card.id, slot: row.slot }) })}>{edit && !readOnlySlot(entry) ? 'Edit' : 'View'} slot #{row.slot}</a>
+							<a href={href('/content/merchant_stock/row', { key: keyParam({ merchantid: card.id, slot: row.slot }) })}>{edit && !readOnlySlot(entry) ? 'Edit' : 'View'} slot #{row.slot}</a>
 							{#if readOnlySlot(entry)}
 								<span>Read-only slot</span>
 							{:else if edit}

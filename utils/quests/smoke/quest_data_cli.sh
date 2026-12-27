@@ -3,7 +3,7 @@
 #
 # Run from the server folder (the one holding eqemu_config.json), with the world binary to test:
 #   WORLD=/src/.worktrees/s4-q2/build/bin/world utils/quests/smoke/quest_data_cli.sh   (path of this script)
-# The reference checks read items, faction_list, spells_new, tasks, npc_types and information_schema from the content
+# The reference checks read items, faction_list, spells, tasks, npc_types and information_schema from the content
 # database (SELECT only), and step 7 reads the draft tables (Q1); nothing is written. --no-refs runs need no database tables at all.
 set -u
 

@@ -14,7 +14,7 @@
 #   utils/world_ha/w5_0_setup.sh show       # names, zones and items (no passwords)
 #   utils/world_ha/w5_0_setup.sh cleanup [--dry-run]  # deletes the characters (the tables Database::DeleteCharacter
 #                                           # covers, each by its character column, hard), the accounts, the login
-#                                           # accounts, what the test sale added to merchantlist_temp (against
+#                                           # accounts, what the test sale added to merchant_resale_stock (against
 #                                           # prepare's snapshot), the guild if this script made it, then the
 #                                           # secrets file
 #
@@ -34,8 +34,8 @@
 #   W50_HOST          login address for playprobe (default 127.0.0.1:5999)
 #   W50_CONTAINER     the server container (default hailstorm-server)
 #   MARIADB           the client command for the player database, as in w5_0_world_restart.sh
-#   W50_CONTENT_DB    schema of items, zone, spawn2, npc_types, merchantlist (default: the player database)
-#   W50_RUNTIME_DB    schema of merchantlist_temp (default as w5_0_world_restart.sh finds it)
+#   W50_CONTENT_DB    schema of items, zone, spawn2, npc_types, merchant_stock (default: the player database)
+#   W50_RUNTIME_DB    schema of merchant_resale_stock (default as w5_0_world_restart.sh finds it)
 #   W50_LEADER_ZONE   the leader's zone (default qeytoqrg); W50_MEMBER_ZONE the member's (default qeynos)
 #   W50_SELL_ZONE     the seller's zone, which needs a merchant (default qeynos2)
 #   W50_SELL_ITEM     name of the item the seller sells (default Bone Chips)
@@ -98,17 +98,17 @@ render() {
 unfilled() { grep -o '@[A-Z_]*@' | sort -u; }
 
 # char_tables SCHEMA_H: "table<TAB>column" for each of DatabaseSchema::GetCharacterTables(), with the character's
-# column where the list names another one: character_corpses.id is the corpse's and instance_list_player.id the
+# column where the list names another one: corpses.id is the corpse's and instance_list_player.id the
 # instance's (both have the character in charid), so those two are mapped to charid. guilds.id (the guild's) and
-# character_parcels_containers.id (the container's) have no character column and are left out; cleanup_sql removes
+# parcel_contents.id (the container's) have no character column and are left out; cleanup_sql removes
 # the containers by their parcel. upstream's DeleteCharacter deletes by the listed column, which is why cleanup does not
 # call it.
 char_tables() {
 	awk '/GetCharacterTables\(\)/ { f = 1 } f && /^\t*};/ { exit } f' "$1" |
 		sed -n 's/.*{"\([a-z0-9_]*\)", *"\([A-Za-z0-9_]*\)"}.*/\1\t\2/p' |
 		awk -F'\t' -v OFS='\t' '
-			$1 == "guilds" || $1 == "character_parcels_containers" { next }
-			($1 == "character_corpses" || $1 == "instance_list_player") && $2 == "id" { $2 = "charid" }
+			$1 == "guilds" || $1 == "parcel_contents" { next }
+			($1 == "corpses" || $1 == "instance_list_player") && $2 == "id" { $2 = "charid" }
 			{ print }'
 }
 # id_suspects COLUMNS_TSV TABLES_TSV: the tables of TABLES_TSV deleted by `id` that also have a character column
@@ -121,8 +121,8 @@ id_suspects() {
 # what Database::DeleteCharacter deletes besides GetCharacterTables (common/database.cpp), and the rows of the
 # scenario's groups, raids and bazaar that are keyed by character
 extra_char_tables() {
-	printf '%s\tcharacter_id\n' character_shroud_state character_shroud_stash_inventory character_shroud_stash_skills \
-		character_shroud_stash_aa character_shroud_bank character_shroud_unlocks shared_task_monster_assignments \
+	printf '%s\tcharacter_id\n' shroud_state shroud_stash_inventory shroud_stash_skills \
+		shroud_stash_aa shroud_bank shroud_unlocks shared_task_monster_assignments \
 		fellowship_member
 	printf 'raid_members\tcharid\nbuyer\tchar_id\n'
 }
@@ -143,7 +143,7 @@ resolve() {
 	return 1
 }
 
-# merchant_rows_key ROWS: "npcid slot zone_id instance_id<TAB>charges" lines of merchantlist_temp rows
+# merchant_rows_key ROWS: "npcid slot zone_id instance_id<TAB>charges" lines of merchant_resale_stock rows
 # ("npcid<TAB>slot<TAB>zone_id<TAB>instance_id<TAB>charges", as the query prints them, or the ';'-separated
 # "npcid/slot/zone_id/instance_id/charges" of the secrets file)
 merchant_rows_key() { tr ';/' '\n\t' | awk -F'\t' 'NF == 5 { print $1 " " $2 " " $3 " " $4 "\t" $5 }'; }
@@ -153,7 +153,7 @@ merchant_snapshot() {
 	s=$(awk -F'\t' 'NF == 5 { printf "%s%s/%s/%s/%s/%s", (n++ ? ";" : ""), $1, $2, $3, $4, $5 }')
 	echo "${s:-none}"
 }
-# merchant_diff_sql TABLE ITEM_ID BEFORE AFTER: the statements that undo what the test sale added to merchantlist_temp
+# merchant_diff_sql TABLE ITEM_ID BEFORE AFTER: the statements that undo what the test sale added to merchant_resale_stock
 # for ITEM_ID: a row that is new since prepare is deleted, a row whose charges grew is set back (BEFORE is the
 # secrets file's snapshot, AFTER the rows now, as the query prints them). Rows that were there and did not grow are
 # not touched, so stock other players sold before the run stays.
@@ -177,11 +177,11 @@ cleanup_sql() {
 	echo "START TRANSACTION;"
 	if [ -n "$cids" ]; then
 		# rows keyed by a row of a character table go first, while that row is still there
-		q=$(resolve "$cols" character_corpse_items corpse_id "$player" "$runtime") &&
-			g=$(resolve "$cols" character_corpses charid "$player" "$runtime") &&
+		q=$(resolve "$cols" corpse_items corpse_id "$player" "$runtime") &&
+			g=$(resolve "$cols" corpses charid "$player" "$runtime") &&
 			echo "DELETE FROM $q WHERE \`corpse_id\` IN (SELECT \`id\` FROM $g WHERE \`charid\` IN ($cids));"
-		q=$(resolve "$cols" character_parcels_containers parcels_id "$player" "$runtime") &&
-			g=$(resolve "$cols" character_parcels char_id "$player" "$runtime") &&
+		q=$(resolve "$cols" parcel_contents parcels_id "$player" "$runtime") &&
+			g=$(resolve "$cols" parcel_deliveries char_id "$player" "$runtime") &&
 			echo "DELETE FROM $q WHERE \`parcels_id\` IN (SELECT \`id\` FROM $g WHERE \`char_id\` IN ($cids));"
 		q=$(resolve "$cols" group_leaders gid "$player" "$runtime") && g=$(resolve "$cols" group_id character_id "$player" "$runtime") &&
 			echo "DELETE FROM $q WHERE \`gid\` IN (SELECT \`group_id\` FROM $g WHERE \`character_id\` IN ($cids));"
@@ -200,7 +200,7 @@ cleanup_sql() {
 	fi
 	[ -n "$names" ] && q=$(resolve "$cols" login_accounts account_name "$player") &&
 		echo "DELETE FROM $q WHERE \`account_name\` IN ($names) AND \`source_loginserver\` = 'local';"
-	[ -n "$item" ] && [ -n "$mbefore" ] && q=$(resolve "$cols" merchantlist_temp npcid "$runtime" "$player") &&
+	[ -n "$item" ] && [ -n "$mbefore" ] && q=$(resolve "$cols" merchant_resale_stock npcid "$runtime" "$player") &&
 		merchant_diff_sql "$q" "$item" "$mbefore" "$mafter"
 	if [ -n "$gid" ] && [ "$gmade" = 1 ]; then
 		q=$(resolve "$cols" guild_members guild_id "$player") && echo "DELETE FROM $q WHERE \`guild_id\` = $gid;"
@@ -328,14 +328,14 @@ chars() {
 		char=$(spec_char "$spec")
 		pass=${spec#*:}
 		pass=${pass%%:*}
-		n=$(val "SELECT COUNT(*) FROM character_data c JOIN account a ON a.id = c.account_id
+		n=$(val "SELECT COUNT(*) FROM characters c JOIN account a ON a.id = c.account_id
 			WHERE c.name = $(sq "$char") AND a.name = $(sq "$user") AND c.deleted_at IS NULL")
 		[ "$n" -gt 0 ] && { echo "$r: $char exists"; continue; }
-		n=$(val "SELECT COUNT(*) FROM character_data WHERE name = $(sq "$char")")
+		n=$(val "SELECT COUNT(*) FROM characters WHERE name = $(sq "$char")")
 		[ "$n" -gt 0 ] && die "a character named $char exists on another account (W50_CHAR_PREFIX)"
 		rc=0
 		timeout 180 "$probe" "$W50_HOST" "$user" "$pass" --create "$char" --char "$char" --seconds 8 >"$logs/$r.log" 2>&1 || rc=$?
-		n=$(val "SELECT COUNT(*) FROM character_data c JOIN account a ON a.id = c.account_id
+		n=$(val "SELECT COUNT(*) FROM characters c JOIN account a ON a.id = c.account_id
 			WHERE c.name = $(sq "$char") AND a.name = $(sq "$user") AND c.deleted_at IS NULL")
 		[ "$n" -gt 0 ] || die "$r: $char was not made (playprobe exit $rc, log $logs/$r.log)"
 		echo "$r: $char made (log $logs/$r.log)"
@@ -407,7 +407,7 @@ prepare() {
 	for r in $roles; do
 		v=$(role_var "$r")
 		[ -n "${!v:-}" ] || die "$v is not set: run accounts and chars first"
-		id=$(val "SELECT c.id FROM character_data c JOIN account a ON a.id = c.account_id
+		id=$(val "SELECT c.id FROM characters c JOIN account a ON a.id = c.account_id
 			WHERE c.name = $(sq "$(char_name "$r")") AND a.name = $(sq "$(acct_name "$r")") AND c.deleted_at IS NULL")
 		[ -n "$id" ] || die "no character $(char_name "$r") on account $(acct_name "$r"): run chars first"
 		printf -v "id_$r" '%s' "$id"
@@ -461,7 +461,7 @@ prepare() {
 		  AND COALESCE(se.content_flags, '') = '' AND COALESCE(se.content_flags_disabled, '') = ''
 		  AND (SELECT COUNT(*) FROM $(content)spawnentry o WHERE o.spawngroupID = s.spawngroupID) = 1
 		  AND NOT EXISTS (SELECT 1 FROM \`$runtime\`.spawn2_disabled d WHERE d.id = s.id AND d.disabled = 1)
-		  AND NOT EXISTS (SELECT 1 FROM $(content)merchantlist m WHERE m.merchantid = n.merchant_id AND m.item = $item_id)
+		  AND NOT EXISTS (SELECT 1 FROM $(content)merchant_stock m WHERE m.merchantid = n.merchant_id AND m.item = $item_id)
 		ORDER BY (nf.primaryfaction IS NOT NULL AND nf.primaryfaction > 0) DESC, n.id LIMIT 1") || die "merchant query failed"
 	[ -n "$merchant" ] || die "no merchant in $W50_SELL_ZONE that always stands at its spawn point, keeps sold items and" \
 		"does not stock $W50_SELL_ITEM (W50_SELL_ZONE, W50_SELL_ITEM)"
@@ -474,14 +474,14 @@ prepare() {
 VALUES ($id_seller, $sell_faction, 2000, 0);"
 	fi
 
-	# what merchantlist_temp holds of the item in that zone before the sale; cleanup undoes only the difference. A
+	# what merchant_resale_stock holds of the item in that zone before the sale; cleanup undoes only the difference. A
 	# second prepare (before cleanup) keeps the first snapshot, which predates every sale of the run.
 	if [ -n "${W50_SETUP_MERCHANT_BEFORE:-}" ]; then
 		[ "${W50_SETUP_SELL_ITEM_ID:-}" = "$item_id" ] && [ "${W50_SETUP_SELL_ZONE_ID:-}" = "$(echo "$sz" | cut -f1)" ] ||
 			die "the secrets file's merchant snapshot is for another item or zone: run cleanup first"
 	else
-		rows=$(sql "SELECT npcid, slot, zone_id, instance_id, charges FROM \`$runtime\`.merchantlist_temp
-			WHERE itemid = $item_id AND zone_id = $(echo "$sz" | cut -f1)") || die "merchantlist_temp query failed"
+		rows=$(sql "SELECT npcid, slot, zone_id, instance_id, charges FROM \`$runtime\`.merchant_resale_stock
+			WHERE itemid = $item_id AND zone_id = $(echo "$sz" | cut -f1)") || die "merchant_resale_stock query failed"
 		W50_SETUP_MERCHANT_BEFORE=$(echo "$rows" | merchant_snapshot)
 	fi
 	W50_SETUP_SELL_ZONE_ID=$(echo "$sz" | cut -f1)
@@ -536,7 +536,7 @@ check() {
 	for r in $roles; do
 		v=$(role_var "$r")
 		[ -n "${!v:-}" ] || { m "$v (secrets file): run accounts"; continue; }
-		id=$(val "SELECT c.id FROM character_data c JOIN account a ON a.id = c.account_id
+		id=$(val "SELECT c.id FROM characters c JOIN account a ON a.id = c.account_id
 			WHERE c.name = $(sq "$(char_name "$r")") AND a.name = $(sq "$(acct_name "$r")") AND c.deleted_at IS NULL")
 		[ -n "$id" ] || { m "character $(char_name "$r") on account $(acct_name "$r"): run chars"; continue; }
 		printf -v "id_$r" '%s' "$id"
@@ -546,9 +546,9 @@ check() {
 		n=$(val "SELECT status FROM account WHERE name = $(sq "$(acct_name "$r")")")
 		[ "${n:-0}" -ge 80 ] || m "$r is not a GM (status ${n:-?}): run prepare"
 	done
-	n=$(val "SELECT COUNT(DISTINCT zone_id) FROM character_data WHERE id IN ($id_leader, $id_member)")
+	n=$(val "SELECT COUNT(DISTINCT zone_id) FROM characters WHERE id IN ($id_leader, $id_member)")
 	[ "$n" = 2 ] || m "leader and member are in the same zone: run prepare"
-	n=$(val "SELECT COUNT(*) FROM character_data c JOIN $(content)zone z ON z.zoneidnumber = c.zone_id AND z.version = 0
+	n=$(val "SELECT COUNT(*) FROM characters c JOIN $(content)zone z ON z.zoneidnumber = c.zone_id AND z.version = 0
 		WHERE c.id = $id_trader AND z.short_name = 'bazaar'")
 	[ "$n" -gt 0 ] || m "the trader is not in the bazaar: run prepare"
 	n=$(val "SELECT COUNT(*) FROM inventory i JOIN $(content)items b ON b.id = i.item_id
@@ -587,7 +587,7 @@ cleanup() {
 	aids=$(csv "$aids")
 	cids=
 	if [ -n "$aids" ]; then
-		cids=$(sql "SELECT id FROM character_data WHERE account_id IN ($aids)") || die "character query failed"
+		cids=$(sql "SELECT id FROM characters WHERE account_id IN ($aids)") || die "character query failed"
 		cids=$(csv "$cids")
 	fi
 	player=$(val 'SELECT DATABASE()')
@@ -601,8 +601,8 @@ cleanup() {
 	[ -z "$suspects" ] || die "these tables of GetCharacterTables are deleted by id but have a character column, so their" \
 		"id may not be the character's: $(echo "$suspects" | tr '\n' ' ')(map them in char_tables)"
 	if [ -n "${W50_SETUP_SELL_ITEM_ID:-}" ] && [ -n "${W50_SETUP_SELL_ZONE_ID:-}" ] && [ -n "${W50_SETUP_MERCHANT_BEFORE:-}" ]; then
-		mafter=$(sql "SELECT npcid, slot, zone_id, instance_id, charges FROM \`$runtime\`.merchantlist_temp
-			WHERE itemid = $W50_SETUP_SELL_ITEM_ID AND zone_id = $W50_SETUP_SELL_ZONE_ID") || die "merchantlist_temp query failed"
+		mafter=$(sql "SELECT npcid, slot, zone_id, instance_id, charges FROM \`$runtime\`.merchant_resale_stock
+			WHERE itemid = $W50_SETUP_SELL_ITEM_ID AND zone_id = $W50_SETUP_SELL_ZONE_ID") || die "merchant_resale_stock query failed"
 	fi
 	text=$(cleanup_sql "$cols" "$player" "$runtime" "$cids" "$aids" "$(sq_list "${names[@]}")" \
 		"${W50_SETUP_SELL_ITEM_ID:-}" "${W50_SETUP_MERCHANT_BEFORE:-}" "$mafter" \
@@ -613,7 +613,7 @@ cleanup() {
 	fi
 	echo "$text" | db --batch >/dev/null || die "cleanup failed (nothing was changed: it is one transaction)"
 	echo "removed: characters [${cids:-none}], accounts [${aids:-none}], login accounts ${names[*]}," \
-		"the test sale's merchantlist_temp change (item ${W50_SETUP_SELL_ITEM_ID:-none})$([ "${W50_SETUP_GUILD_CREATED:-0}" = 1 ] && echo ", guild $W50_SETUP_GUILD_ID")"
+		"the test sale's merchant_resale_stock change (item ${W50_SETUP_SELL_ITEM_ID:-none})$([ "${W50_SETUP_GUILD_CREATED:-0}" = 1 ] && echo ", guild $W50_SETUP_GUILD_ID")"
 	rm -f "$secrets" && echo "deleted $secrets"
 }
 
@@ -647,10 +647,10 @@ self_test() {
 	ct=$(char_tables "$root/common/database_schema.h")
 	n=$(echo "$ct" | wc -l)
 	[ "$n" -ge 50 ] && echo "PASS $n character tables from database_schema.h" || { echo "FAIL only $n character tables"; failed=1; }
-	for x in character_data inventory trader guild_members data_buckets character_corpses zone_flags; do
+	for x in characters inventory trader guild_members data_buckets corpses zone_flags; do
 		echo "$ct" | grep -q "^$x"$'\t' && echo "PASS cleanup covers $x" || { echo "FAIL cleanup misses $x"; failed=1; }
 	done
-	t "character_corpses by its character" "$(echo "$ct" | grep $'^character_corpses\t' | cut -f2)" charid
+	t "corpses by its character" "$(echo "$ct" | grep $'^corpses\t' | cut -f2)" charid
 	t "instance_list_player by its character" "$(echo "$ct" | grep $'^instance_list_player\t' | cut -f2)" charid
 	t "zone_flags by its character" "$(echo "$ct" | grep $'^zone_flags\t' | cut -f2)" charID
 	# every table deleted by `id`: its repository has no other character column (else its id is another row's)
@@ -671,7 +671,7 @@ self_test() {
 	t "settle: probe just ended" "$(settle_left 1000 990 90000 60)" 140
 	t "settle: long ago" "$(settle_left 1000 500 90000 60)" 0
 
-	# merchantlist_temp: only what the sale added is undone
+	# merchant_resale_stock: only what the sale added is undone
 	t "snapshot none" "$(printf '' | merchant_snapshot)" none
 	t "snapshot" "$(printf '5\t3\t2\t0\t4\n6\t1\t2\t0\t1\n' | merchant_snapshot)" "5/3/2/0/4;6/1/2/0/1"
 	t "diff: a new row goes" "$(merchant_diff_sql T 13073 none "$(printf '5\t3\t2\t0\t1')")" \
@@ -680,8 +680,8 @@ self_test() {
 		'UPDATE T SET `charges` = 4 WHERE `npcid` = 5 AND `slot` = 3 AND `zone_id` = 2 AND `instance_id` = 0 AND `itemid` = 13073;'
 	t "diff: rows that did not grow stay" "$(merchant_diff_sql T 13073 "5/3/2/0/4" "$(printf '5\t3\t2\t0\t4')")" ""
 	t "diff: nothing after" "$(merchant_diff_sql T 13073 "5/3/2/0/4" "")" ""
-	echo "$ct" | grep -qE '^(guilds|character_parcels_containers)'$'\t' && { echo "FAIL a table keyed by its own id is in the list"; failed=1; } ||
-		echo "PASS guilds and character_parcels_containers left out"
+	echo "$ct" | grep -qE '^(guilds|parcel_contents)'$'\t' && { echo "FAIL a table keyed by its own id is in the list"; failed=1; } ||
+		echo "PASS guilds and parcel_contents left out"
 	for x in $(extra_char_tables | cut -f1 | grep -vE '^(fellowship_member|raid_members|buyer)$'); do
 		grep -q "\"$x\"" "$root/common/database.cpp" && echo "PASS DeleteCharacter deletes $x too" ||
 			{ echo "FAIL $x is no longer in Database::DeleteCharacter"; failed=1; }

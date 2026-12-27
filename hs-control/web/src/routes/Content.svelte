@@ -89,7 +89,7 @@
 							{:else if t.document}<span class="muted">documents (quest data editors, hsctl cs doc)</span>
 							{:else if !t.editable}<span class="badge">read-only</span> <span class="muted">{t.read_only_why ?? ''}</span>
 							{:else}<span class="muted">{t.columns.length} columns</span>{/if}
-							{#if t.name === 'spells_new'}<span class="badge warn" title="buffs already running keep the data they were cast with">affects running buffs</span>{/if}
+							{#if t.name === 'spells'}<span class="badge warn" title="buffs already running keep the data they were cast with">affects running buffs</span>{/if}
 						</td>
 					</tr>
 				{/each}

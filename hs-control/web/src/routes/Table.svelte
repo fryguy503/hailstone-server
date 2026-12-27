@@ -29,7 +29,7 @@
 	let disposed = false;
 	onDestroy(() => { disposed = true; });
 	// the page's first search comes from the URL; changed here after
-	const advanced = $derived(table === 'items' || table === 'spells_new');
+	const advanced = $derived(table === 'items' || table === 'spells');
 	let values = $state(untrack(() => searchValues(table, query.search)));
 	let q = $state(untrack(() => query.q ?? ''));
 	let zone = $state(untrack(() => query.zone ?? ''));
@@ -138,7 +138,7 @@
 	{#if table === 'npc_types' && can('content.read')}
 		<p><a href={href('/npc-search', { q })}>NPC search</a> · Filter by level, class, race and body type.</p>
 	{/if}
-	{#if table === 'merchantlist' && can('content.read')}
+	{#if table === 'merchant_stock' && can('content.read')}
 		<p><a href={href('/merchants', { id: filterColumn === 'merchantid' ? filterValue : undefined })}>Merchant lists</a> · Search inventory and linked NPCs.</p>
 	{/if}
 	{#if lootTables.includes(table) && can('content.read')}
@@ -240,7 +240,7 @@
 			<tr>
 				<th>Key</th>
 				{#if table === 'items'}<th>Slots</th><th>Classes</th><th>AC</th><th>HP</th><th>Damage / delay</th><th>Required / recommended level</th>
-				{:else if table === 'spells_new'}<th>Classes and levels</th><th>Mana</th><th>Effects</th>
+				{:else if table === 'spells'}<th>Classes and levels</th><th>Mana</th><th>Effects</th>
 				{:else if evolving}<th>Evolution ID</th><th>Level</th><th>Item name</th><th>Type</th><th>Goal</th>
 				{:else if bots}<th>List</th><th>Spell</th><th>Type</th><th>Levels</th><th>Priority</th>
 				{:else if table === 'npc_spells_entries'}<th>List</th><th>Spell</th><th>Levels</th>
@@ -263,7 +263,7 @@
 					{#if table === 'items'}
 						<td>{itemSlotNames(it)}</td><td>{itemClassNames(it)}</td><td>{it.ac ?? '—'}</td><td>{it.hp ?? '—'}</td>
 						<td>{it.damage ?? '—'} / {it.delay ?? '—'}</td><td>{it.reqlevel ?? '—'} / {it.reclevel ?? '—'}</td>
-					{:else if table === 'spells_new'}
+					{:else if table === 'spells'}
 						<td>{spellClassLevels(it)}</td><td>{it.mana ?? '—'}</td><td>{spellEffectNames(it)}</td>
 					{:else if evolving}
 						<td><a href={href('/content/' + evolutionTable, { item_evo_id: it.item_evo_id ?? '' })}>{it.item_evo_id}</a></td>
@@ -300,7 +300,7 @@
 					{#if t.zone_column}<td class="mono">{it.zone ?? ''}</td>{/if}
 				</tr>
 			{:else}
-				<tr><td colspan={table === 'items' ? 8 : table === 'spells_new' ? 5 : bots || evolving ? 7 : table === 'auras' ? 6 : table === 'npc_emotes' || table === 'tradeskill_recipe' ? 5 : table === 'tradeskill_recipe_entries' ? 4 : 3} class="muted">{loading ? 'Searching...' : 'No rows.'}</td></tr>
+				<tr><td colspan={table === 'items' ? 8 : table === 'spells' ? 5 : bots || evolving ? 7 : table === 'auras' ? 6 : table === 'npc_emotes' || table === 'tradeskill_recipe' ? 5 : table === 'tradeskill_recipe_entries' ? 4 : 3} class="muted">{loading ? 'Searching...' : 'No rows.'}</td></tr>
 			{/each}
 		</tbody>
 	</table>

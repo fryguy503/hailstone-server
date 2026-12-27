@@ -23,7 +23,7 @@ describe('content property search', () => {
 		]);
 	});
 	it('uses playable class levels and any effect slot, including effect zero', () => {
-		expect(buildConditions('spells_new', { spellClass: '12', levelMax: '50', effectid: '0', goodEffect: '1' })).toEqual({
+		expect(buildConditions('spells', { spellClass: '12', levelMax: '50', effectid: '0', goodEffect: '1' })).toEqual({
 			error: '', conditions: [
 				{ column: 'effectid', op: 'any_column', value: '0' },
 				{ column: 'goodEffect', op: 'ne', value: '0' },
@@ -31,21 +31,21 @@ describe('content property search', () => {
 				{ column: 'classes12', op: 'le', value: '50' },
 			],
 		});
-		expect(buildConditions('spells_new', { spellClass: '1' }).conditions[1].value).toBe('254');
+		expect(buildConditions('spells', { spellClass: '1' }).conditions[1].value).toBe('254');
 	});
 	it('rejects invalid choices, unsafe numbers and excessive comparisons', () => {
 		const invalid: Record<string, string>[] = [{ acMin: '0 OR 1=1' }, { classes: '65535' }, { stat: 'id', statMin: '2' }];
 		for (const values of invalid) {
 			expect(buildConditions('items', values).error).not.toBe('');
 		}
-		expect(buildConditions('spells_new', { levelMax: '50' }).error).not.toBe('');
-		expect(buildConditions('spells_new', { spellClass: '1', levelMax: '255' }).error).not.toBe('');
+		expect(buildConditions('spells', { levelMax: '50' }).error).not.toBe('');
+		expect(buildConditions('spells', { spellClass: '1', levelMax: '255' }).error).not.toBe('');
 		expect(buildConditions('items', Object.fromEntries(searchFields('items').slice(0, 9)
 			.map(field => [field.key, field.options ? Object.keys(field.options)[0] : '1']))).error).toContain('eight');
 	});
 	it('restores address state and keeps zero options', () => {
 		const values = { spellClass: '1', levelMax: '30', effectid: '0' };
-		expect(searchValues('spells_new', JSON.stringify({ ...values, unknown: '1' }))).toEqual(values);
+		expect(searchValues('spells', JSON.stringify({ ...values, unknown: '1' }))).toEqual(values);
 		expect(searchValues('items', '{')).toEqual({});
 	});
 	it('renders masks and spell levels and ignores blank effect slots', () => {

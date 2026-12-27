@@ -330,7 +330,7 @@ inline void OldItemLoop(const ItemsRepository::Items& e, const OldFlags& f, EQ::
 	item.ScriptFileID = e.scriptfileid;
 }
 
-// A spells_new row as LoadSpellRow read it: a NULL column reads as "".
+// A spells row as LoadSpellRow read it: a NULL column reads as "".
 struct OldRowFields {
 	const std::vector<const char*>& row;
 	const char* operator[](int i) const
@@ -859,7 +859,7 @@ private:
 
 	int m_build_failures = 0;
 
-	// A spells_new row of `columns` fields with distinct values; the string columns get text, and a few columns
+	// A spells row of `columns` fields with distinct values; the string columns get text, and a few columns
 	// are NULL.
 	static std::vector<std::string> SpellValues(int id, int columns)
 	{

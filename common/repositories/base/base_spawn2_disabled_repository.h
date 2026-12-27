@@ -114,7 +114,7 @@ public:
 
 	static Spawn2Disabled GetSpawn2Disabled(
 		const std::vector<Spawn2Disabled> &spawn2_disableds,
-		int spawn2_disabled_id
+		int64_t spawn2_disabled_id
 	)
 	{
 		for (auto &spawn2_disabled : spawn2_disableds) {
@@ -128,7 +128,7 @@ public:
 
 	static Spawn2Disabled FindOne(
 		Database& db,
-		int spawn2_disabled_id
+		int64_t spawn2_disabled_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -157,7 +157,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int spawn2_disabled_id
+		int64_t spawn2_disabled_id
 	)
 	{
 		auto results = db.QueryDatabase(

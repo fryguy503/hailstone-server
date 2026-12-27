@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
 
 int GetSpellColumns(SharedDatabase *db) {
 
-	const std::string query = "DESCRIBE spells_new";
+	const std::string query = "DESCRIBE spells";
 	auto results = db->QueryDatabase(query);
 	if(!results.Success()) {
         return 0;
@@ -136,7 +136,7 @@ void ImportSpells(SharedDatabase *db) {
 		return;
 	}
 
-	std::string query = "DELETE FROM spells_new";
+	std::string query = "DELETE FROM spells";
 	db->QueryDatabase(query);
 
 	int columns = GetSpellColumns(db);
@@ -157,7 +157,7 @@ void ImportSpells(SharedDatabase *db) {
 
 		std::string sql;
 		if(line_columns >= columns) {
-			sql = "INSERT INTO spells_new VALUES(";
+			sql = "INSERT INTO spells VALUES(";
 			for(int i = 0; i < columns; ++i) {
 				if(i != 0) {
 					sql += ", '";
@@ -177,7 +177,7 @@ void ImportSpells(SharedDatabase *db) {
 			sql += ");";
 		} else {
 			int i = 0;
-			sql = "INSERT INTO spells_new VALUES(";
+			sql = "INSERT INTO spells VALUES(";
 			for(; i < line_columns; ++i) {
 				if(i != 0) {
 					sql += ", '";

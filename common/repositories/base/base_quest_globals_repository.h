@@ -44,11 +44,6 @@ public:
 		int32_t     expdate;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("charid");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -120,66 +115,28 @@ public:
 		return e;
 	}
 
-	static QuestGlobals GetQuestGlobals(
-		const std::vector<QuestGlobals> &quest_globalss,
-		int quest_globals_id
-	)
+	static std::string KeyFilter(const QuestGlobals& key)
 	{
-		for (auto &quest_globals : quest_globalss) {
-			if (quest_globals.charid == quest_globals_id) {
-				return quest_globals;
-			}
-		}
+		return fmt::format("`charid` = {} AND `npcid` = {} AND `zoneid` = {} AND `name` = '{}'", key.charid, key.npcid, key.zoneid, Strings::Escape(key.name));
+	}
 
+	static QuestGlobals GetQuestGlobals(const std::vector<QuestGlobals>& rows, const QuestGlobals& key)
+	{
+		for (const auto& row : rows) {
+			if (row.charid == key.charid && row.npcid == key.npcid && row.zoneid == key.zoneid && row.name == key.name) return row;
+		}
 		return NewEntity();
 	}
 
-	static QuestGlobals FindOne(
-		Database& db,
-		int quest_globals_id
-	)
+	static QuestGlobals FindOne(Database& db, const QuestGlobals& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				quest_globals_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			QuestGlobals e{};
-
-			e.charid  = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.npcid   = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.zoneid  = row[2] ? static_cast<int32_t>(atoi(row[2])) : 0;
-			e.name    = row[3] ? row[3] : "";
-			e.value   = row[4] ? row[4] : "?";
-			e.expdate = row[5] ? static_cast<int32_t>(atoi(row[5])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int quest_globals_id
-	)
+	static int DeleteOne(Database& db, const QuestGlobals& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				quest_globals_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -191,20 +148,15 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.charid));
-		v.push_back(columns[1] + " = " + std::to_string(e.npcid));
-		v.push_back(columns[2] + " = " + std::to_string(e.zoneid));
-		v.push_back(columns[3] + " = '" + Strings::Escape(e.name) + "'");
 		v.push_back(columns[4] + " = '" + Strings::Escape(e.value) + "'");
 		v.push_back(columns[5] + " = " + std::to_string(e.expdate));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.charid
+				KeyFilter(e)
 			)
 		);
 
@@ -234,7 +186,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.charid = results.LastInsertedID();
 			return e;
 		}
 
@@ -358,19 +309,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

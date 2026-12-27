@@ -30,7 +30,7 @@ const char* const kCreateSql = R"(
 CREATE TABLE IF NOT EXISTS `hs_content_holds` (
   `name` varchar(32) NOT NULL COMMENT 'deploy: a deploy whose releases have different content layouts',
   `reason` varchar(255) NOT NULL DEFAULT '',
-  `deploy_id` bigint unsigned NOT NULL DEFAULT 0 COMMENT 'hs_deploys.id (player database)',
+  `deploy_id` bigint unsigned NOT NULL DEFAULT 0 COMMENT 'deployments.id (player database)',
   `since` datetime(3) NOT NULL,
   PRIMARY KEY (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -68,7 +68,7 @@
 							<td>{rank.cost || '—'}</td>
 							<td>
 								{#if Number(rank.spell) > 0}
-									<a href={href('/content/spells_new/row', { key: keyParam({ id: rank.spell }) })}>
+									<a href={href('/content/spells/row', { key: keyParam({ id: rank.spell }) })}>
 										#{rank.spell}
 									</a>
 								{:else}

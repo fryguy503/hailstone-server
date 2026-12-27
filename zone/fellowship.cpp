@@ -158,7 +158,7 @@ bool LoadMembers(uint32 fellowship_id, ZoneFellowship &f)
 		"SELECT m.`character_id`, m.`xp_sharing`, m.`xp_capped`, "
 		"cd.`name`, cd.`level`, cd.`class`, cd.`zone_id`, cd.`last_login` "
 		"FROM `fellowship_member` m "
-		"JOIN `character_data` cd ON cd.`id` = m.`character_id` "
+		"JOIN `characters` cd ON cd.`id` = m.`character_id` "
 		"WHERE m.`fellowship_id` = {} AND cd.`deleted_at` IS NULL ORDER BY m.`sort_order` ASC",
 		fellowship_id
 	));
@@ -478,7 +478,7 @@ void SendState(Client *c, const ZoneFellowship *f)
 			b[2496 + i] = m.xp_sharing ? 1 : 0;
 			b[2508 + i] = m.xp_capped ? 1 : 0;
 			// A member with no known zone is offline. A member in another zone cannot be told from a logged-out
-			// one here (character_data keeps the last zone), so only the zone-less case is flagged.
+			// one here (characters keeps the last zone), so only the zone-less case is flagged.
 			b[2520 + i] = m.zone_id == 0 ? 1 : 0;
 		}
 

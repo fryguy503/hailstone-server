@@ -10,7 +10,7 @@
 #   PLAYPROBE=<playprobe> EQ_GAME_DIR=<dir> utils/zone_state/smoke/zs_ai.sh HOST[:PORT] USER PASS CHAR
 #
 #   CHAR         a GM of status 255 (the quests use #zonestate, #rules setdb, #reload rules, #zoneshutdown, #zone)
-#   CONTENT_SQL  runs SQL on its stdin against the content database (quest_scripts, spawn2, spells_new). Never printed
+#   CONTENT_SQL  runs SQL on its stdin against the content database (quest_scripts, spawn2, spells). Never printed
 #   ZONE, OTHER  the zone under test and a second zone to shut it down from (default qeynos2, qeynos). ZONE must have
 #                spawn points and no player.lua of its own
 #   NPC_TYPE, BUFF, DEBUFF  the quest NPC's type, a max-hp buff and a snare (default: the lowest-level NPC type spawned

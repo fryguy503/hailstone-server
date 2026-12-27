@@ -22,7 +22,7 @@
 // - the release folders under <server>/releases and their release.json, the committed release (<server>/current)
 //   and the rollback one (<server>/state/previous-release);
 // - the cluster picture the plan reads (deploy_plan.h's Live) from GET processes' node tables and world's zone list;
-// - the tables hs_releases, hs_deploys and hs_deploy_steps (custom migration 20).
+// - the tables releases, deployments and deployment_steps (custom migration 20).
 //
 // D5-6a records plans and dry runs (state "planned", never active); D5-6b and D5-6c add the running phases on the same
 // tables.
@@ -74,11 +74,11 @@ std::vector<std::string> RunningReleases(const json& processes, const std::strin
 // not be read.
 bool ReadDbState(Database& db, Live& live, std::string& error);
 
-// hs_releases: the row for `name` made or its manifest refreshed (added_at kept), and its state.
+// releases: the row for `name` made or its manifest refreshed (added_at kept), and its state.
 bool SaveRelease(Database& db, const std::string& name, const json& manifest, const std::string& state, std::string& error);
 // verified_at = NOW(3) when ok, and verify_detail.
 bool MarkVerified(Database& db, const std::string& name, bool ok, const json& detail, std::string& error);
-// hs_releases rows: {release: {added_at, verified_at, verify_detail, state}}.
+// releases rows: {release: {added_at, verified_at, verify_detail, state}}.
 json ReleaseRows(Database& db);
 
 struct StepRecord {

@@ -15,7 +15,7 @@
 #include "common/hs_world_container.h"
 #include "common/item_data.h"
 #include "common/item_instance.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "common/zone_state/format.h"
 #include "common/zone_state/schema.h"
 #include "common/zone_state/zone_records.h"
@@ -26,8 +26,6 @@
 #include <map>
 #include <string>
 #include <vector>
-
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class WorldContainerTest : public Test::Suite {
 public:
@@ -330,7 +328,7 @@ private:
 			TEST_ASSERT_EQUALS(given.size(), 2u);
 		}
 		// every hand-back refused (a retired session, a poisoned character): the items stay in their slots and
-		// nothing changed, so Close leaves the object_contents rows alone
+		// nothing changed, so Close leaves the world_container_items rows alone
 		{
 			EQ::ItemInstance box(&forge);
 			box.PutItem(0, EQ::ItemInstance(&chips, 5));
@@ -368,19 +366,19 @@ private:
 	{
 		using namespace hs::world_container;
 		TEST_ASSERT_EQUALS(LastUsersSql({16001, 16002}), std::string("SELECT `parentid`, MAX(`hs_last_user`) FROM "
-			"`object_contents` WHERE `parentid` IN (16001, 16002) GROUP BY `parentid`"));
+			"`world_container_items` WHERE `parentid` IN (16001, 16002) GROUP BY `parentid`"));
 		TEST_ASSERT(LastUsersSql({}).empty());
 		TEST_ASSERT_EQUALS(StampSql(2, 16001, 684),
-			std::string("UPDATE `object_contents` SET `hs_last_user` = 684 WHERE `parentid` = 16001 AND `zoneid` = 2"));
+			std::string("UPDATE `world_container_items` SET `hs_last_user` = 684 WHERE `parentid` = 16001 AND `zoneid` = 2"));
 		TEST_ASSERT_EQUALS(LastUserSql(16001),
-			std::string("SELECT MAX(`hs_last_user`) FROM `object_contents` WHERE `parentid` = 16001"));
+			std::string("SELECT MAX(`hs_last_user`) FROM `world_container_items` WHERE `parentid` = 16001"));
 	}
 
 	void MigrationTest()
 	{
 		const ManifestEntry *e = nullptr;
 		int top = 0;
-		for (const auto &m : manifest_entries_custom) {
+		for (const auto &m : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, m.version);
 			if (m.description.find("object_contents_hs_last_user") != std::string::npos) {
 				e = &m;
@@ -391,7 +389,7 @@ private:
 			return;
 		}
 		TEST_ASSERT(e->version <= top); // later slices add entries above it (S5-13: 33)
-		TEST_ASSERT(e->version <= CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT(e->version <= LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT(e->phase == MigrationPhase::Expand);
 		TEST_ASSERT(!e->content_schema_update);
 		TEST_ASSERT_EQUALS(e->condition, std::string("empty"));

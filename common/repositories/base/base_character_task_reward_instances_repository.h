@@ -62,7 +62,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_task_reward_instances");
+		return std::string("task_reward_instances");
 	}
 
 	static std::string BaseSelect()
@@ -97,7 +97,7 @@ public:
 
 	static CharacterTaskRewardInstances GetCharacterTaskRewardInstances(
 		const std::vector<CharacterTaskRewardInstances> &character_task_reward_instancess,
-		int character_task_reward_instances_id
+		uint64_t character_task_reward_instances_id
 	)
 	{
 		for (auto &character_task_reward_instances : character_task_reward_instancess) {
@@ -111,7 +111,7 @@ public:
 
 	static CharacterTaskRewardInstances FindOne(
 		Database& db,
-		int character_task_reward_instances_id
+		uint64_t character_task_reward_instances_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -140,7 +140,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int character_task_reward_instances_id
+		uint64_t character_task_reward_instances_id
 	)
 	{
 		auto results = db.QueryDatabase(

@@ -53,11 +53,6 @@ public:
 		std::string content_flags_disabled;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("lootdrop_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -156,75 +151,28 @@ public:
 		return e;
 	}
 
-	static LootdropEntries GetLootdropEntries(
-		const std::vector<LootdropEntries> &lootdrop_entriess,
-		int lootdrop_entries_id
-	)
+	static std::string KeyFilter(const LootdropEntries& key)
 	{
-		for (auto &lootdrop_entries : lootdrop_entriess) {
-			if (lootdrop_entries.lootdrop_id == lootdrop_entries_id) {
-				return lootdrop_entries;
-			}
-		}
+		return fmt::format("`lootdrop_id` = {} AND `item_id` = {}", key.lootdrop_id, key.item_id);
+	}
 
+	static LootdropEntries GetLootdropEntries(const std::vector<LootdropEntries>& rows, const LootdropEntries& key)
+	{
+		for (const auto& row : rows) {
+			if (row.lootdrop_id == key.lootdrop_id && row.item_id == key.item_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static LootdropEntries FindOne(
-		Database& db,
-		int lootdrop_entries_id
-	)
+	static LootdropEntries FindOne(Database& db, const LootdropEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				lootdrop_entries_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			LootdropEntries e{};
-
-			e.lootdrop_id            = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.item_id                = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.item_charges           = row[2] ? static_cast<uint16_t>(strtoul(row[2], nullptr, 10)) : 1;
-			e.equip_item             = row[3] ? static_cast<uint8_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.chance                 = row[4] ? strtof(row[4], nullptr) : 1;
-			e.disabled_chance        = row[5] ? strtof(row[5], nullptr) : 0;
-			e.trivial_min_level      = row[6] ? static_cast<uint16_t>(strtoul(row[6], nullptr, 10)) : 0;
-			e.trivial_max_level      = row[7] ? static_cast<uint16_t>(strtoul(row[7], nullptr, 10)) : 0;
-			e.multiplier             = row[8] ? static_cast<uint8_t>(strtoul(row[8], nullptr, 10)) : 1;
-			e.npc_min_level          = row[9] ? static_cast<uint16_t>(strtoul(row[9], nullptr, 10)) : 0;
-			e.npc_max_level          = row[10] ? static_cast<uint16_t>(strtoul(row[10], nullptr, 10)) : 0;
-			e.min_expansion          = row[11] ? static_cast<int8_t>(atoi(row[11])) : -1;
-			e.max_expansion          = row[12] ? static_cast<int8_t>(atoi(row[12])) : -1;
-			e.content_flags          = row[13] ? row[13] : "";
-			e.content_flags_disabled = row[14] ? row[14] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int lootdrop_entries_id
-	)
+	static int DeleteOne(Database& db, const LootdropEntries& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				lootdrop_entries_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -236,8 +184,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.lootdrop_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.item_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.item_charges));
 		v.push_back(columns[3] + " = " + std::to_string(e.equip_item));
 		v.push_back(columns[4] + " = " + std::to_string(e.chance));
@@ -254,11 +200,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.lootdrop_id
+				KeyFilter(e)
 			)
 		);
 
@@ -297,7 +242,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.lootdrop_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -448,19 +392,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

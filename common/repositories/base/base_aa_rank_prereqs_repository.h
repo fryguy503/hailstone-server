@@ -41,11 +41,6 @@ public:
 		int32_t  points;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("rank_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -108,63 +103,28 @@ public:
 		return e;
 	}
 
-	static AaRankPrereqs GetAaRankPrereqs(
-		const std::vector<AaRankPrereqs> &aa_rank_prereqss,
-		int aa_rank_prereqs_id
-	)
+	static std::string KeyFilter(const AaRankPrereqs& key)
 	{
-		for (auto &aa_rank_prereqs : aa_rank_prereqss) {
-			if (aa_rank_prereqs.rank_id == aa_rank_prereqs_id) {
-				return aa_rank_prereqs;
-			}
-		}
+		return fmt::format("`rank_id` = {} AND `aa_id` = {}", key.rank_id, key.aa_id);
+	}
 
+	static AaRankPrereqs GetAaRankPrereqs(const std::vector<AaRankPrereqs>& rows, const AaRankPrereqs& key)
+	{
+		for (const auto& row : rows) {
+			if (row.rank_id == key.rank_id && row.aa_id == key.aa_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static AaRankPrereqs FindOne(
-		Database& db,
-		int aa_rank_prereqs_id
-	)
+	static AaRankPrereqs FindOne(Database& db, const AaRankPrereqs& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				aa_rank_prereqs_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			AaRankPrereqs e{};
-
-			e.rank_id = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.aa_id   = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.points  = row[2] ? static_cast<int32_t>(atoi(row[2])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int aa_rank_prereqs_id
-	)
+	static int DeleteOne(Database& db, const AaRankPrereqs& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				aa_rank_prereqs_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -176,17 +136,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.rank_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.aa_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.points));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.rank_id
+				KeyFilter(e)
 			)
 		);
 
@@ -213,7 +170,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.rank_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -328,19 +284,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

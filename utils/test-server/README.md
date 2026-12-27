@@ -1,5 +1,16 @@
 # Test host templates
 
+## Version 1 setup
+
+On a stock seed the first `hst-setup` prepares the runtime and stops before launching World.
+Use the [offline importer](../../docs/server/database-conversion.md) against the isolated
+test database with a dedicated migration account. The default Compose account is normally
+limited to the original schema. Keep the three new schemas absent during planning.
+Verify all four databases, grant the service accounts access to their tables and replace
+the migration credentials in the staged configuration. Install the two configuration
+files in the test runtime and rerun `hst-setup`. A control-only configuration stays
+free of Spire settings. Do not seed this process from the running stack.
+
 Copy this directory to a private `test-server` directory beside a dedicated
 `hailstone-server` checkout. Keep environment files, runtime data, keys and
 backups outside source control. The default templates use fixed game ports and

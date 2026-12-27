@@ -155,7 +155,7 @@ ids=()
 for ((i = 0; i < 2 * pairs; i++)); do
 	c=$(char_of "${specs[$i]}")
 	[[ $c =~ ^[A-Za-z]+$ ]] || { echo "line $((i + 1)) of BOTS_FILE: the character name must be letters only"; exit 2; }
-	id=$(sql "SELECT id FROM character_data WHERE name = '$c' AND deleted_at IS NULL")
+	id=$(sql "SELECT id FROM characters WHERE name = '$c' AND deleted_at IS NULL")
 	[[ $id =~ ^[0-9]+$ ]] || { echo "no character [$c] (or SQL cannot reach the player database)"; exit 2; }
 	ids+=("$id")
 done
@@ -201,7 +201,7 @@ item_counts() {
 coin_total() {
 	sql "SELECT SUM((platinum + platinum_bank + platinum_cursor) * 1000 + (gold + gold_bank + gold_cursor) * 100 +
 	     (silver + silver_bank + silver_cursor) * 10 + copper + copper_bank + copper_cursor)
-	     FROM character_currency WHERE id IN ($idlist)"
+	     FROM currency WHERE id IN ($idlist)"
 }
 dup_guids() {
 	sql "SELECT guid, COUNT(*) FROM inventory WHERE character_id IN ($idlist) AND guid <> 0 GROUP BY guid HAVING COUNT(*) > 1"
@@ -252,7 +252,7 @@ set_modes 2 2 && pass "Hailstorm:UnitMode 2 and Hailstorm:LeaseMode 2 set and re
 char_rows() { # $1: character ids
 	sql "SELECT character_id, slot_id, item_id, charges, guid FROM inventory WHERE character_id IN ($1)
 	     ORDER BY character_id, slot_id"
-	sql "SELECT * FROM character_currency WHERE id IN ($1) ORDER BY id"
+	sql "SELECT * FROM currency WHERE id IN ($1) ORDER BY id"
 }
 zombie_phase() {
 	local a=${specs[0]} b=${specs[1]} za=${ids[0]} zb=${ids[1]} row pid holder cont_t i

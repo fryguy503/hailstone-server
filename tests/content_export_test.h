@@ -259,7 +259,7 @@ private:
 	{
 		m.data["items"]["1001"] = {Row({{"id", "1001"}, {"Name", "Cloth Cap"}, {"lore", "line one\nline\ttwo \\ end"}, {"charmfile", std::nullopt}})};
 		m.data["items"]["20345"] = {Row({{"id", "20345"}, {"Name", "\\N"}, {"lore", ""}, {"charmfile", "x"}})};
-		m.data["spells_new"]["44994"] = {Row({{"id", "44994"}, {"name", "Test Spell"}})};
+		m.data["spells"]["44994"] = {Row({{"id", "44994"}, {"name", "Test Spell"}})};
 		m.data["skill_caps"]["1:0"] = {
 			Row({{"id", "10"}, {"class_id", "1"}, {"skill_id", "0"}, {"level", "1"}, {"cap", "5"}}),
 			Row({{"id", "11"}, {"class_id", "1"}, {"skill_id", "0"}, {"level", "2"}, {"cap", "10"}}),
@@ -346,7 +346,7 @@ private:
 		TEST_ASSERT_EQUALS(path_of("items", "1001"), std::string("items/0001/1001.txt"));
 		TEST_ASSERT_EQUALS(path_of("items", "7"), std::string("items/0000/7.txt"));
 		TEST_ASSERT_EQUALS(path_of("items", "1040000"), std::string("items/1040/1040000.txt"));
-		TEST_ASSERT_EQUALS(path_of("spells_new", "44994"), std::string("spells/44/44994.txt"));
+		TEST_ASSERT_EQUALS(path_of("spells", "44994"), std::string("spells/44/44994.txt"));
 		TEST_ASSERT_EQUALS(path_of("damageshieldtypes", "2001"), std::string("damageshieldtypes/2001.txt"));
 		TEST_ASSERT_EQUALS(path_of("aa_ability", "15"), std::string("aa_ability/15.txt"));
 		TEST_ASSERT_EQUALS(path_of("aa_ranks", "16"), std::string("aa_ranks/16.txt"));
@@ -430,7 +430,7 @@ private:
 		ImportReport imported;
 		TEST_ASSERT(RunImport(target, dir.Dir(), {}, "tester", imported, error));
 		TEST_ASSERT(target.data["items"] == source.data["items"]);
-		TEST_ASSERT(target.data["spells_new"] == source.data["spells_new"]);
+		TEST_ASSERT(target.data["spells"] == source.data["spells"]);
 		TEST_ASSERT(target.data["skill_caps"] == source.data["skill_caps"]);
 		TEST_ASSERT(target.data["zone"] == source.data["zone"]);
 		TEST_ASSERT(target.data["hs_client_policy"] == source.data["hs_client_policy"]);
@@ -459,8 +459,8 @@ private:
 		dir.Put("items/0005/5555.txt", "id = 5555\nName = New\n");
 		std::filesystem::remove(dir.path / "spells/44/44994.txt");
 		TEST_ASSERT(RunImport(target, dir.Dir(), {}, "tester", imported, error));
-		TEST_ASSERT(imported.tables["items"].added == 1 && imported.tables["spells_new"].removed == 1);
-		TEST_ASSERT(target.data["items"].count("5555") && !target.data["spells_new"].count("44994"));
+		TEST_ASSERT(imported.tables["items"].added == 1 && imported.tables["spells"].removed == 1);
+		TEST_ASSERT(target.data["items"].count("5555") && !target.data["spells"].count("44994"));
 
 		// every table's folder is there even when the table is empty (.gitkeep); a table whose folder the export does
 		// not have at all (a database without that table) is left as it is
@@ -530,13 +530,13 @@ private:
 		TEST_ASSERT(imported.tables["items"].changed == 1 && imported.tables["items"].removed == 1);
 		TEST_ASSERT(*FindHistoryValue(live.data["items"]["1001"][0], "Name") == std::string("Cap of Tests"));
 		TEST_ASSERT(!live.data["items"].count("20345"));
-		TEST_ASSERT(*FindHistoryValue(live.data["spells_new"]["44994"][0], "name") == std::string("Test Spell")); // not named
+		TEST_ASSERT(*FindHistoryValue(live.data["spells"]["44994"][0], "name") == std::string("Test Spell")); // not named
 		TEST_ASSERT(live.data["skill_caps"]["1:0"][1][4].second == std::string("12"));                            // kept
 		TEST_ASSERT(imported.keys.size() == 2);
 
 		// a folder path: every key under it (the broken zone file is outside it)
 		TEST_ASSERT(RunImport(live, dir.Dir(), {"spells"}, "tester", imported, error));
-		TEST_ASSERT(*FindHistoryValue(live.data["spells_new"]["44994"][0], "name") == std::string("Renamed"));
+		TEST_ASSERT(*FindHistoryValue(live.data["spells"]["44994"][0], "name") == std::string("Renamed"));
 		// the broken file in scope refuses
 		TEST_ASSERT(!RunImport(live, dir.Dir(), {"zone/2.txt"}, "tester", imported, error));
 

@@ -42,11 +42,6 @@ public:
 		uint32_t    instance_id;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -112,64 +107,28 @@ public:
 		return e;
 	}
 
-	static SpawnConditionValues GetSpawnConditionValues(
-		const std::vector<SpawnConditionValues> &spawn_condition_valuess,
-		int spawn_condition_values_id
-	)
+	static std::string KeyFilter(const SpawnConditionValues& key)
 	{
-		for (auto &spawn_condition_values : spawn_condition_valuess) {
-			if (spawn_condition_values.id == spawn_condition_values_id) {
-				return spawn_condition_values;
-			}
-		}
+		return fmt::format("`id` = {} AND `instance_id` = {} AND `zone` = '{}'", key.id, key.instance_id, Strings::Escape(key.zone));
+	}
 
+	static SpawnConditionValues GetSpawnConditionValues(const std::vector<SpawnConditionValues>& rows, const SpawnConditionValues& key)
+	{
+		for (const auto& row : rows) {
+			if (row.id == key.id && row.instance_id == key.instance_id && row.zone == key.zone) return row;
+		}
 		return NewEntity();
 	}
 
-	static SpawnConditionValues FindOne(
-		Database& db,
-		int spawn_condition_values_id
-	)
+	static SpawnConditionValues FindOne(Database& db, const SpawnConditionValues& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				spawn_condition_values_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			SpawnConditionValues e{};
-
-			e.id          = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.value       = row[1] ? static_cast<uint8_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.zone        = row[2] ? row[2] : "";
-			e.instance_id = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int spawn_condition_values_id
-	)
+	static int DeleteOne(Database& db, const SpawnConditionValues& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				spawn_condition_values_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -181,18 +140,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.id));
 		v.push_back(columns[1] + " = " + std::to_string(e.value));
-		v.push_back(columns[2] + " = '" + Strings::Escape(e.zone) + "'");
-		v.push_back(columns[3] + " = " + std::to_string(e.instance_id));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
+				KeyFilter(e)
 			)
 		);
 
@@ -220,7 +175,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -338,19 +292,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

@@ -40,11 +40,6 @@ public:
 		uint32_t template_id;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -104,87 +99,28 @@ public:
 		return e;
 	}
 
-	static AdventureTemplateEntry GetAdventureTemplateEntry(
-		const std::vector<AdventureTemplateEntry> &adventure_template_entrys,
-		int adventure_template_entry_id
-	)
+	static std::string KeyFilter(const AdventureTemplateEntry& key)
 	{
-		for (auto &adventure_template_entry : adventure_template_entrys) {
-			if (adventure_template_entry.id == adventure_template_entry_id) {
-				return adventure_template_entry;
-			}
-		}
+		return fmt::format("`id` = {} AND `template_id` = {}", key.id, key.template_id);
+	}
 
+	static AdventureTemplateEntry GetAdventureTemplateEntry(const std::vector<AdventureTemplateEntry>& rows, const AdventureTemplateEntry& key)
+	{
+		for (const auto& row : rows) {
+			if (row.id == key.id && row.template_id == key.template_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static AdventureTemplateEntry FindOne(
-		Database& db,
-		int adventure_template_entry_id
-	)
+	static AdventureTemplateEntry FindOne(Database& db, const AdventureTemplateEntry& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				adventure_template_entry_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			AdventureTemplateEntry e{};
-
-			e.id          = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.template_id = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int adventure_template_entry_id
-	)
+	static int DeleteOne(Database& db, const AdventureTemplateEntry& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				adventure_template_entry_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int UpdateOne(
-		Database& db,
-		const AdventureTemplateEntry &e
-	)
-	{
-		std::vector<std::string> v;
-
-		auto columns = Columns();
-
-		v.push_back(columns[0] + " = " + std::to_string(e.id));
-		v.push_back(columns[1] + " = " + std::to_string(e.template_id));
-
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
-				TableName(),
-				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static AdventureTemplateEntry InsertOne(
@@ -206,7 +142,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -318,19 +253,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

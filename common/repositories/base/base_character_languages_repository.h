@@ -41,11 +41,6 @@ public:
 		uint16_t value;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -76,7 +71,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_languages");
+		return std::string("languages");
 	}
 
 	static std::string BaseSelect()
@@ -108,63 +103,28 @@ public:
 		return e;
 	}
 
-	static CharacterLanguages GetCharacterLanguages(
-		const std::vector<CharacterLanguages> &character_languagess,
-		int character_languages_id
-	)
+	static std::string KeyFilter(const CharacterLanguages& key)
 	{
-		for (auto &character_languages : character_languagess) {
-			if (character_languages.id == character_languages_id) {
-				return character_languages;
-			}
-		}
+		return fmt::format("`id` = {} AND `lang_id` = {}", key.id, key.lang_id);
+	}
 
+	static CharacterLanguages GetCharacterLanguages(const std::vector<CharacterLanguages>& rows, const CharacterLanguages& key)
+	{
+		for (const auto& row : rows) {
+			if (row.id == key.id && row.lang_id == key.lang_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharacterLanguages FindOne(
-		Database& db,
-		int character_languages_id
-	)
+	static CharacterLanguages FindOne(Database& db, const CharacterLanguages& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				character_languages_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharacterLanguages e{};
-
-			e.id      = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.lang_id = row[1] ? static_cast<uint16_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.value   = row[2] ? static_cast<uint16_t>(strtoul(row[2], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int character_languages_id
-	)
+	static int DeleteOne(Database& db, const CharacterLanguages& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				character_languages_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -176,16 +136,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[1] + " = " + std::to_string(e.lang_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.value));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.id
+				KeyFilter(e)
 			)
 		);
 
@@ -212,7 +170,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.id = results.LastInsertedID();
 			return e;
 		}
 
@@ -327,19 +284,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

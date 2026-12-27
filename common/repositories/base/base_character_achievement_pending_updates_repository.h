@@ -95,7 +95,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_achievement_pending_updates");
+		return std::string("achievement_pending_updates");
 	}
 
 	static std::string BaseSelect()
@@ -141,7 +141,7 @@ public:
 
 	static CharacterAchievementPendingUpdates GetCharacterAchievementPendingUpdates(
 		const std::vector<CharacterAchievementPendingUpdates> &character_achievement_pending_updatess,
-		int character_achievement_pending_updates_id
+		uint64_t character_achievement_pending_updates_id
 	)
 	{
 		for (auto &character_achievement_pending_updates : character_achievement_pending_updatess) {
@@ -155,7 +155,7 @@ public:
 
 	static CharacterAchievementPendingUpdates FindOne(
 		Database& db,
-		int character_achievement_pending_updates_id
+		uint64_t character_achievement_pending_updates_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -195,7 +195,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int character_achievement_pending_updates_id
+		uint64_t character_achievement_pending_updates_id
 	)
 	{
 		auto results = db.QueryDatabase(

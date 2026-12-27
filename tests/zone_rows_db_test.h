@@ -133,14 +133,14 @@ inline void TestZoneRows(DBcore& db)
 	sql("ALTER TABLE object ADD type INT");
 	install("object",{"id","zoneid","version","type"},{"id"});
 	sql("INSERT INTO object VALUES(1,10,1,17)");
-	sql("CREATE TEMPORARY TABLE object_contents(zoneid INT,parentid INT,bagidx INT)");
-	sql("INSERT INTO object_contents VALUES(10,1,0)");
+	sql("CREATE TEMPORARY TABLE world_container_items(zoneid INT,parentid INT,bagidx INT)");
+	sql("INSERT INTO world_container_items VALUES(10,1,0)");
 	const RowValues object_before{{"id","1"},{"zoneid","10"},{"type","17"}};
 	Check(!placement_row("object",{{"id","1"}},Op::Delete,object_before).errors.empty(),"container with items cannot be deleted");
 	Check(!placement_row("object",{{"id","1"}},Op::Update,object_before).errors.empty(),"container with items cannot be changed");
-	sql("DELETE FROM object_contents");
+	sql("DELETE FROM world_container_items");
 	Check(placement_row("object",{{"id","1"}},Op::Delete,object_before).errors.empty(),"empty container may be deleted");
-	sql("DROP TEMPORARY TABLE object_contents");
+	sql("DROP TEMPORARY TABLE world_container_items");
 	sql("CREATE TEMPORARY TABLE pets_equipmentset(set_id INT PRIMARY KEY,nested_set INT)");
 	sql("CREATE TEMPORARY TABLE pets(id INT PRIMARY KEY,equipmentset INT)");
 	install("pets_equipmentset",{"set_id","nested_set"},{"set_id"});

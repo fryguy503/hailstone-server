@@ -8,10 +8,9 @@
 //            them)
 //   Logs     player events, petitions, bug reports (losing it loses history only)
 //
-// Today the four are schemas on one MariaDB server, reached through one connection, so a query may join tables of
-// different roles and a transaction may span them. A runtime or logs table is named in SQL through Table(), which
-// gives "`<schema>`.`<table>`" once the server is split (eqemu_config.json server.database.runtime_schema and
-// logs_schema) and the bare name before. `world database:split` moves the tables.
+// Version 1 uses four schemas on one MariaDB server. Character and Content have separate default
+// connections. A single connection can join or transact across roles through qualified SQL.
+// utils/db/hs_layout.py imports a stopped restore and stages the matching configuration.
 
 #include <string>
 #include <string_view>
@@ -27,12 +26,16 @@ const char* RoleName(Role role);
 
 // The tables of a role that move to their own schema (Runtime, Logs); empty for Player and Content.
 const std::vector<std::string>& RoleTables(Role role);
+// External history follows the Logs role without acquiring game account privileges.
+const std::vector<std::string>& ExternalLogs();
 
 // Where each role's tables live: an empty schema is the player schema (not split).
-void Configure(std::string runtime_schema, std::string logs_schema, bool compact_names = false);
+void Configure(std::string runtime_schema, std::string logs_schema, bool compact_names = false,
+               std::string character_schema = {}, std::string content_schema = {});
+bool V1Configured();
 
 // Catalog queries and operations that require a real base table must use its physical name.
-// Existing SQL, migrations on unsplit restores, and API identifiers retain their logical names.
+// Accept a historical identifier at the import boundary. Native repositories use physical names.
 std::string PhysicalName(std::string_view logical);
 const std::string& Schema(Role role);
 bool Split();
@@ -40,10 +43,8 @@ bool Split();
 // A table's name for SQL: schema-qualified when its role has its own schema, else the bare name.
 std::string Table(std::string_view table);
 
-// Rewrites `sql` for a split server: each bare name of a runtime or logs table (bare or in backticks, not inside a
-// string literal or comment, not part of a dotted name) becomes `schema`.`table`. "instance_list.zone" stays as it
-// is: MariaDB resolves a column by the table's own name. False, and `out` untouched, when nothing changed. Every
-// query passes here (DBcore, prepared statements), so raw SQL and quest SQL need no change.
-bool QualifyTables(std::string_view sql, std::string& out);
+// Route known table operands on the selected connection. Field names, quoted data and explicit schemas
+// stay intact. Qualify complex SQL and metadata queries explicitly. False leaves out unchanged.
+bool QualifyTables(std::string_view sql, std::string& out, std::string_view connection = {});
 
 } // namespace hs::db

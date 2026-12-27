@@ -1359,7 +1359,7 @@ void ZoneAccess::MakeHeldCompanions(Client *c, const HeldPlayer &held, const Arr
 		cplan.mercs = std::move(mercs);
 	}
 
-	// The owner's pet: the one the zone-in remade (character_pet_info), else made as MakePoweredPet makes it.
+	// The owner's pet: the one the zone-in remade (pet_info), else made as MakePoweredPet makes it.
 	struct PetPlace {
 		NPC              *npc = nullptr;
 		uint64            uid = 0;

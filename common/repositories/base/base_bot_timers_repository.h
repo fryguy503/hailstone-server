@@ -47,11 +47,6 @@ public:
 		uint32_t item_id;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("bot_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -132,69 +127,28 @@ public:
 		return e;
 	}
 
-	static BotTimers GetBotTimers(
-		const std::vector<BotTimers> &bot_timerss,
-		int bot_timers_id
-	)
+	static std::string KeyFilter(const BotTimers& key)
 	{
-		for (auto &bot_timers : bot_timerss) {
-			if (bot_timers.bot_id == bot_timers_id) {
-				return bot_timers;
-			}
-		}
+		return fmt::format("`bot_id` = {} AND `timer_id` = {} AND `spell_id` = {} AND `item_id` = {}", key.bot_id, key.timer_id, key.spell_id, key.item_id);
+	}
 
+	static BotTimers GetBotTimers(const std::vector<BotTimers>& rows, const BotTimers& key)
+	{
+		for (const auto& row : rows) {
+			if (row.bot_id == key.bot_id && row.timer_id == key.timer_id && row.spell_id == key.spell_id && row.item_id == key.item_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static BotTimers FindOne(
-		Database& db,
-		int bot_timers_id
-	)
+	static BotTimers FindOne(Database& db, const BotTimers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				bot_timers_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			BotTimers e{};
-
-			e.bot_id      = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.timer_id    = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.timer_value = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.recast_time = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.is_spell    = row[4] ? static_cast<uint8_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.is_disc     = row[5] ? static_cast<uint8_t>(strtoul(row[5], nullptr, 10)) : 0;
-			e.spell_id    = row[6] ? static_cast<int32_t>(atoi(row[6])) : 0;
-			e.is_item     = row[7] ? static_cast<uint8_t>(strtoul(row[7], nullptr, 10)) : 0;
-			e.item_id     = row[8] ? static_cast<uint32_t>(strtoul(row[8], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int bot_timers_id
-	)
+	static int DeleteOne(Database& db, const BotTimers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				bot_timers_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -206,23 +160,18 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.bot_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.timer_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.timer_value));
 		v.push_back(columns[3] + " = " + std::to_string(e.recast_time));
 		v.push_back(columns[4] + " = " + std::to_string(e.is_spell));
 		v.push_back(columns[5] + " = " + std::to_string(e.is_disc));
-		v.push_back(columns[6] + " = " + std::to_string(e.spell_id));
 		v.push_back(columns[7] + " = " + std::to_string(e.is_item));
-		v.push_back(columns[8] + " = " + std::to_string(e.item_id));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.bot_id
+				KeyFilter(e)
 			)
 		);
 
@@ -255,7 +204,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.bot_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -388,19 +336,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

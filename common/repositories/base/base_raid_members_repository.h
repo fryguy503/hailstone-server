@@ -154,7 +154,7 @@ public:
 
 	static RaidMembers GetRaidMembers(
 		const std::vector<RaidMembers> &raid_memberss,
-		int raid_members_id
+		uint64_t raid_members_id
 	)
 	{
 		for (auto &raid_members : raid_memberss) {
@@ -168,7 +168,7 @@ public:
 
 	static RaidMembers FindOne(
 		Database& db,
-		int raid_members_id
+		uint64_t raid_members_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -207,7 +207,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int raid_members_id
+		uint64_t raid_members_id
 	)
 	{
 		auto results = db.QueryDatabase(

@@ -27,7 +27,7 @@ After adding columns to moved tables, recreate the affected views with the new p
 
 The [C++ name registry](../../common/database/db_roles.cpp) supplies the same explicit mapping
 to the converter and native tools. The original SQL names stay available for older queries,
-Spire, quest scripts and dashboard routes. Use `SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'`
+Spire and quest scripts. Native repositories and dashboard routes use the new names. Use `SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'`
 to see the physical inventory. Column names such as `character_id` keep their existing meaning.
 
 | Original | Physical table | Reason |
@@ -40,18 +40,47 @@ to see the physical inventory. Column names such as `character_id` keep their ex
 | `character_tasks`, `character_achievements` | Character `task_progress`, `earned_achievements` | Keep authored task and achievement names available |
 | `character_inventory`, `inventory` | Character `legacy_inventory`, `inventory` | Both may be present. Never combine their rows implicitly |
 | `character_parcels`, `parcels` | Character `parcel_deliveries`, `parcels` | Disparate ownership and addressing |
+| `merchantlist`, `merchantlist_temp` | Content `merchant_stock`, Runtime `merchant_resale_stock` | Authored stock and items sold back by players have different lifetimes |
+| `object_contents`, `sharedbank` | Character `world_container_items`, `shared_bank` | Durable items with distinct owners |
+| `merc_inventory` | Content `merc_equipment_templates` | Equipment definitions by subtype and level |
 | `char_recipe_list` | Character `learned_recipes` | Tradeskill progression |
 
 The plan includes every installed rename. Unknown extensions retain their names. An occupied
 target or conflicting view stops the plan. Review the [table assessment](table-review.md)
 and [AA assessment](aa-table-review.md) before changing assignments or archiving any data.
 
-New conversions emit manifest format 2 and set `database.compact_names` in `hailstorm.json`.
-Leave this flag off on original installations. Use a matching World build. The flag controls
-native catalog checks, grants, selected write paths and named dumps. It does not rename tables.
-To replace a previous rehearsal, rerun conversion on a fresh monolithic restore. Format 1
-manifests remain verifiable. DDL for future versions must target the physical table and refresh
-affected views. Keep archived migrations on their original names for pre-conversion restores.
+## Version 1 and deployment history
+
+A fresh conversion writes manifest format 3 and sets `database.compact_names` in
+`hailstorm.json`. It requires four distinct schemas on one MariaDB server. The game,
+control service and World check the schema family and baseline receipt before startup.
+Changing the version integers alone cannot create this layout. For a previous rehearsal,
+start again from the monolithic backup. The verifier still accepts earlier manifests.
+
+The [archived import tracks](../../utils/db/legacy/versions.h) finish the old upgrade on
+the copy first. Only the explicit offline import command can select those manifests.
+The [baseline step](../../utils/db/hs_baseline.py) checks the conversion lock, version row,
+active deployments, publish hold, triggers and dependent foreign keys. It records counts
+and checksums in `legacy-control.json`. Keep the original dump for the full history.
+
+| Old table | Character base table | State at handoff |
+|---|---|---|
+| `db_version` | `db_version` | One `hailstone-v1` row with server and custom versions 1. Bots version 1 if installed, otherwise 0 |
+| `hs_migrations_applied` | `schema_migrations` | One applied custom expand receipt for version 1 |
+| `hs_releases` | `releases` | Empty |
+| `hs_deploys` | `deployments` | Empty |
+| `hs_deploy_steps` | `deployment_steps` | Empty |
+
+The four historical control names have no aliases. When present, the temporary
+`__pr5119_reward_id_map` and `__pr5119_reward_set_id_map` tables move out of the
+database. The converter verifies their column types and writes the original DDL and
+all integer rows to the private `legacy-reward-maps.json` before removing either table.
+Read the archive with a tool that preserves unsigned 64-bit integers. Historical
+achievement snapshots, backup records, audit events, accounts and game data stay intact.
+Register a new release before using deployment or rollback tooling. Old deployment IDs
+do not identify new runs. Start subsequent native migrations at version 2 in the active
+[manifest](../../common/database/database_update_manifest_custom.h). Use physical names
+and refresh any affected compatibility views. The v1 boot check does not replay historical SQL.
 
 ## Prepare a private rehearsal
 
@@ -96,10 +125,10 @@ py="$stage/venv/bin/python"
 `plan` uses a read-only session and never launches World. Inspect every table assignment, the
 version tracks, engine changes, proposed SQL, missing repository columns and blockers. Optional
 tables absent from the restore are excluded from column checks. A higher stock version can still
-lack columns expected by this fork. Never lower `db_version` or invent a migration history.
+lack columns expected by this fork. Leave the version reset to the converter.
 
 The optional private TSV lists every base table, estimated rows and allocated space, likely
-native references, disposition and possible overlapping indexes. Row estimates can be inaccurate.
+native references, disposition, possible overlapping indexes and matching generated repository headers. Row estimates can be inaccurate.
 The source scan matches literal SQL and repository names. It can miss generated queries, aliases,
 plugins and external clients or include incidental text. Neither an empty estimate nor a missing
 source match authorizes removal. Index hints are candidates to measure, never automatic drops.
@@ -135,13 +164,16 @@ restore with the expected ledger and no pending repairs. This skips native binar
 
 1. Preflight runs again. The converter checks the World version in a temporary private runtime,
    converts MyISAM tables to InnoDB and applies targeted repairs in strict SQL mode. The native
-   `world database:updates --phase all --skip-backup` uses the verified backup from preparation.
+   `world database:updates --phase all --skip-backup --import-legacy peq` uses the verified backup from preparation.
    It owns the migration ledger and moves legacy buckets after the schema is ready. The converter
    checks for residual runtime rows, missing columns and incomplete migration tracks. It also stops
    on missing source tables, changed counts in protected character tables or a changed total across
    the two bucket tables.
-2. The converter re-inventories tables after World, adds missing character history indexes to
-   `player_event_logs` and `inventory_snapshots` and records counts and extended checksums. A multi-table
+2. The converter seeds [Runtime spawn schedules](spawn-schedules.md) and rechecks the inventory.
+   It adds missing history indexes to `player_event_logs` and `inventory_snapshots`. It retires the
+   known duplicate index on `spawn2` only after checking its exact definition and foreign keys.
+   It resets control history, updates table names in content drafts and records counts and extended
+   checksums for the new baseline. A multi-table
    rename preserves base tables, keys and auto-increment values. The converter restores the reviewed
    triggers and creates compatibility views.
 3. It verifies table ownership, row counts, checksums, InnoDB engines, foreign key endpoints,
@@ -149,7 +181,7 @@ restore with the expected ledger and no pending repairs. This skips native binar
    These checks compare **after native migration** to **after the split**. Independently reconcile
    data changed by migrations against the original backup. The native `world database:engine-ddl`
    checks the split configuration before startup files are staged.
-4. Keep `before.json`, `before-split.json`, `manifest.json` and the private review with the backup.
+4. Keep `before.json`, `legacy-control.json`, `before-split.json`, `manifest.json` and the private review with the backup.
    `verify` is a read-only pre-start check. Expect checksums to change once writers start.
 
 ## Development startup and rollback
@@ -160,8 +192,10 @@ separate runtime. Use [the grants guide](hot-patch-ops.md) for audit and sealer 
 The management account needs `SHOW VIEW` on renamed Character views for repair checks. Confirm
 the Content reader can select both `spells_new` and `spells`, and cannot select `characters`.
 The game and control accounts need to read the static shroud definitions in Content through
-the Character views. Test character repair, AA loading, spell publication and shroud removal.
-Back up every schema explicitly. A named player dump alone cannot restore the converted server.
+qualified queries. Test character repair, AA loading, spell publication and shroud removal.
+The full v1 dump includes all four schemas in a single dump invocation. Use a backup
+account with access to every base table and view. Preserve grants, routines and events separately.
+Test a restore before cutover. A named player dump alone cannot restore the converted server.
 Account for legacy log tables and underlying view access. Confirm original definers can execute
 the procedures they call. Test grants as the actual service accounts.
 
@@ -179,6 +213,23 @@ or `content_split.py` on this layout. To roll back before opening to players, re
 untouched database, matching binaries and original configs. After accepting writes, reconcile
 those changes before reverting.
 
+## Repository coverage
+
+Run the metadata audit using the staged runtime before installing service accounts.
+
+```sh
+"$py" utils/scripts/generators/repository_schema.py "$stage/ready" --audit
+PYTHON="$py" perl utils/scripts/generators/repository-generator.pl "$stage/ready" spells base
+```
+
+The second command regenerates a source file. Review the diff before accepting it. The
+generator reads base tables for each role, skips views and keeps established C++ class names.
+Investigate key or column mismatches in `review`. Inspect `without_generated_header` for
+handwritten repositories, external tables and missing adapters before generating anything.
+Single-row operations on composite keys need every key part. Owner-wide operations need
+an explicit filter. Bot and mercenary enable commands require the relevant tables to be
+installed during import. Disabling either feature keeps all stored data.
+
 ## Regression tests and maintenance
 
 ```sh
@@ -192,6 +243,6 @@ Use a throwaway MariaDB instance. These tests create and drop random fixture sch
 the World subprocess. A native rehearsal is still required.
 
 Maintain the canonical role lists in `common/database/db_roles.cpp` and `common/database_schema.h`.
-Review the legacy log allowlist in `hs_layout.py` and add fixture coverage when importing new forks.
+Review `kExternalLogs` in the C++ role registry and add fixture coverage when importing new forks.
 Keep compatibility repairs in the two schema modules with regression tests. Ordinary Hailstone
 changes still go through the native migration runner.

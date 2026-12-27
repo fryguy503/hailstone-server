@@ -157,7 +157,7 @@ public:
 
 	static DataBuckets GetDataBuckets(
 		const std::vector<DataBuckets> &data_bucketss,
-		int data_buckets_id
+		uint64_t data_buckets_id
 	)
 	{
 		for (auto &data_buckets : data_bucketss) {
@@ -171,7 +171,7 @@ public:
 
 	static DataBuckets FindOne(
 		Database& db,
-		int data_buckets_id
+		uint64_t data_buckets_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -206,7 +206,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int data_buckets_id
+		uint64_t data_buckets_id
 	)
 	{
 		auto results = db.QueryDatabase(

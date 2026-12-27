@@ -20,7 +20,7 @@
 
 #include "common/database/database_update.h"
 #include "common/dbcore.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "common/eqemu_config.h"
 #include "common/hs_db_unit.h"
 #include "common/hs_zone_owner.h"
@@ -45,9 +45,6 @@
 #endif
 
 extern const EQEmuConfig* Config;
-// Defined in common/database/database_update.cpp (from database_update_manifest_custom.h).
-extern std::vector<ManifestEntry> manifest_entries_custom;
-
 namespace zone_owner_test {
 
 namespace zo = hs::zone_owner;
@@ -1086,7 +1083,7 @@ private:
 	{
 		const ManifestEntry* e   = nullptr;
 		int                  top = 0;
-		for (const auto& m : manifest_entries_custom) {
+		for (const auto& m : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, m.version);
 			if (m.description.find("hs_zone_owner") != std::string::npos) {
 				e = &m;
@@ -1096,7 +1093,7 @@ private:
 		if (!e) {
 			return;
 		}
-		TEST_ASSERT(e->version <= top && e->version <= CUSTOM_BINARY_DATABASE_VERSION && e->version >= 33);
+		TEST_ASSERT(e->version <= top && e->version <= LEGACY_CUSTOM_DATABASE_VERSION && e->version >= 33);
 		TEST_ASSERT(e->phase == MigrationPhase::Expand);
 		TEST_ASSERT(!e->content_schema_update);
 		TEST_ASSERT_EQUALS(e->condition, std::string("empty"));

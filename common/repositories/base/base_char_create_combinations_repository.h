@@ -44,11 +44,6 @@ public:
 		uint32_t expansions_req;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("race");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -120,66 +115,28 @@ public:
 		return e;
 	}
 
-	static CharCreateCombinations GetCharCreateCombinations(
-		const std::vector<CharCreateCombinations> &char_create_combinationss,
-		int char_create_combinations_id
-	)
+	static std::string KeyFilter(const CharCreateCombinations& key)
 	{
-		for (auto &char_create_combinations : char_create_combinationss) {
-			if (char_create_combinations.race == char_create_combinations_id) {
-				return char_create_combinations;
-			}
-		}
+		return fmt::format("`race` = {} AND `class` = {} AND `deity` = {} AND `start_zone` = {}", key.race, key.class_, key.deity, key.start_zone);
+	}
 
+	static CharCreateCombinations GetCharCreateCombinations(const std::vector<CharCreateCombinations>& rows, const CharCreateCombinations& key)
+	{
+		for (const auto& row : rows) {
+			if (row.race == key.race && row.class_ == key.class_ && row.deity == key.deity && row.start_zone == key.start_zone) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharCreateCombinations FindOne(
-		Database& db,
-		int char_create_combinations_id
-	)
+	static CharCreateCombinations FindOne(Database& db, const CharCreateCombinations& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				char_create_combinations_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharCreateCombinations e{};
-
-			e.allocation_id  = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.race           = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.class_         = row[2] ? static_cast<uint32_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.deity          = row[3] ? static_cast<uint32_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.start_zone     = row[4] ? static_cast<uint32_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.expansions_req = row[5] ? static_cast<uint32_t>(strtoul(row[5], nullptr, 10)) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int char_create_combinations_id
-	)
+	static int DeleteOne(Database& db, const CharCreateCombinations& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				char_create_combinations_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -192,19 +149,14 @@ public:
 		auto columns = Columns();
 
 		v.push_back(columns[0] + " = " + std::to_string(e.allocation_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.race));
-		v.push_back(columns[2] + " = " + std::to_string(e.class_));
-		v.push_back(columns[3] + " = " + std::to_string(e.deity));
-		v.push_back(columns[4] + " = " + std::to_string(e.start_zone));
 		v.push_back(columns[5] + " = " + std::to_string(e.expansions_req));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.race
+				KeyFilter(e)
 			)
 		);
 
@@ -234,7 +186,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.race = results.LastInsertedID();
 			return e;
 		}
 
@@ -358,19 +309,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

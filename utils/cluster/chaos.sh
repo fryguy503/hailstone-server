@@ -38,9 +38,9 @@ eventually() {
     return 1
 }
 snapshot() {
-    sql "SELECT i.character_id,i.slot_id,i.item_id,i.charges FROM inventory i JOIN character_data c ON c.id=i.character_id
+    sql "SELECT i.character_id,i.slot_id,i.item_id,i.charges FROM inventory i JOIN characters c ON c.id=i.character_id
          WHERE c.name REGEXP '^(Sevqa[a-j]|Eight[ab])rin$' ORDER BY 1,2,3,4;
-         SELECT m.* FROM character_currency m JOIN character_data c ON c.id=m.id
+         SELECT m.* FROM currency m JOIN characters c ON c.id=m.id
          WHERE c.name REGEXP '^(Sevqa[a-j]|Eight[ab])rin$' ORDER BY m.id"
 }
 restore() {

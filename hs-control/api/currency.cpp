@@ -59,7 +59,7 @@ http::Response CurrencyAccount(WorkerContext& ctx, const json& input)
 	if (!item.Success()) return Unavailable();
 	if (item.RowCount() != 1 || !item.begin()[0]) return Conflict();
 	auto result = ctx.db.QueryDatabase(fmt::format(
-		"SELECT c.id,c.name,COALESCE(b.amount,0) FROM character_data c LEFT JOIN character_alt_currency b "
+		"SELECT c.id,c.name,COALESCE(b.amount,0) FROM characters c LEFT JOIN alt_currency b "
 		"ON b.char_id=c.id AND b.currency_id={} WHERE c.deleted_at IS NULL AND {} LIMIT 2", currency, filter));
 	if (!result.Success()) return Unavailable();
 	if (!result.RowCount()) return Response::Error(404, "missing", "Active character not found.");
@@ -116,13 +116,13 @@ http::Response QueueCurrency(WorkerContext& ctx, const json& input, hs::audit::E
 		db.TransactionRollbackStrict();
 		return response;
 	};
-	if (!Transactional(db, "hs_currency_adjustments") || !Transactional(db, "character_data") ||
-	    !Transactional(db, "character_alt_currency")) return abort(Unavailable());
+	if (!Transactional(db, "hs_currency_adjustments") || !Transactional(db, "characters") ||
+	    !Transactional(db, "alt_currency")) return abort(Unavailable());
 
 	// Serialize enqueues per character. A retry can arrive after delivery,
 	// so check the durable receipt before comparing the current balance.
 	auto owner = db.QueryDatabase(fmt::format(
-		"SELECT name,account_id FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", id), false);
+		"SELECT name,account_id FROM characters WHERE id={} AND deleted_at IS NULL FOR UPDATE", id), false);
 	if (!owner.Success()) return abort(Unavailable());
 	auto receipt = db.QueryDatabase(fmt::format(
 		"SELECT id,{},actor_id,character_id,character_name,currency_id,item_id,operation,amount,expected,reason "
@@ -146,7 +146,7 @@ http::Response QueueCurrency(WorkerContext& ctx, const json& input, hs::audit::E
 	if (!pending.Success()) return abort(Unavailable());
 	if (pending.RowCount()) return abort(Conflict());
 	auto balance = db.QueryDatabase(fmt::format(
-		"SELECT amount FROM character_alt_currency WHERE char_id={} AND currency_id={} FOR UPDATE", id, currency), false);
+		"SELECT amount FROM alt_currency WHERE char_id={} AND currency_id={} FOR UPDATE", id, currency), false);
 	if (!balance.Success()) return abort(Unavailable());
 	if (balance.RowCount() > 1 || (balance.RowCount() ? !balance.begin()[0] || balance.begin()[0] != field("expected") : expected != 0))
 		return abort(Conflict());

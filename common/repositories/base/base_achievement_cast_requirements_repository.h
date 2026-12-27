@@ -24,11 +24,6 @@ public:
 		uint8_t  requires_completed;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("restriction_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -91,63 +86,28 @@ public:
 		return e;
 	}
 
-	static AchievementCastRequirements GetAchievementCastRequirements(
-		const std::vector<AchievementCastRequirements> &achievement_cast_requirementss,
-		int achievement_cast_requirements_id
-	)
+	static std::string KeyFilter(const AchievementCastRequirements& key)
 	{
-		for (auto &achievement_cast_requirements : achievement_cast_requirementss) {
-			if (achievement_cast_requirements.restriction_id == achievement_cast_requirements_id) {
-				return achievement_cast_requirements;
-			}
-		}
+		return fmt::format("`restriction_id` = {} AND `achievement_id` = {}", key.restriction_id, key.achievement_id);
+	}
 
+	static AchievementCastRequirements GetAchievementCastRequirements(const std::vector<AchievementCastRequirements>& rows, const AchievementCastRequirements& key)
+	{
+		for (const auto& row : rows) {
+			if (row.restriction_id == key.restriction_id && row.achievement_id == key.achievement_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static AchievementCastRequirements FindOne(
-		Database& db,
-		int achievement_cast_requirements_id
-	)
+	static AchievementCastRequirements FindOne(Database& db, const AchievementCastRequirements& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				achievement_cast_requirements_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			AchievementCastRequirements e{};
-
-			e.restriction_id     = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.achievement_id     = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.requires_completed = row[2] ? static_cast<uint8_t>(strtoul(row[2], nullptr, 10)) : 1;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int achievement_cast_requirements_id
-	)
+	static int DeleteOne(Database& db, const AchievementCastRequirements& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				achievement_cast_requirements_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -159,17 +119,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.restriction_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.achievement_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.requires_completed));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.restriction_id
+				KeyFilter(e)
 			)
 		);
 
@@ -196,7 +153,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.restriction_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -311,19 +267,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

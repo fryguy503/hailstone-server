@@ -225,7 +225,7 @@ bool GrantExp(Client *c, int64 exp, int64 aa_exp)
 void CorpseItemTaken(Corpse *corpse, Client *looter, uint32 item_id, int16 equip_slot, int32 charges)
 {
 	if (!corpse || !corpse->IsNPCCorpse()) {
-		return; // a player corpse's items are the player DB's (character_corpse_items), deleted in the same unit
+		return; // a player corpse's items are the player DB's (corpse_items), deleted in the same unit
 	}
 	ze::Effect e   = Base(ze::Kind::CorpseItemTaken);
 	e.entity_uid   = corpse->GetUid();
@@ -660,7 +660,7 @@ void ZoneAccess::ApplyEffects(const hs::zone_effects::RestorePlan &plan, std::ve
 void ZoneAccess::ReloadTempMerchant(uint32 merchant_id)
 {
 	auto results = database.QueryDatabase(fmt::format(
-		"SELECT `slot`, `charges`, `itemid` FROM `merchantlist_temp` WHERE `npcid` = {} AND `zone_id` = {} AND "
+		"SELECT `slot`, `charges`, `itemid` FROM `merchant_resale_stock` WHERE `npcid` = {} AND `zone_id` = {} AND "
 		"`instance_id` = {} ORDER BY `slot`",
 		merchant_id, zone->GetZoneID(), zone->GetInstanceID()));
 	if (!results.Success()) {

@@ -1,7 +1,7 @@
 """Compare private bot spell snapshots offline. Keep both files outside the checkout.
 
 Beta has lists (all npc_spells), entries (all bot_spells_entries) and
-names (spells_new id, name, mana and recast_time). HS Control has directory
+names (spells id, name, mana and recast_time). HS Control has directory
 (GET bot-spell-lists) and entries (concatenated items from every page of
 GET content/bot_spells_entries, in ID order).
 """

@@ -126,7 +126,7 @@ public:
 
 	static PlayerEventKilledRaidNpc GetPlayerEventKilledRaidNpc(
 		const std::vector<PlayerEventKilledRaidNpc> &player_event_killed_raid_npcs,
-		int player_event_killed_raid_npc_id
+		uint64_t player_event_killed_raid_npc_id
 	)
 	{
 		for (auto &player_event_killed_raid_npc : player_event_killed_raid_npcs) {
@@ -140,7 +140,7 @@ public:
 
 	static PlayerEventKilledRaidNpc FindOne(
 		Database& db,
-		int player_event_killed_raid_npc_id
+		uint64_t player_event_killed_raid_npc_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -172,7 +172,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_killed_raid_npc_id
+		uint64_t player_event_killed_raid_npc_id
 	)
 	{
 		auto results = db.QueryDatabase(

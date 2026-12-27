@@ -22,7 +22,7 @@ struct Lookup {
 
 constexpr Lookup item{"items", "item", "name"};
 constexpr Lookup achievement{"achievements", "achievement", "name"};
-constexpr Lookup spell{"spells_new", "spell", "spellName"};
+constexpr Lookup spell{"spells", "spell", "spellName"};
 constexpr const char* mercenaryFields =
 	"m.MercID AS id,m.Slot AS slot,m.Name AS mercenary,m.TemplateID AS template,m.IsSuspended AS suspended,"
 	"m.SuspendedTime AS suspendedTime,m.TimerRemaining AS timer,m.StanceID AS stance,m.HP AS hp,m.Mana AS mana,"
@@ -41,7 +41,7 @@ std::optional<View> SelectView(const std::string& mode)
 {
 	if (mode == "currency") return View{
 		"v.currency_id AS currency,v.amount AS amount",
-		"character_alt_currency v ON v.char_id=c.selected_id", "currency"};
+		"alt_currency v ON v.char_id=c.selected_id", "currency"};
 	if (mode == "inventory") return View{
 		"v.slot_id AS slot,v.item_id AS item,v.charges,"
 		"CONCAT_WS(',',COALESCE(v.augment_one,0),COALESCE(v.augment_two,0),COALESCE(v.augment_three,0),"
@@ -60,10 +60,10 @@ std::optional<View> SelectView(const std::string& mode)
 		"COALESCE(v.aug_slot_4,0),COALESCE(v.aug_slot_5,0),COALESCE(v.aug_slot_6,0)) AS augments";
 	if (mode == "parcels") return View{
 		"v.id AS id,v.slot_id AS slot,v.item_id AS item,v.quantity,UNIX_TIMESTAMP(v.sent_date) AS sent," + augments,
-		"character_parcels v ON v.char_id=c.selected_id", "sent DESC,id DESC", &item};
+		"parcel_deliveries v ON v.char_id=c.selected_id", "sent DESC,id DESC", &item};
 	if (mode == "contents") return View{
 		"v.parcels_id AS parcel,v.slot_id AS slot,v.item_id AS item,v.quantity," + augments,
-		"character_parcels p ON p.char_id=c.selected_id JOIN character_parcels_containers v ON v.parcels_id=p.id", "parcel DESC,slot,item,quantity,augments", &item};
+		"parcel_deliveries p ON p.char_id=c.selected_id JOIN parcel_contents v ON v.parcels_id=p.id", "parcel DESC,slot,item,quantity,augments", &item};
 	if (mode == "mail") return View{
 		"v.msgid AS id,v.`timestamp` AS `time`,v.status", "mail v ON v.charid=c.selected_id", "`time` DESC,id DESC"};
 	// Keep the character's recorded version and delivery state even when the
@@ -71,24 +71,24 @@ std::optional<View> SelectView(const std::string& mode)
 	const std::string owner = " v ON v.character_id=c.selected_id";
 	if (mode == "completed") return View{
 		"v.achievement_id AS achievement,v.`version`,v.completed_at AS completed",
-		"character_achievements" + owner, "completed DESC,achievement", &achievement};
+		"earned_achievements" + owner, "completed DESC,achievement", &achievement};
 	if (mode == "progress") return View{
 		"v.achievement_id AS achievement,v.`version`,v.component_type AS `type`,v.component_sequence AS `sequence`,"
 		"v.component_id AS component,v.current_count AS `count`,v.completed,v.updated_at AS updated",
-		"character_achievement_progress" + owner, "achievement,`type`,`sequence`,component", &achievement};
+		"achievement_progress" + owner, "achievement,`type`,`sequence`,component", &achievement};
 	if (mode == "rewards") return View{
 		"v.achievement_id AS achievement,v.reward_id AS reward,v.status,v.attempt_count AS attempts,"
 		"v.granted_at AS granted,v.last_attempt_at AS attempted",
-		"character_achievement_rewards" + owner, "attempted DESC,achievement,reward", &achievement};
+		"achievement_reward_claims" + owner, "attempted DESC,achievement,reward", &achievement};
 	if (mode == "selections") return View{
 		"v.achievement_id AS achievement,v.reward_set_id AS `set`,v.selected_option_id AS `option`,"
 		"v.status,v.attempt_count AS attempts,v.claimed_at AS claimed,v.last_attempt_at AS attempted",
-		"character_achievement_reward_selections" + owner, "attempted DESC,achievement,`set`", &achievement};
+		"achievement_reward_selections" + owner, "attempted DESC,achievement,`set`", &achievement};
 	if (mode == "pending") return View{
 		"v.update_id AS id,v.achievement_id AS achievement,v.`version`,v.`operation`,v.component_type AS `type`,"
 		"v.component_id AS component,v.requested_value AS `value`,v.status,v.attempt_count AS attempts,"
 		"v.created_at AS created,v.last_attempt_at AS attempted",
-		"character_achievement_pending_updates" + owner, "id DESC", &achievement};
+		"achievement_pending_updates" + owner, "id DESC", &achievement};
 	if (mode == "mercs") return View{mercenaryFields,
 		"mercs m ON m.OwnerCharacterID=c.selected_id", "slot,id"};
 	if (mode == "merc-models") return View{
@@ -170,7 +170,7 @@ Response MercenaryDirectory(WorkerContext& ctx, const json& input)
 	auto result = ctx.db.QueryDatabase(fmt::format(
 		"WITH matching_mercs AS (SELECT {},m.OwnerCharacterID AS `owner`,IF(c.deleted_at IS NULL,c.name,NULL) AS ownerName,"
 		"CASE WHEN c.id IS NULL THEN 'missing' WHEN c.deleted_at IS NOT NULL THEN 'deleted' ELSE 'active' END AS ownerState "
-		"FROM mercs m LEFT JOIN character_data c ON c.id=m.OwnerCharacterID WHERE {}), "
+		"FROM mercs m LEFT JOIN characters c ON c.id=m.OwnerCharacterID WHERE {}), "
 		"visible AS (SELECT * FROM matching_mercs ORDER BY mercenary,id LIMIT 30 OFFSET {}) "
 		"SELECT t.n,v.*,(SELECT COUNT(*) FROM merc_buffs b WHERE b.MercId=v.id) AS buffs "
 		"FROM (SELECT COUNT(*) AS n FROM matching_mercs) t LEFT JOIN visible v ON 1=1 ORDER BY v.mercenary,v.id",
@@ -213,7 +213,7 @@ http::Response Storage(WorkerContext& ctx, const json& input)
 	// preserves identity for an empty page and refuses ambiguous selections.
 	const auto sql = fmt::format(
 		"WITH selected_character AS (SELECT COUNT(*) AS total,MIN(id) AS selected_id,MIN(name) AS name "
-		"FROM character_data WHERE deleted_at IS NULL AND {}), "
+		"FROM characters WHERE deleted_at IS NULL AND {}), "
 		"storage_rows AS (SELECT {} FROM selected_character c JOIN {} WHERE c.total=1 ORDER BY {} LIMIT 51 OFFSET {}) "
 		"SELECT c.total,c.selected_id AS character_id,c.name AS character_name,r.* FROM selected_character c "
 		"LEFT JOIN storage_rows r ON c.total=1 ORDER BY {}",
@@ -273,7 +273,7 @@ http::Response ReadCurrencyBalances(WorkerContext& ctx, const json& input)
 	auto result = ctx.db.QueryDatabase(fmt::format(
 		"WITH balances AS (SELECT b.char_id,b.amount,c.name,CASE WHEN c.id IS NULL THEN 'missing' "
 		"WHEN c.deleted_at IS NOT NULL THEN 'deleted' ELSE 'active' END AS owner_state,({}) AS hit "
-		"FROM character_alt_currency b LEFT JOIN character_data c ON c.id=b.char_id WHERE b.currency_id={}), "
+		"FROM alt_currency b LEFT JOIN characters c ON c.id=b.char_id WHERE b.currency_id={}), "
 		"totals AS (SELECT COUNT(*) AS n,COALESCE(SUM(amount),0) AS held,COALESCE(SUM(hit),0) AS hits FROM balances), "
 		"visible AS (SELECT * FROM balances WHERE hit ORDER BY amount DESC,char_id LIMIT 50 OFFSET {}) "
 		"SELECT t.n,t.held,t.hits,v.char_id,v.name,v.owner_state,v.amount FROM totals t LEFT JOIN visible v ON 1=1 "
@@ -314,7 +314,7 @@ http::Response CurrencyReplacement(WorkerContext& ctx, const json& input)
 	auto result = ctx.db.QueryDatabase(fmt::format(
 		"WITH pairs AS (SELECT s.char_id,s.amount AS src,t.amount AS dst,"
 		"CAST(s.amount AS UNSIGNED)+CAST(t.amount AS UNSIGNED) AS combined "
-		"FROM character_alt_currency s LEFT JOIN character_alt_currency t ON t.char_id=s.char_id AND t.currency_id={} "
+		"FROM alt_currency s LEFT JOIN alt_currency t ON t.char_id=s.char_id AND t.currency_id={} "
 		"WHERE s.currency_id={}), "
 		"summary AS (SELECT COUNT(*) AS n,COALESCE(SUM(src),0) AS held,COUNT(dst) AS collisions,"
 		"COUNT(CASE WHEN combined>4294967295 THEN 1 END) AS over_limit FROM pairs), "

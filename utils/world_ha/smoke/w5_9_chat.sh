@@ -28,7 +28,7 @@
 #   docker exec hailstorm-server /server/bin/hs-ucs-probe --self-test /src/utils/patches/mail_opcodes.conf   # SELFTEST PASS
 #
 # Writes to the player DB (put back on exit): the two characters' accounts get karma 100 for the run (UCS refuses
-# global-channel lines below level 8 with karma under 72), their character_data.mailkey is set to a key of this run
+# global-channel lines below level 8 with karma under 72), their characters.mailkey is set to a key of this run
 # (world writes a new one at their next login), and A's test mail to B is deleted.
 #
 # Environment: C (default hailstorm-server), DB_CONTAINER (hailstorm-db), TS (the test-server folder beside eqemu),
@@ -114,7 +114,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-char_row() { dbq "SELECT id, account_id FROM character_data WHERE name = '$1' AND deleted_at IS NULL"; }
+char_row() { dbq "SELECT id, account_id FROM characters WHERE name = '$1' AND deleted_at IS NULL"; }
 prepared=
 prepare() {
 	[ -n "$prepared" ] && return 0
@@ -137,7 +137,7 @@ set_keys() { # ip|plain
 	if [ "$1" = ip ]; then
 		pa=$(docker exec "$C" "$PROBE" --db-key 127.0.0.1 "$KEY_A") pb=$(docker exec "$C" "$PROBE" --db-key 127.0.0.1 "$KEY_B")
 	fi
-	dbq "UPDATE character_data SET mailkey = '$pa' WHERE id = $A_ID; UPDATE character_data SET mailkey = '$pb' WHERE id = $B_ID"
+	dbq "UPDATE characters SET mailkey = '$pa' WHERE id = $A_ID; UPDATE characters SET mailkey = '$pb' WHERE id = $B_ID"
 }
 
 # a probe whose commands come from a FIFO on fd $3 (3 or 4); its output in $work/<name>.log

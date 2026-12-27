@@ -670,7 +670,10 @@ void NPC::AssignWaypoints(int32 grid_id, int start_wp)
 	Waypoints.clear();
 	roamer = false;
 
-	auto grid_entry = GridRepository::GetGrid(zone->zone_grids, grid_id);
+	auto grid_key   = GridRepository::NewEntity();
+	grid_key.id     = grid_id;
+	grid_key.zoneid = zone->GetZoneID();
+	auto grid_entry = GridRepository::GetGrid(zone->zone_grids, grid_key);
 	if (grid_entry.id == 0) {
 		return;
 	}

@@ -15,7 +15,7 @@ export interface SpellSlot {
 	formula: string;
 }
 
-/** Used effect slots from a spells_new row, hiding empty/blank (254) slots. */
+/** Used effect slots from a spells row, hiding empty/blank (254) slots. */
 export function usedSpellSlots(row: RowValues): SpellSlot[] {
 	const blank = String(BLANK_SPELL_EFFECT);
 	const out: SpellSlot[] = [];

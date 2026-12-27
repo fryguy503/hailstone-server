@@ -842,7 +842,7 @@ bool BaseGuildManager::QueryWithLogging(std::string query, const char *errmsg)
 "SELECT c.`id`, c.`name`, c.`class`, c.`level`, c.`last_login`, c.`zone_id`," \
 " g.`guild_id`, g.`rank`, g.`tribute_enable`, g.`total_tribute`, g.`last_tribute`," \
 " g.`banker`, g.`public_note`, g.`alt`, g.`online` " \
-" FROM `character_data` AS c LEFT JOIN `guild_members` AS g ON c.`id` = g.`char_id` "
+" FROM `characters` AS c LEFT JOIN `guild_members` AS g ON c.`id` = g.`char_id` "
 static void ProcessGuildMember(MySQLRequestRow row, CharGuildInfo &into)
 {
 	//fields from `characer_`
@@ -1184,7 +1184,7 @@ uint32 BaseGuildManager::DoesAccountContainAGuildLeader(uint32 AccountID)
 
 	std::string query   = StringFormat(
 		"SELECT guild_id FROM guild_members WHERE char_id IN "
-		"(SELECT id FROM `character_data` WHERE account_id = %i) AND rank = 1",
+		"(SELECT id FROM `characters` WHERE account_id = %i) AND rank = 1",
 		AccountID
 	);
 	auto        results = m_db->QueryDatabase(query);

@@ -45,7 +45,7 @@ void command_copycharacter(Client *c, const Seperator *sep)
 	c->Message(
 		Chat::White,
 		fmt::format(
-			"Character Copy [{}] to [{}] via account [{}] [{}]",
+			"Character copy [{}] to [{}] via account [{}] [{}]. Assets, balances, AA and memberships are excluded.",
 			source_character_name,
 			destination_character_name,
 			destination_account_name,

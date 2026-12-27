@@ -41,11 +41,6 @@ public:
 		int8_t  is_leader;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("shared_task_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -108,63 +103,28 @@ public:
 		return e;
 	}
 
-	static SharedTaskMembers GetSharedTaskMembers(
-		const std::vector<SharedTaskMembers> &shared_task_memberss,
-		int shared_task_members_id
-	)
+	static std::string KeyFilter(const SharedTaskMembers& key)
 	{
-		for (auto &shared_task_members : shared_task_memberss) {
-			if (shared_task_members.shared_task_id == shared_task_members_id) {
-				return shared_task_members;
-			}
-		}
+		return fmt::format("`shared_task_id` = {} AND `character_id` = {}", key.shared_task_id, key.character_id);
+	}
 
+	static SharedTaskMembers GetSharedTaskMembers(const std::vector<SharedTaskMembers>& rows, const SharedTaskMembers& key)
+	{
+		for (const auto& row : rows) {
+			if (row.shared_task_id == key.shared_task_id && row.character_id == key.character_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static SharedTaskMembers FindOne(
-		Database& db,
-		int shared_task_members_id
-	)
+	static SharedTaskMembers FindOne(Database& db, const SharedTaskMembers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				shared_task_members_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			SharedTaskMembers e{};
-
-			e.shared_task_id = row[0] ? strtoll(row[0], nullptr, 10) : 0;
-			e.character_id   = row[1] ? strtoll(row[1], nullptr, 10) : 0;
-			e.is_leader      = row[2] ? static_cast<int8_t>(atoi(row[2])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int shared_task_members_id
-	)
+	static int DeleteOne(Database& db, const SharedTaskMembers& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				shared_task_members_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -176,17 +136,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.shared_task_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.character_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.is_leader));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.shared_task_id
+				KeyFilter(e)
 			)
 		);
 
@@ -213,7 +170,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.shared_task_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -328,19 +284,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

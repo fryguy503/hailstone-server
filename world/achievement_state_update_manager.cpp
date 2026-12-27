@@ -97,7 +97,7 @@ AchievementStateUpdateManager::ResolveTargets(
 	case TargetType::Character: {
 		const auto character_id = static_cast<uint32_t>(target_id);
 		auto result = database.QueryDatabase(fmt::format(
-			"SELECT id FROM character_data WHERE id = {} LIMIT 1",
+			"SELECT id FROM characters WHERE id = {} LIMIT 1",
 			character_id
 		));
 		if (!result.Success()) {
@@ -324,7 +324,7 @@ bool AchievementStateUpdateManager::Persist(
 	}
 
 	const auto insert = database.QueryDatabase(fmt::format(
-		"INSERT INTO character_achievement_pending_updates "
+		"INSERT INTO achievement_pending_updates "
 		"(character_id, source_target_type, source_target_id, operation, "
 		"achievement_id, component_type, component_id, requested_value, "
 		"`version`, status, attempt_count, created_at, last_attempt_at, "
@@ -391,7 +391,7 @@ void AchievementStateUpdateManager::Process()
 	constexpr uint32_t batch_size = 256;
 	auto result = database.QueryDatabase(fmt::format(
 		"SELECT DISTINCT character_id "
-		"FROM character_achievement_pending_updates "
+		"FROM achievement_pending_updates "
 		"WHERE (status = {} OR (status = {} "
 		"AND last_attempt_at + {} <= UNIX_TIMESTAMP())) "
 		"AND character_id > {} "

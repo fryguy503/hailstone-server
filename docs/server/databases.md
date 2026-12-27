@@ -2,17 +2,17 @@
 
 For a current single-database EQEmu or AkkStack server, start with the
 [offline conversion runbook](database-conversion.md). It covers all four roles together.
-The separate split and undo commands below apply to the older, incremental layout only.
+Use the staged four-schema configuration with this build. The separate split and undo commands below describe older installations.
 This page uses the logical SQL names. On a converted server, see the
 [physical names](database-conversion.md#physical-names-and-compatibility),
 [table review](table-review.md) and [AA review](aa-table-review.md).
 
-Hailstone Server groups its data by how the data behaves. The rule: **anything that holds items or money stays in the player
+Hailstone Server groups its data by how the data behaves. **Anything that holds items or money stays in the player
 database**, even if it changes all the time. That keeps trades, loot, bazaar sales and parcels all or nothing.
 
 | Role | What's in it | If it's lost |
 |---|---|---|
-| Player | accounts, characters, inventory, money, corpses, bazaar and buyer, parcels, world containers, lockouts, zone flags, character, account and bot data buckets (`data_buckets`), hs-control's admin accounts and API tokens (`hs_admin_accounts`, `hs_admin_tokens`), private petition triage history (`hs_support_actions`, custom expand 40), crash decisions (`hs_crash_actions`, custom expand 41), historical crash metadata (`hs_crash_archive`, custom expand 43), currency requests and delivery receipts (`hs_currency_adjustments`, custom expand 42), the step 5 counters (`hs_counters`: group and raid ids, world and holder epochs; [world-ha.md](world-ha.md)), the step 5 holders and character online leases (`hs_holders`, `hs_character_online`; [world-ha.md](world-ha.md) 5), dropped items on the ground (`hs_ground_items`; [zone-state.md](zone-state.md) 10.2), the zone effects a takeover applies (`hs_zone_effects`; [zone-state.md](zone-state.md) 10.1), zone ownership, its epoch and lease (`hs_zone_owner`; [zone-state.md](zone-state.md) 9.2), the applied custom migrations (`hs_migrations_applied`, made by the migration runner; [hot-patch-ops.md](hot-patch-ops.md) 5.2), the deploy records (`hs_releases`, `hs_deploys`, `hs_deploy_steps`; [hot-patch-ops.md](hot-patch-ops.md) 7.2.1), the backup runs (`hs_backup_runs`; [hot-patch-ops.md](hot-patch-ops.md) 12.3.1), every table not listed below | unacceptable |
+| Player | accounts, characters, inventory, money, corpses, bazaar and buyer, parcels, world containers, lockouts, zone flags, character, account and bot data buckets (`data_buckets`), hs-control's admin accounts and API tokens (`hs_admin_accounts`, `hs_admin_tokens`), private petition triage history (`hs_support_actions`, custom expand 40), crash decisions (`hs_crash_actions`, custom expand 41), historical crash metadata (`hs_crash_archive`, custom expand 43), currency requests and delivery receipts (`hs_currency_adjustments`, custom expand 42), the step 5 counters (`hs_counters`: group and raid ids, world and holder epochs; [world-ha.md](world-ha.md)), the step 5 holders and character online leases (`hs_holders`, `hs_character_online`; [world-ha.md](world-ha.md) 5), dropped items on the ground (`hs_ground_items`; [zone-state.md](zone-state.md) 10.2), the zone effects a takeover applies (`hs_zone_effects`; [zone-state.md](zone-state.md) 10.1), zone ownership, its epoch and lease (`hs_zone_owner`; [zone-state.md](zone-state.md) 9.2), the applied custom migrations (`schema_migrations`, made by the migration runner; [hot-patch-ops.md](hot-patch-ops.md) 5.2), the deploy records (`releases`, `deployments`, `deployment_steps`; [hot-patch-ops.md](hot-patch-ops.md) 7.2.1), the backup runs (`hs_backup_runs`; [hot-patch-ops.md](hot-patch-ops.md) 12.3.1), every table not listed below | unacceptable |
 | Content | NPCs, items, spells, loot, spawns, zones, doors, ground spawns, client strings (`db_str`) (EQEmu's `content_db`), quests (`quest_scripts`, the quest data drafts `hs_quest` and its five child tables, `hs_quest_published`), the Hailstone tables (`hs_client_policy`, `hs_fellowship_kit_categories`, `hs_fellowship_kits`), hs-control's change sets (`hs_change_sets`, `hs_change_set_rows`), and the content journal (`hs_content_meta`, `hs_content_feed`, `hs_content_versions`, `hs_content_history`; [content-feed.md](content-feed.md)), and the publish hold during a deploy (`hs_content_holds`; [hot-patch-ops.md](hot-patch-ops.md) 4.5) | rebuilt from the git export; a lost journal is made again at the next world boot with a new set id, and clients fetch the content again |
 | Runtime | `respawn_times`, `spawn_condition_values`, `spawn2_disabled`, `merchantlist_temp`, `zone_state_spawns`, `instance_list`, `instance_list_player`, `dynamic_zones`, `dynamic_zone_members`, `dynamic_zone_lockouts`, global, zone and NPC data buckets (`runtime_data_buckets`), add-on `hs.state` (`hailstone_addon_state`), hs-control's sessions (`hs_admin_sessions`), the zone hosts and placement (`hs_zone_hosts`, `hs_zone_placement`, written by hs-control; [zone-hosts.md](zone-hosts.md) 6.4), the reload history (`hs_reload_generations`, written by world; [hot-patch-ops.md](hot-patch-ops.md) 9.3) | spawns reset, merchants restock, instances close |
 | Logs | the `player_event_*` tables, `petitions`, `bugs`, `bug_reports`, `reports`, the audit log (`hs_audit_log`, sealed by hs-control; [management.md](management.md)), the per-day player event summaries (`hs_event_summaries`, kept for good; [hot-patch-ops.md](hot-patch-ops.md) 12.10), every start and exit of an hs-node process (`hs_process_events`, written by hs-control; [zone-hosts.md](zone-hosts.md) 6.4), zone crash history (`hs_zone_incidents`, [zone-state.md](zone-state.md) 11.3) | history and recorded crash counts lost |
@@ -82,28 +82,34 @@ tables before retrying. A completed move leaves no matching source rows, so the 
 
 Add-on `hs.state` is saved per zone and instance version, so `hailstone_addon_state` is Runtime too. An add-on that needs per-character data uses character-scoped buckets, which stay Player.
 
-## Today: four schemas on one server
+## Version 1 on a single MariaDB server
 
-The runtime and logs tables move into their own schemas (for example `peq_runtime` and `peq_logs`) on the same
-MariaDB server. Content can share Player or use its own schema and connection. A transaction can span schemas
-on the **same connection**. A commit on the Player connection does not commit a separate Content transaction.
+The Character schema is the default for the game connection. Content has its own default
+connection. Configure both on the same MariaDB instance as Runtime and Logs. One transaction
+can span these schemas when all of its statements use the same connection.
 
-A query doesn't need to know where a table lives. When the server is split, every query passes through
-`hs::db::QualifyTables` in `DBcore` and in prepared statements. It rewrites each bare name of a runtime or logs table
-to `` `schema`.`table` ``. It leaves alone:
+[DBcore](../../common/dbcore.cpp) passes the selected database and SQL to
+[`QualifyTables`](../../common/database/db_roles.cpp) for raw, multi-statement and prepared
+queries. The router qualifies known table operands, leaves column references and data alone,
+and honors explicit schema qualifiers. Use `hs::db::Table` or explicit qualified names
+for complex SQL and look up the owning schema in metadata queries. The router is a lexer,
+so exercise new SQL forms in [the routing tests](../../tests/db_roles_test.h).
 
-- names inside string literals and comments;
-- names that are already dotted;
-- `table.column` references, which MariaDB resolves by the table's own name;
-- aliases (after `AS`, or after a subquery's closing parenthesis).
+Native code uses the physical names. The original Character schema also has invoker
+views for Spire and custom scripts. Only the offline import path uses the previous migration
+and deployment tables. [Version 1 history](database-conversion.md#version-1-and-deployment-history)
+describes their replacement. Keep the game log grants separate from Spire and other external
+histories. The game still writes `trader_audit` and `qs_player_aa_rate_hourly` when enabled.
 
-This covers repositories, raw SQL and quest SQL alike. `tests/db_roles_test.h` covers the rewriter.
+The full backup uses one database dump with Content, Runtime, Logs and Character in that order.
+The account must be able to see all four schemas. A selected category export can use multiple
+queries and should run with writers stopped. See [spawn schedules](spawn-schedules.md) for
+recovery of Runtime overrides.
 
-Later, the runtime and logs schemas can move to their own MariaDB instances for their own tuning (for example
-`innodb_flush_log_at_trx_commit=2` for runtime). Before that, queries that join across roles have to be split up.
-`world database:split` on a test server shows which ones exist.
+## Legacy instructions for splitting Runtime and Logs
 
-## Splitting Runtime and Logs
+The rest of this page is for older binaries. For v1, follow the converter and rollback
+procedure above. The old split and undo operations are disabled on a v1 installation.
 
 1. **Grant access.** The game's database user needs rights on the new schemas. A database administrator runs:
 

@@ -2,7 +2,7 @@
 # Content registry slice R5, live (docs/server/content-registry.md slice 5): AAs follow an apply.
 #   1. aa_setup.sql: the test AA (ability 49990, ranks 49990 -> 49991, +50 max HP each), after checking that ids
 #      49990 and 49991 hold nothing else; aa_setup.quest applies it.
-#   2. The character is given rank 49990 in the player database (character_alternate_abilities; it must be offline,
+#   2. The character is given rank 49990 in the player database (alternate_abilities; it must be offline,
 #      which it is between quests).
 #   3. aa_edit.sql (rank 49991 costs 4, rank 49990 gives +150), aa_live.quest: logs in, marks max HP, sees 49991 at
 #      cost 3, applies, sees cost 4 and +100 max HP without zoning.
@@ -13,7 +13,7 @@
 # Usage: aa.sh HOST[:PORT] USER PASS CHAR
 #   MARIADB          the client command for the content database, as one string (default: mariadb). For example
 #                    MARIADB='docker exec -i <db-container> mariadb -u<user> -p<pass> <content-db>'.
-#   MARIADB_PLAYER   the same for the player database (character_data, character_alternate_abilities). Passwords are
+#   MARIADB_PLAYER   the same for the player database (characters, alternate_abilities). Passwords are
 #                    the caller's business: this script never prints them.
 #   PLAYPROBE        the playprobe binary with slice N0's verbs (expect-aa-cost, mark-stat, expect-stat-delta;
 #                    default: playprobe on PATH); EQ_GAME_DIR set as for live_smoke.sh.
@@ -60,7 +60,7 @@ taken=$(q "SELECT COUNT(*) FROM aa_ranks r WHERE r.id IN (49990, 49991) AND NOT 
 if [ "$other" != 0 ] || [ "$taken" != 0 ]; then
   echo "FAIL AA ability or rank ids 49990/49991 hold other data: pick free ids and change the aa_*.sql and quests"; exit 1
 fi
-char_id=$(qp "SELECT id FROM character_data WHERE name = '$char' AND deleted_at IS NULL;")
+char_id=$(qp "SELECT id FROM characters WHERE name = '$char' AND deleted_at IS NULL;")
 [ -n "$char_id" ] || { echo "FAIL no character named $char in the player database"; exit 1; }
 
 # 1. the test AA, applied
@@ -68,8 +68,8 @@ sql aa_setup
 run aa_setup
 
 # 2. the character owns its first rank (aa_id is the ability's first rank id, aa_value the points spent in it)
-printf '%s\n' "DELETE FROM character_alternate_abilities WHERE id = $char_id AND aa_id = 49990;
-INSERT INTO character_alternate_abilities (id, aa_id, aa_value, charges) VALUES ($char_id, 49990, 1, 0);" | $player \
+printf '%s\n' "DELETE FROM alternate_abilities WHERE id = $char_id AND aa_id = 49990;
+INSERT INTO alternate_abilities (id, aa_id, aa_value, charges) VALUES ($char_id, 49990, 1, 0);" | $player \
   || { echo "FAIL the rank could not be granted in the player database"; exit 1; }
 
 # 3. the edit, applied while the character plays
@@ -80,6 +80,6 @@ run aa_live
 sql aa_restore
 run aa_live_restore
 sleep 5 # the zone saves the character's AAs when it leaves: remove the row after that
-printf '%s\n' "DELETE FROM character_alternate_abilities WHERE id = $char_id AND aa_id = 49990;" | $player \
-  || echo "WARN the test rank could not be removed from character $char_id: DELETE FROM character_alternate_abilities WHERE id = $char_id AND aa_id = 49990"
+printf '%s\n' "DELETE FROM alternate_abilities WHERE id = $char_id AND aa_id = 49990;" | $player \
+  || echo "WARN the test rank could not be removed from character $char_id: DELETE FROM alternate_abilities WHERE id = $char_id AND aa_id = 49990"
 exit $fail

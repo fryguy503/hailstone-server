@@ -15,7 +15,7 @@ function schema(table: TableDesc, format: ClientColumns) {
 	const names = strings ? format.dbstring : format.spells;
 	const expected = strings ? ['id', 'type'] : ['id'];
 	const available = new Set(table.columns.map(column => column.name));
-	if ((!strings && table.name !== 'spells_new') || !Array.isArray(names) || names.length < 2 ||
+	if ((!strings && table.name !== 'spells') || !Array.isArray(names) || names.length < 2 ||
 		names[0] !== 'id' || new Set(names).size !== names.length || names.some(name => !available.has(name)) ||
 		table.key.length !== expected.length || expected.some(name => !table.key.includes(name)) ||
 		(strings && names.join('^') !== 'id^type^value'))

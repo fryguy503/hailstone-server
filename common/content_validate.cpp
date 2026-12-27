@@ -864,7 +864,7 @@ const std::vector<ReferenceSource>& ReferenceSources()
 	static const std::vector<ReferenceSource> sources = {
 		// what names an item
 		{kDomainItems, "lootdrop_entries", "item_id", false, false},
-		{kDomainItems, "merchantlist", "item", false, false},
+		{kDomainItems, "merchant_stock", "item", false, false},
 		{kDomainItems, "tradeskill_recipe_entries", "item_id", false, false},
 		{kDomainItems, "starting_items", "item_id", false, false},
 		{kDomainItems, "ground_spawns", "item", false, false},

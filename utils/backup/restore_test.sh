@@ -359,9 +359,11 @@ m=$d/MANIFEST.json
 jq -e . "$m" >/dev/null 2>&1 || fail dump "$dump: MANIFEST.json does not read"
 [ "$(jq -r '.log_bin' "$m")" = true ] || fail dump "$dump was taken with the binary log off: no position to replay from"
 (cd "$d" && sha256sum -c --quiet SHA256SUMS >"$work/sums.out" 2>&1) || fail dump "$dump: SHA256SUMS does not match: $(head -c 300 "$work/sums.out")"
-# Content must exist before MariaDB creates the player's compatibility views.
+# Content and Runtime must exist before MariaDB creates the Character compatibility views.
 # Each file still replays from its own GTID, independent of this load order.
 mapfile -t files < <(jq -r '.files | keys | sort_by(. != "content.sql.zst", . != "player.sql.zst")[]' "$m")
+mapfile -t load_files < <(jq -r '.files | keys | sort_by(. != "content.sql.zst", . == "player.sql.zst")[]' "$m")
+[ "${#load_files[@]}" -eq "${#files[@]}" ] || fail dump "cannot order schema loads"
 [ "${#files[@]}" -gt 0 ] || fail dump "$dump: no files in MANIFEST.json"
 for f in "${files[@]}"; do
 	[[ "$f" =~ ^[a-z]+\.sql\.zst$ ]] || fail dump "$dump: odd file name [$f] in MANIFEST.json"
@@ -465,7 +467,7 @@ start_scratch
 	done
 ) &
 watch_pid=$!
-for f in "${files[@]}"; do
+for f in "${load_files[@]}"; do
 	zstd -dc "$d/$f" | scratch_sql >"$work/load.out" 2>&1 || fail load "$f: $(head -c 400 "$work/load.out")"
 done
 step load true "${#files[@]} file(s) loaded into the scratch server"
@@ -551,7 +553,7 @@ if [ -n "$cs_gtid" ] && [ "$cs_ok" = true ] && hsb_gtid_le "$cs_gtid" "$target";
 	step replay_checksum_point true "every schema from its own file's GTID to $cs_gtid"
 	# A table with FLOAT or DOUBLE columns cannot match: the dump writes those values as text that does not give the
 	# same binary value back (1234.5678 is dumped as 1234.57), and CHECKSUM TABLE reads the stored bytes. Such tables
-	# (character_data's x, y, z, heading) are left out here; the live comparison's row checksums, which read the values
+	# (characters's x, y, z, heading) are left out here; the live comparison's row checksums, which read the values
 	# as text on both sides, still cover them.
 	cs_in=$(jq -r '.checksums.tables | keys | map("'"'"'" + . + "'"'"'") | join(",")' "$m")
 	inexact=$(scratch_sql -e "SELECT DISTINCT CONCAT(TABLE_SCHEMA, '.', TABLE_NAME) FROM information_schema.COLUMNS

@@ -4,6 +4,8 @@ import argparse
 import re
 from pathlib import Path
 
+import hs_names
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -21,7 +23,8 @@ def inventory():
         tables.update(names)
     if not {'items', 'zone', 'hs_content_meta', 'hs_quest', 'merc_types', 'bot_starting_items'} <= tables:
         raise ValueError('incomplete content inventory')
-    return tables
+    # The conversion starts with logical names. The native registry describes the v1 base tables.
+    return hs_names.logical_names(tables)
 
 
 def literals(block):

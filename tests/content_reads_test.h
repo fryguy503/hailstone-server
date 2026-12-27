@@ -284,7 +284,7 @@ private:
 			TEST_ASSERT(has(c));
 		}
 		// nothing a player owns, and no runtime or logs table (those are another schema's, and change all the time)
-		for (const char* c : {"account", "character_data", "inventory", "bot_data", "bot_spell_settings", "mercs",
+		for (const char* c : {"account", "characters", "inventory", "bot_data", "bot_spell_settings", "mercs",
 		                      "merc_buffs", "data_buckets", "hs_audit_log"}) {
 			TEST_ASSERT(!has(c));
 		}
@@ -323,7 +323,11 @@ private:
 	{
 		namespace cr = hs::db::content_reads;
 		const auto grants = [] {
-			return cr::ReaderGrantSql("'reader'@'%'", "content", {"spells", "spells_new", "character_data", "characters"});
+			return cr::ReaderGrantSql("'reader'@'%'", "content", {
+				"spells", "spells_new", "character_data", "characters", "merchantlist", "merchant_stock",
+				"merchantlist_temp", "merchant_resale_stock", "merc_inventory", "merc_equipment_templates",
+				"sharedbank", "shared_bank", "object_contents", "world_container_items"
+			});
 		};
 		const auto on = [](const auto& sql, const std::string& table) {
 			const auto grant = "GRANT SELECT ON `content`.`" + table + "` TO 'reader'@'%';";
@@ -336,7 +340,13 @@ private:
 		hs::db::Configure("", "");
 		TEST_ASSERT(on(legacy, "spells_new") && !on(legacy, "spells"));
 		TEST_ASSERT(on(compact, "spells_new") && on(compact, "spells"));
-		TEST_ASSERT(!on(compact, "character_data") && !on(compact, "characters"));
+		TEST_ASSERT(on(legacy, "merchantlist") && !on(legacy, "merchant_stock"));
+		TEST_ASSERT(on(compact, "merchantlist") && on(compact, "merchant_stock"));
+		for (const auto* table : {"character_data", "characters", "merchantlist_temp", "merchant_resale_stock",
+		                          "merc_inventory", "merc_equipment_templates", "sharedbank", "shared_bank",
+		                          "object_contents", "world_container_items"}) {
+			TEST_ASSERT(!on(legacy, table) && !on(compact, table));
+		}
 	}
 
 	void WaitStepTest()
@@ -399,7 +409,7 @@ private:
 		auto reader = std::make_unique<DBcore>();
 		r.Hook(*reader);
 		r.fail = [](const std::string& sql) {
-			return sql.find("account") != std::string::npos || sql.find("character_data") != std::string::npos ? 1142u : 0u;
+			return sql.find("account") != std::string::npos || sql.find("characters") != std::string::npos ? 1142u : 0u;
 		};
 		auto router = std::make_shared<cr::Router>(cr::Mode::Check, cr::Settings{}, std::move(reader));
 		primary.SetRoute(router);
@@ -411,7 +421,7 @@ private:
 
 		TEST_ASSERT(primary.QueryDatabase("SELECT * FROM account WHERE id = 5").Success());
 		TEST_ASSERT(primary.QueryDatabase("SELECT * FROM account WHERE id = 6").Success());
-		TEST_ASSERT(primary.QueryDatabase("SELECT * FROM character_data WHERE id = 6").Success());
+		TEST_ASSERT(primary.QueryDatabase("SELECT * FROM characters WHERE id = 6").Success());
 		TEST_ASSERT_EQUALS(r.Count("FROM account"), static_cast<size_t>(2));
 		TEST_ASSERT_EQUALS(p.Count("FROM account"), static_cast<size_t>(2)); // run on the primary after the refusal
 		const auto shapes = router->RefusedShapes();

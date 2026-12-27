@@ -32,6 +32,7 @@
 #include "common/hs_release.h"
 #include "common/version.h"
 #include "cppunit/cpptest.h"
+#include "utils/db/legacy/versions.h"
 
 #include <algorithm>
 #include <chrono>
@@ -41,12 +42,17 @@
 #include <string>
 #include <vector>
 
+// Defined once by database_update.cpp for the offline importer.
+extern std::vector<ManifestEntry> import_manifest_entries;
+extern std::vector<ManifestEntry> import_bot_manifest_entries;
+
 class DatabaseUpdateTest : public Test::Suite {
 public:
 	DatabaseUpdateTest()
 	{
 		TEST_ADD(DatabaseUpdateTest::PhaseNamesTest);
 		TEST_ADD(DatabaseUpdateTest::UpstreamOfflineTest);
+		TEST_ADD(DatabaseUpdateTest::ImportManifestsTest);
 		TEST_ADD(DatabaseUpdateTest::RealManifestsTest);
 		TEST_ADD(DatabaseUpdateTest::OnlyAskedPhasesTest);
 		TEST_ADD(DatabaseUpdateTest::ContractRefusedBeforeReleaseTest);
@@ -176,50 +182,84 @@ private:
 		TEST_ASSERT(!ParsePhaseList("expand,", &set, &error));
 	}
 
-	// owner answer 4.36: upstream (9xxx) and bots entries count as offline unless reviewed and marked expand
+	// Upstream and bots entries count as offline unless reviewed and marked expand.
 	void UpstreamOfflineTest()
 	{
 		using namespace hs::migrations;
 		ManifestEntry e{};
-		e.version = 9400;
+		e.version = CURRENT_BINARY_DATABASE_VERSION + 1;
 		TEST_ASSERT(EffectivePhase(Track::Server, e) == Phase::Offline);
 		TEST_ASSERT(EffectivePhase(Track::Bots, e) == Phase::Offline);
 		TEST_ASSERT(EffectivePhase(Track::Custom, e) == Phase::Unset);
 		e.phase = Phase::Expand;
 		TEST_ASSERT(EffectivePhase(Track::Server, e) == Phase::Expand);
-		int offline = 0;
-		for (const auto& u : DatabaseUpdate::ServerEntries()) {
-			offline += EffectivePhase(Track::Server, u) == Phase::Offline;
-		}
-		// none is reviewed yet: every upstream entry is offline
-		TEST_ASSERT_EQUALS(offline, int(DatabaseUpdate::ServerEntries().size()));
-		TEST_ASSERT(!DatabaseUpdate::ServerEntries().empty());
-		for (const auto& b : DatabaseUpdate::BotsEntries()) {
-			TEST_ASSERT(EffectivePhase(Track::Bots, b) == Phase::Offline);
-		}
+		TEST_ASSERT(DatabaseUpdate::ServerEntries().empty());
+		TEST_ASSERT(DatabaseUpdate::BotsEntries().empty());
 	}
 
-	// the manifests this build carries: every custom entry has a phase (all expand when D5-3a landed), the lint passes,
-	// CUSTOM_REQUIRED_EXPAND names an expand entry
+	void ImportManifestsTest()
+	{
+		using namespace hs::migrations;
+		TEST_ASSERT(LintEntries(Track::Server, import_manifest_entries).empty());
+		TEST_ASSERT(LintEntries(Track::Bots, import_bot_manifest_entries).empty());
+		int server = 0, bots = 0;
+		for (const auto& u : import_manifest_entries) {
+			TEST_ASSERT(EffectivePhase(Track::Server, u) == Phase::Offline);
+			server = std::max(server, u.version);
+		}
+		for (const auto& b : import_bot_manifest_entries) {
+			TEST_ASSERT(EffectivePhase(Track::Bots, b) == Phase::Offline);
+			bots = std::max(bots, b.version);
+		}
+		TEST_ASSERT_EQUALS(server, LEGACY_SERVER_DATABASE_VERSION);
+		TEST_ASSERT_EQUALS(bots, LEGACY_BOTS_DATABASE_VERSION);
+		const auto& entries = DatabaseUpdate::ImportCustomEntries();
+		TEST_ASSERT(LintEntries(Track::Custom, entries).empty());
+		int last = 0;
+		for (const auto& e : entries) {
+			TEST_ASSERT_EQUALS(e.version, last + 1);
+			TEST_ASSERT(e.phase != Phase::Unset);
+			if (e.version <= 17) {
+				TEST_ASSERT(e.phase == Phase::Expand);
+			}
+			last = e.version;
+		}
+		TEST_ASSERT_EQUALS(last, LEGACY_CUSTOM_DATABASE_VERSION);
+	}
+
 	void RealManifestsTest()
 	{
 		using namespace hs::migrations;
-		for (const auto& p : LintEntries(Track::Custom, DatabaseUpdate::CustomEntries())) {
+		const auto& entries = DatabaseUpdate::CustomEntries();
+		for (const auto& p : LintEntries(Track::Custom, entries)) {
 			fprintf(stderr, "lint: %s\n", p.c_str());
 			TEST_ASSERT(false);
 		}
 		TEST_ASSERT(LintEntries(Track::Server, DatabaseUpdate::ServerEntries()).empty());
 		TEST_ASSERT(LintEntries(Track::Bots, DatabaseUpdate::BotsEntries()).empty());
-		for (const auto& e : DatabaseUpdate::CustomEntries()) {
-			TEST_ASSERT(e.phase != Phase::Unset);
-			if (e.version <= 17) { // merged before D5-3a: all expand (step5-plan.md 1.6)
-				TEST_ASSERT(e.phase == Phase::Expand);
-			}
+		TEST_ASSERT_EQUALS(CURRENT_BINARY_DATABASE_VERSION, 1);
+		TEST_ASSERT_EQUALS(CURRENT_BINARY_BOTS_DATABASE_VERSION, 1);
+		TEST_ASSERT_EQUALS(CUSTOM_BINARY_DATABASE_VERSION, 1);
+		TEST_ASSERT_EQUALS(CUSTOM_REQUIRED_EXPAND, 1);
+		TEST_ASSERT_EQUALS(entries.size(), size_t(1));
+		if (entries.empty()) {
+			return;
 		}
-		const int required = RequiredExpandVersion(DatabaseUpdate::CustomEntries(), CUSTOM_REQUIRED_EXPAND);
-		TEST_ASSERT(required > 0);
-		TEST_ASSERT(required <= CUSTOM_BINARY_DATABASE_VERSION);
-		TEST_ASSERT(CUSTOM_REQUIRED_EXPAND <= CUSTOM_BINARY_DATABASE_VERSION);
+		const auto& baseline = entries.front();
+		TEST_ASSERT_EQUALS(baseline.version, 1);
+		TEST_ASSERT_EQUALS(baseline.description, std::string("hailstone_v1_baseline"));
+		TEST_ASSERT(baseline.phase == Phase::Expand);
+		TEST_ASSERT(baseline.sql.find("schema_family") != std::string::npos);
+		TEST_ASSERT_EQUALS(RequiredExpandVersion(entries, CUSTOM_REQUIRED_EXPAND), 1);
+
+		BootInputs in;
+		in.db_server = in.binary_server = CURRENT_BINARY_DATABASE_VERSION;
+		in.db_bots = in.binary_bots = CURRENT_BINARY_BOTS_DATABASE_VERSION;
+		in.required = CUSTOM_REQUIRED_EXPAND;
+		Applied applied;
+		TEST_ASSERT_EQUALS(CheckBoot(entries, applied, in).size(), size_t(1));
+		applied.rows[1] = {Phase::Expand, false};
+		TEST_ASSERT(CheckBoot(entries, applied, in).empty());
 	}
 
 	// --phase expand runs the pending expand entries and skips the rest: the pending contract entry 2 does not block 3
@@ -576,21 +616,20 @@ private:
 	{
 		using namespace hs::migrations;
 		BootInputs in;
-		in.db_server     = 9329;
-		in.binary_server = 9330;
-		in.db_bots       = 1;
+		in.db_server     = 0;
+		in.binary_server = CURRENT_BINARY_DATABASE_VERSION;
+		in.db_bots       = 0;
 		in.binary_bots   = 0; // bots off: not checked
 		auto missing     = CheckBoot({}, Applied{}, in);
 		TEST_ASSERT_EQUALS(missing.size(), size_t(1));
-		TEST_ASSERT(missing[0].find("9330") != std::string::npos);
+		TEST_ASSERT(missing[0].find("needs [1]") != std::string::npos);
 		TEST_ASSERT(missing[0].find("offline") != std::string::npos);
-		in.db_server   = 9330;
-		in.binary_bots = 9057;
-		in.db_bots     = 9056;
+		in.db_server   = CURRENT_BINARY_DATABASE_VERSION;
+		in.binary_bots = CURRENT_BINARY_BOTS_DATABASE_VERSION;
 		missing        = CheckBoot({}, Applied{}, in);
 		TEST_ASSERT_EQUALS(missing.size(), size_t(1));
 		TEST_ASSERT(missing[0].find("bots") != std::string::npos);
-		in.db_bots = 9058; // ahead is fine
+		in.db_bots = CURRENT_BINARY_BOTS_DATABASE_VERSION + 1; // ahead is fine
 		TEST_ASSERT(CheckBoot({}, Applied{}, in).empty());
 	}
 
@@ -599,17 +638,17 @@ private:
 	{
 		using namespace hs::migrations;
 		ManifestEntry a{}, b{}, c{};
-		a.version = 9331;
+		a.version = 2;
 		a.phase   = Phase::Expand; // reviewed
-		b.version = 9332;          // not reviewed: offline
-		c.version = 9333;
+		b.version = 3;             // not reviewed: offline
+		c.version = 4;
 		c.phase   = Phase::Expand;
 		std::vector<ManifestEntry> v = {c, a, b};
-		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 9330, 9333, Bit(Phase::Expand)), 9332);
-		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 9332, 9333, Bit(Phase::Expand)), 0);
-		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 9330, 9333, kAllPhases), 0);
-		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 9330, 9331, Bit(Phase::Expand)), 0);
-		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Bots, v, 9330, 9333, Bit(Phase::Offline)), 9331);
+		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 1, 4, Bit(Phase::Expand)), 3);
+		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 3, 4, Bit(Phase::Expand)), 0);
+		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 1, 4, kAllPhases), 0);
+		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Server, v, 1, 2, Bit(Phase::Expand)), 0);
+		TEST_ASSERT_EQUALS(FirstBlockedVersion(Track::Bots, v, 1, 4, Bit(Phase::Offline)), 2);
 	}
 
 	void LintTest()
@@ -749,18 +788,18 @@ private:
 		for (const char* col : {"`set`", "`version`", "`phase`", "`state`", "`applied_at`", "`release`", "`gtid_after`"}) {
 			TEST_ASSERT(sql.find(col) != std::string::npos);
 		}
-		TEST_ASSERT(sql.find("CREATE TABLE IF NOT EXISTS `hs_migrations_applied`") != std::string::npos);
+		TEST_ASSERT(sql.find("CREATE TABLE IF NOT EXISTS `schema_migrations`") != std::string::npos);
 		TEST_ASSERT(sql.find("PRIMARY KEY (`set`,`version`)") != std::string::npos);
 		TEST_ASSERT(sql.find("enum('applied','stale')") != std::string::npos);
 		// player DB (step5-plan.md 1.6): not a runtime or logs table
-		TEST_ASSERT(hs::db::TableRole("hs_migrations_applied") == hs::db::Role::Player);
+		TEST_ASSERT(hs::db::TableRole("schema_migrations") == hs::db::Role::Player);
 		// it is made by the runner, never by a manifest entry
 		for (const auto& e : DatabaseUpdate::CustomEntries()) {
-			TEST_ASSERT(e.sql.find("hs_migrations_applied") == std::string::npos);
+			TEST_ASSERT(e.sql.find("schema_migrations") == std::string::npos);
 		}
 	}
 
-	// release.json carries each entry's phase, the required expand number, and upstream entries as offline
+	// Only installed tracks enter release.json. Import history never appears in a release.
 	void ReleaseManifestTest()
 	{
 		const auto c = hs::release::ConstantFields();
@@ -772,23 +811,15 @@ private:
 		in.sha      = kShaS;
 		in.built_at = "2026-12-13T10:00:00Z";
 		auto m      = hs::release::BuildManifest(in);
-		for (const auto& e : m["migrations"]) {
-			TEST_ASSERT_EQUALS(e["set"].get<std::string>(), std::string("custom"));
-		}
-		in.since_server = CURRENT_BINARY_DATABASE_VERSION - 2;
-		in.since_bots   = CURRENT_BINARY_BOTS_DATABASE_VERSION - 1;
+		TEST_ASSERT_EQUALS(m["migrations"].size(), size_t(1));
+		TEST_ASSERT_EQUALS(m["migrations"][0]["set"].get<std::string>(), std::string("custom"));
+		TEST_ASSERT_EQUALS(m["migrations"][0]["version"].get<int>(), 1);
+		TEST_ASSERT_EQUALS(m["migrations"][0]["phase"].get<std::string>(), std::string("expand"));
+		in.since_server = 0;
+		in.since_bots   = 0;
 		in.since_custom = CUSTOM_BINARY_DATABASE_VERSION;
 		m               = hs::release::BuildManifest(in);
-		int server = 0, bots = 0;
-		for (const auto& e : m["migrations"]) {
-			const auto set = e["set"].get<std::string>();
-			server += set == "server";
-			bots += set == "bots";
-			TEST_ASSERT_EQUALS(e["phase"].get<std::string>(), std::string("offline"));
-			TEST_ASSERT(set != "custom");
-		}
-		TEST_ASSERT(server >= 1 && server <= 2); // upstream versions may have holes
-		TEST_ASSERT(bots <= 1);
+		TEST_ASSERT(m["migrations"].empty());
 		std::string error;
 		TEST_ASSERT(hs::release::CheckManifest(m, &error));
 	}

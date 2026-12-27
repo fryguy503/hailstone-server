@@ -3,8 +3,8 @@
 -- "Registry Buff Test" whose only effect is +100 maximum hp (effect 69, formula 100: flat). Run on the content
 -- database through buff.sh, which applies it (buff_setup.quest). An earlier run's row, live or retired, is replaced:
 -- inserting a retired id again brings it back (content-registry.md 6.5).
-DELETE FROM spells_new WHERE id = %SPELL%;
-CREATE TEMPORARY TABLE hs_registry_buff AS SELECT * FROM spells_new WHERE id = 278;
+DELETE FROM spells WHERE id = %SPELL%;
+CREATE TEMPORARY TABLE hs_registry_buff AS SELECT * FROM spells WHERE id = 278;
 UPDATE hs_registry_buff SET id = %SPELL%, name = 'Registry Buff Test',
   effectid1 = 69, effect_base_value1 = 100, effect_limit_value1 = 0, max1 = 0, formula1 = 100,
   effectid2 = 254, effect_base_value2 = 0, effect_limit_value2 = 0, max2 = 0, formula2 = 100,
@@ -18,5 +18,5 @@ UPDATE hs_registry_buff SET id = %SPELL%, name = 'Registry Buff Test',
   effectid10 = 254, effect_base_value10 = 0, effect_limit_value10 = 0, max10 = 0, formula10 = 100,
   effectid11 = 254, effect_base_value11 = 0, effect_limit_value11 = 0, max11 = 0, formula11 = 100,
   effectid12 = 254, effect_base_value12 = 0, effect_limit_value12 = 0, max12 = 0, formula12 = 100;
-INSERT INTO spells_new SELECT * FROM hs_registry_buff;
+INSERT INTO spells SELECT * FROM hs_registry_buff;
 DROP TEMPORARY TABLE hs_registry_buff;

@@ -150,7 +150,7 @@ public:
 
 	static PlayerEventLootItems GetPlayerEventLootItems(
 		const std::vector<PlayerEventLootItems> &player_event_loot_itemss,
-		int player_event_loot_items_id
+		uint64_t player_event_loot_items_id
 	)
 	{
 		for (auto &player_event_loot_items : player_event_loot_itemss) {
@@ -164,7 +164,7 @@ public:
 
 	static PlayerEventLootItems FindOne(
 		Database& db,
-		int player_event_loot_items_id
+		uint64_t player_event_loot_items_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -202,7 +202,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_loot_items_id
+		uint64_t player_event_loot_items_id
 	)
 	{
 		auto results = db.QueryDatabase(

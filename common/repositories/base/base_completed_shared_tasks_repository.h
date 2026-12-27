@@ -122,7 +122,7 @@ public:
 
 	static CompletedSharedTasks GetCompletedSharedTasks(
 		const std::vector<CompletedSharedTasks> &completed_shared_taskss,
-		int completed_shared_tasks_id
+		int64_t completed_shared_tasks_id
 	)
 	{
 		for (auto &completed_shared_tasks : completed_shared_taskss) {
@@ -136,7 +136,7 @@ public:
 
 	static CompletedSharedTasks FindOne(
 		Database& db,
-		int completed_shared_tasks_id
+		int64_t completed_shared_tasks_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -167,7 +167,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int completed_shared_tasks_id
+		int64_t completed_shared_tasks_id
 	)
 	{
 		auto results = db.QueryDatabase(

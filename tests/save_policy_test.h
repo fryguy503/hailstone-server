@@ -23,7 +23,7 @@
 #include "common/inventory_profile.h"
 #include "common/item_data.h"
 #include "common/item_instance.h"
-#include "common/version.h"
+#include "utils/db/legacy/versions.h"
 #include "cppunit/cpptest.h"
 
 #include <cstring>
@@ -32,8 +32,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-extern std::vector<ManifestEntry> manifest_entries_custom;
 
 class SavePolicyTest : public Test::Suite {
 public:
@@ -91,7 +89,7 @@ private:
 		}
 	};
 
-	// The zone's saver, standing in for Client::SaveNowFromBatch: one character_data write per save.
+	// The zone's saver, standing in for Client::SaveNowFromBatch: one characters write per save.
 	struct Saves {
 		std::vector<std::pair<uint32, std::string>> runs;
 	};
@@ -99,7 +97,7 @@ private:
 	{
 		hs::save::SetSaver([&db, &saves](uint32 id, std::string_view reasons) {
 			saves.runs.emplace_back(id, std::string(reasons));
-			db.QueryDatabase("UPDATE character_data SET exp = 1 WHERE id = " + std::to_string(id));
+			db.QueryDatabase("UPDATE characters SET exp = 1 WHERE id = " + std::to_string(id));
 			hs::db::MarkFullSave(id);
 			hs::save::NoteSaved(id); // as Client::Save does at its end
 		});
@@ -136,10 +134,10 @@ private:
 		TEST_ASSERT_EQUALS(saves.runs[0].first, (uint32) 7);
 		TEST_ASSERT_EQUALS(saves.runs[0].second, std::string("quest exp, quest aa points"));
 		TEST_ASSERT_EQUALS(db.Count("START TRANSACTION"), (size_t) 1);
-		TEST_ASSERT_EQUALS(db.Count("UPDATE character_data"), (size_t) 1);
+		TEST_ASSERT_EQUALS(db.Count("UPDATE characters"), (size_t) 1);
 		// the save is inside the unit, before its commit
-		TEST_ASSERT(db.IndexOf("START TRANSACTION") < db.IndexOf("UPDATE character_data"));
-		TEST_ASSERT(db.IndexOf("UPDATE character_data") < db.IndexOf("COMMIT"));
+		TEST_ASSERT(db.IndexOf("START TRANSACTION") < db.IndexOf("UPDATE characters"));
+		TEST_ASSERT(db.IndexOf("UPDATE characters") < db.IndexOf("COMMIT"));
 		TEST_ASSERT_EQUALS(db.sent.back(), std::string("COMMIT"));
 		TEST_ASSERT_EQUALS(hs::save::Depth(), (size_t) 0);
 		hs::save::SetSaver(nullptr);
@@ -215,7 +213,7 @@ private:
 		}
 		TEST_ASSERT_EQUALS(saves.runs.size(), (size_t) 1);
 		TEST_ASSERT_EQUALS(db.Count("START TRANSACTION"), (size_t) 0); // autocommit, as before
-		TEST_ASSERT_EQUALS(db.Count("UPDATE character_data"), (size_t) 1);
+		TEST_ASSERT_EQUALS(db.Count("UPDATE characters"), (size_t) 1);
 		hs::save::SetSaver(nullptr);
 	}
 
@@ -242,7 +240,7 @@ private:
 		{
 			// a unit of its own (an action opened inside OutsideUnit) flushes its own batch into its own transaction
 			hs::save::ActionScope outer(db, "OP_ZoneEntry", 7, true);
-			db.QueryDatabase("UPDATE character_data SET zone_id = 1 WHERE id = 7");
+			db.QueryDatabase("UPDATE characters SET zone_id = 1 WHERE id = 7");
 			{
 				hs::db::OutsideUnit out;
 				hs::save::ActionScope inner(db, "own", 9, true);
@@ -287,7 +285,7 @@ private:
 	{
 		if (!hs::save::Request(id, reason)) {
 			saves.runs.emplace_back(id, std::string("now: ") + reason);
-			db.QueryDatabase("UPDATE character_data SET exp = 2 WHERE id = " + std::to_string(id));
+			db.QueryDatabase("UPDATE characters SET exp = 2 WHERE id = " + std::to_string(id));
 			hs::db::MarkFullSave(id);
 			hs::save::NoteSaved(id);
 		}
@@ -322,8 +320,8 @@ private:
 			}
 			// both saves inside the final save's own transaction, committed before the world message's end
 			TEST_ASSERT_EQUALS(db.Count("COMMIT"), (size_t) 1);
-			TEST_ASSERT(db.IndexOf("UPDATE character_data") < db.IndexOf("COMMIT"));
-			TEST_ASSERT_EQUALS(db.Count("UPDATE character_data"), (size_t) 2);
+			TEST_ASSERT(db.IndexOf("UPDATE characters") < db.IndexOf("COMMIT"));
+			TEST_ASSERT_EQUALS(db.Count("UPDATE characters"), (size_t) 2);
 			// after it the world message batches again
 			TEST_ASSERT(hs::save::Request(8, "quest exp"));
 		}
@@ -587,7 +585,7 @@ private:
 	{
 		const ManifestEntry* e   = nullptr;
 		int                  top = 0;
-		for (const auto& m : manifest_entries_custom) {
+		for (const auto& m : DatabaseUpdate::ImportCustomEntries()) {
 			top = std::max(top, m.version);
 			if (m.description.find("autosave_interval_45s") != std::string::npos) {
 				e = &m;
@@ -597,7 +595,7 @@ private:
 		if (!e) {
 			return;
 		}
-		TEST_ASSERT_EQUALS(top, CUSTOM_BINARY_DATABASE_VERSION);
+		TEST_ASSERT_EQUALS(top, LEGACY_CUSTOM_DATABASE_VERSION);
 		TEST_ASSERT(e->phase == MigrationPhase::Data);
 		TEST_ASSERT(!e->content_schema_update);
 		TEST_ASSERT_EQUALS(e->condition, std::string("not_empty"));

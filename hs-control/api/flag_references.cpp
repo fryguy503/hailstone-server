@@ -42,7 +42,7 @@ bool Known(const std::string& name)
 	// deletion when referenced, without disclosing their keys.
 	static const std::set<std::string> known{
 		"blocked_spells", "bot_starting_items", "doors", "find_locations", "fishing", "forage", "global_loot", "ground_spawns",
-		"lootdrop", "lootdrop_entries", "loottable", "merchantlist", "npc_spells_entries", "object", "spawn2",
+		"lootdrop", "lootdrop_entries", "loottable", "merchant_stock", "npc_spells_entries", "object", "spawn2",
 		"spawnentry", "start_zones", "starting_items", "tradeskill_recipe", "traps", "zone", "zone_points"
 	};
 	return known.count(name);

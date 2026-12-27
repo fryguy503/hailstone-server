@@ -1194,7 +1194,7 @@ bool Feed::ReadSource(Database& db, Rows& rows, std::string& error)
 		}
 		// an empty spell table is a failed read, not thousands of deletes
 		if (out.empty() || out.back().domain != HAILSTONE_CONTENT_DOMAIN_SPELLS) {
-			error = "spells_new could not be read, or is empty";
+			error = "spells could not be read, or is empty";
 			return false;
 		}
 	}

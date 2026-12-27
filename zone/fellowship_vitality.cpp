@@ -35,7 +35,7 @@ Vitality LoadVitality(uint32 character_id)
 {
 	Vitality v;
 	auto results = database.QueryDatabase(fmt::format(
-		"SELECT `normal`, `aa` FROM `character_fellowship_vitality` WHERE `character_id` = {} LIMIT 1", character_id));
+		"SELECT `normal`, `aa` FROM `fellowship_vitality` WHERE `character_id` = {} LIMIT 1", character_id));
 	if (results.Success() && results.RowCount() > 0) {
 		auto row = results.begin();
 		v.normal = row[0] ? std::stoull(row[0]) : 0;
@@ -75,7 +75,7 @@ void Client::SetFellowshipVitality(uint64 normal, uint32 aa)
 		aa = std::min(aa, cap);
 	}
 	database.QueryDatabase(fmt::format(
-		"REPLACE INTO `character_fellowship_vitality` (`character_id`, `normal`, `aa`) VALUES ({}, {}, {})",
+		"REPLACE INTO `fellowship_vitality` (`character_id`, `normal`, `aa`) VALUES ({}, {}, {})",
 		CharacterID(), normal, aa));
 	SendFellowshipVitality();
 }

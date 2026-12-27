@@ -106,7 +106,7 @@ bool EnabledFor(Client *c);
 
 // Every read goes to the database and every change is written before anything is sent, so zones
 // never hold diverging copies of one fellowship. Roster names, levels, classes and zones come from
-// character_data.
+// characters.
 bool Load(uint32 fellowship_id, ZoneFellowship &out);
 bool LoadForCharacter(uint32 character_id, ZoneFellowship &out);
 

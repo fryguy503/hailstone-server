@@ -41,11 +41,6 @@ public:
 		int32_t madecount;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("char_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -76,7 +71,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("char_recipe_list");
+		return std::string("learned_recipes");
 	}
 
 	static std::string BaseSelect()
@@ -108,63 +103,28 @@ public:
 		return e;
 	}
 
-	static CharRecipeList GetCharRecipeList(
-		const std::vector<CharRecipeList> &char_recipe_lists,
-		int char_recipe_list_id
-	)
+	static std::string KeyFilter(const CharRecipeList& key)
 	{
-		for (auto &char_recipe_list : char_recipe_lists) {
-			if (char_recipe_list.char_id == char_recipe_list_id) {
-				return char_recipe_list;
-			}
-		}
+		return fmt::format("`char_id` = {} AND `recipe_id` = {}", key.char_id, key.recipe_id);
+	}
 
+	static CharRecipeList GetCharRecipeList(const std::vector<CharRecipeList>& rows, const CharRecipeList& key)
+	{
+		for (const auto& row : rows) {
+			if (row.char_id == key.char_id && row.recipe_id == key.recipe_id) return row;
+		}
 		return NewEntity();
 	}
 
-	static CharRecipeList FindOne(
-		Database& db,
-		int char_recipe_list_id
-	)
+	static CharRecipeList FindOne(Database& db, const CharRecipeList& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				char_recipe_list_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			CharRecipeList e{};
-
-			e.char_id   = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.recipe_id = row[1] ? static_cast<int32_t>(atoi(row[1])) : 0;
-			e.madecount = row[2] ? static_cast<int32_t>(atoi(row[2])) : 0;
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int char_recipe_list_id
-	)
+	static int DeleteOne(Database& db, const CharRecipeList& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				char_recipe_list_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -176,17 +136,14 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.char_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.recipe_id));
 		v.push_back(columns[2] + " = " + std::to_string(e.madecount));
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.char_id
+				KeyFilter(e)
 			)
 		);
 
@@ -213,7 +170,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.char_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -328,19 +284,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

@@ -78,7 +78,7 @@ public:
 			results = db.QueryDatabase(fmt::format(
 				"SELECT DISTINCT(t.char_id), t.char_zone_id, t.char_zone_instance_id, t.char_entity_id, c.name "
 				"FROM trader AS t "
-				"JOIN character_data AS c ON t.char_id = c.id "
+				"JOIN characters AS c ON t.char_id = c.id "
 				"WHERE t.char_zone_instance_id = {} "
 				"ORDER BY t.char_zone_instance_id ASC "
 				"LIMIT {}",
@@ -90,7 +90,7 @@ public:
 			results = db.QueryDatabase(fmt::format(
 				"SELECT DISTINCT(t.char_id), t.char_zone_id, t.char_zone_instance_id, t.char_entity_id, c.name "
 				"FROM trader AS t "
-				"JOIN character_data AS c ON t.char_id = c.id "
+				"JOIN characters AS c ON t.char_id = c.id "
 				"ORDER BY t.char_zone_instance_id ASC "
 				"LIMIT {}",
 				max_results)
@@ -285,7 +285,7 @@ public:
 		auto query = fmt::format(
 			"SELECT t.id, t.char_id, c.name "
 			"FROM trader AS t "
-			"JOIN character_data AS c ON c.id = t.char_id "
+			"JOIN characters AS c ON c.id = t.char_id "
 			"WHERE t.char_zone_id = 151 AND t.char_zone_instance_id = {} AND t.item_sn = {} LIMIT 1",
 			instance_id,
 			serial_number
@@ -313,7 +313,7 @@ public:
 		std::vector<BazaarTraderSearch_Struct> all_entries{};
 
 		auto query = fmt::format(
-			"SELECT trader.*, c.`name` FROM `trader` INNER JOIN character_data AS c ON trader.char_id = c.id "
+			"SELECT trader.*, c.`name` FROM `trader` INNER JOIN characters AS c ON trader.char_id = c.id "
 			"WHERE {} ORDER BY trader.char_id ASC",
 			search_criteria_trader
 		);

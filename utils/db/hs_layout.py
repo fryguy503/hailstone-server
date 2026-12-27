@@ -18,6 +18,8 @@ from pathlib import Path
 
 import content_split
 import hs_names
+import hs_baseline
+import hs_spawn
 import hs_review
 from hs_fork_schema import repair_extras, repository_gaps
 from hs_legacy_schema import plan_legacy_schema, spell_bucket_key
@@ -28,21 +30,6 @@ from hs_layout_triggers import (
 ROOT = Path(__file__).resolve().parents[2]
 ROLES = ("character", "content", "runtime", "logs")
 CORE = {"db_version", "account", "character_data", "inventory", "items", "zone", "npc_types", "data_buckets"}
-# Old QueryServ and Spire write through the original names. Do not change the
-# grants or restore order of existing installations that used database:split.
-LEGACY_LOGS = {
-    "logs", "trader_audit", "spire_analytic_events", "spire_analytic_event_counts",
-    "spire_crash_reports", "spire_user_event_log", "dynamic_zone_resume_history",
-    "qs_merchant_transaction_log", "qs_merchant_transaction_record", "qs_merchant_transaction_record_entries",
-    "qs_player_aa_purchase_log", "qs_player_aa_rate_hourly", "qs_player_delete_record",
-    "qs_player_delete_record_entries", "qs_player_drop_record", "qs_player_drop_record_entries",
-    "qs_player_events", "qs_player_handin_log", "qs_player_handin_record", "qs_player_handin_record_entries",
-    "qs_player_item_delete_log", "qs_player_item_move_log", "qs_player_killed_by_log",
-    "qs_player_loot_records_log", "qs_player_move_record", "qs_player_move_record_entries",
-    "qs_player_npc_kill_log", "qs_player_npc_kill_record", "qs_player_npc_kill_record_entries",
-    "qs_player_qglobal_updates_log", "qs_player_speech", "qs_player_trade_log", "qs_player_trade_record",
-    "qs_player_trade_record_entries", "qs_player_ts_event_log",
-}
 RESERVED = {"mysql", "sys", "information_schema", "performance_schema"}
 
 
@@ -68,10 +55,16 @@ def inventories():
         rows = content_split.literals(block.group(1))
         if rows != sorted(set(rows)):
             raise ValueError(f"Unsorted or duplicate {key} table")
-        roles[key] = set(rows)
+        roles[key] = hs_names.logical_names(rows)
     if "hs_audit_log" not in roles["logs"] or "runtime_data_buckets" not in roles["runtime"]:
         raise ValueError("Incomplete C++ role inventory")
-    roles["logs"].update(LEGACY_LOGS)
+    external = re.search(r"\bkExternalLogs\s*=\s*\{([^{}]+)\};", cpp)
+    if not external:
+        raise ValueError("Review the external log inventory")
+    histories = content_split.literals(external[1])
+    if histories != sorted(set(histories)) or roles["logs"].intersection(histories):
+        raise ValueError("Unsorted or duplicate external history")
+    roles["logs"].update(histories)
     mapped = {}
     for role, tables in roles.items():
         for t in tables:
@@ -99,6 +92,10 @@ def version(key):
     if not match:
         raise ValueError("Review common/version.h")
     return int(match.group(1))
+
+
+def import_versions():
+    return hs_baseline.import_version("SERVER"), hs_baseline.import_version("CUSTOM")
 
 
 def target_versions():
@@ -181,6 +178,30 @@ def snapshot_index(cur, db, fields):
     return ["CREATE INDEX idx_hs_snapshot_history ON inventory_snapshots (charid, time_index, slotid)"]
 
 
+def duplicate_spawn_index(cur, db, fields):
+    """Only the known exact pair. Never infer duplicate indexes from their first columns."""
+    if "spawn2" not in fields:
+        return []
+    # MariaDB 10.5 has no IGNORED column. An ignored index cannot replace an active one.
+    ignored = "IGNORED" if rows(cur, """SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA='information_schema' AND TABLE_NAME='STATISTICS' AND COLUMN_NAME='IGNORED'""") else "'NO'"
+    keys = rows(cur, f"""SELECT INDEX_NAME, COLUMN_NAME, NON_UNIQUE, INDEX_TYPE, SUB_PART,
+        COLLATION, INDEX_COMMENT, {ignored} FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA=%s AND TABLE_NAME='spawn2'
+        AND INDEX_NAME IN ('spawngroupID','spawn2_spawngroupid_idx')""", (db,))
+    expected = {(name, "spawngroupID", 1, "BTREE", None, "A", "", "NO")
+                for name in ("spawngroupID", "spawn2_spawngroupid_idx")}
+    if len(keys) != 2 or set(keys) != expected:
+        return []
+    if rows(cur, """SELECT 1 FROM information_schema.KEY_COLUMN_USAGE
+        WHERE REFERENCED_TABLE_NAME IS NOT NULL AND
+        ((TABLE_SCHEMA=%s AND TABLE_NAME='spawn2' AND COLUMN_NAME='spawngroupID')
+        OR (REFERENCED_TABLE_SCHEMA=%s AND REFERENCED_TABLE_NAME='spawn2'
+        AND REFERENCED_COLUMN_NAME='spawngroupID')) LIMIT 1""", (db, db)):
+        return []
+    return ["ALTER TABLE spawn2 DROP INDEX spawn2_spawngroupid_idx"]
+
+
 def versions(cur, fields):
     cols = fields["db_version"]
     fields = [ident(k) if k in cols else "0" for k in ("version", "bots_version", "custom_version")]
@@ -213,11 +234,15 @@ def audit(cur, schemas):
     triggers = load_triggers(cur, db, moved, changes)
     fields = columns(cur, db)
     current = versions(cur, fields)
-    target, custom = target_versions()
+    target, custom = import_versions()
     repairs = plan_legacy_schema(fields, current[0], spell_bucket_key(cur, db))
     repairs += repair_extras(fields, current[0])
     checked, gaps = repository_gaps(fields)
     problems = []
+    if current[0] < 9000 or "schema_family" in fields["db_version"]:
+        problems.append("Expected an unconverted EQEmu 9xxx restore")
+    if "hs_deploys" in tables and "active" in fields["hs_deploys"] and rows(cur, "SELECT 1 FROM hs_deploys WHERE active=1 LIMIT 1"):
+        problems.append("Resolve active deployments before converting")
     trader = fields.get("trader", {})
     if ("item_unique_id" in trader and "item_sn" not in trader
             and rows(cur, "SELECT 1 FROM trader LIMIT 1")):
@@ -244,12 +269,16 @@ def audit(cur, schemas):
     if one(cur, "SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=%s", (db,))[0]:
         problems.append("Remove scheduled events from this isolated restore before converting")
     return {
-        "schemas": schemas, "versions": current, "target_server": target, "target_custom": custom,
+        "schemas": schemas, "versions": current, "import_server": target, "import_custom": custom,
+        "target_server": target_versions()[0], "target_custom": target_versions()[1],
+        "clear_history": sorted(hs_names.HISTORY),
+        "export_reward_maps": sorted(hs_baseline.ID_MAPS.keys() & tables.keys()),
         "layout": layout, "myisam": sorted(t for t in tables if tables[t] == "MyISAM"),
         "repairs": repairs, "blockers": problems, "renames": changes,
         "repositories_checked": checked, "missing_columns_before_upgrade": gaps,
         "triggers_requiring_review": len(triggers),
-        "indexes": event_index(cur, db, fields) + snapshot_index(cur, db, fields),
+        "indexes": event_index(cur, db, fields) + snapshot_index(cur, db, fields)
+                   + duplicate_spawn_index(cur, db, fields),
     }, triggers
 
 
@@ -275,9 +304,9 @@ def fingerprint(cur, db, table):
 def ready(cur, db):
     fields = columns(cur, db)
     server, bots, custom = versions(cur, fields)
-    if "bot_data" in fields and bots < version("CURRENT_BINARY_BOTS_DATABASE_VERSION"):
+    if "bot_data" in fields and bots < hs_baseline.import_version("BOTS"):
         raise ValueError("Restored bot data requires a matching bot database upgrade")
-    required_server, required_custom = target_versions()
+    required_server, required_custom = import_versions()
     if server < required_server or custom != required_custom:
         raise ValueError("A matching Hailstone world database:updates run is required")
     check_history(cur, fields, custom)
@@ -310,8 +339,10 @@ def config_for(cfg, hs, schemas):
     server["auto_database_updates"] = False
     hs.setdefault("database", {}).update(runtime_schema=schemas["runtime"],
                                          logs_schema=schemas["logs"], compact_names=True, migrate_at_boot=False)
-    cfg.setdefault("spire", {}).update(launcher_start=False, disable_auto_updates=True)
-    cfg.setdefault("web-admin", {}).setdefault("launcher", {}).update(isRunning=False, minZoneProcesses=0)
+    if "spire" in cfg:
+        cfg["spire"].update(launcher_start=False, disable_auto_updates=True)
+    if "web-admin" in cfg:
+        cfg["web-admin"].setdefault("launcher", {}).update(isRunning=False, minZoneProcesses=0)
     return cfg, hs
 
 
@@ -350,10 +381,12 @@ def read_manifest(cur, schemas, layout, changes):
 
 def verify(cur, manifest):
     schemas, layout = manifest["schemas"], manifest["layout"]
-    if manifest["format"] not in (1, 2) or set(schemas) != set(ROLES) or not CORE <= layout.keys():
+    if manifest["format"] not in (1, 2, 3) or set(schemas) != set(ROLES) or not CORE <= layout.keys():
         raise ValueError("Not a complete conversion manifest")
-    changes = manifest["renames"] if manifest["format"] == 2 else {}
-    if manifest["format"] == 2 and changes != hs_names.renames(layout):
+    changes = manifest["renames"] if manifest["format"] >= 2 else {}
+    if manifest["format"] == 3:
+        hs_baseline.verify(cur, layout)
+    if manifest["format"] == 3 and changes != hs_names.renames(layout):
         raise ValueError("Unexpected physical names in the conversion manifest")
     for role in ROLES:
         actual = table_info(cur, schemas[role])
@@ -389,6 +422,8 @@ def split(cur, plan, output, review):
         FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=%s
     """, (db,))
     manifest = read_manifest(cur, schemas, layout, changes)
+    if plan.get("baseline") == 1:
+        manifest["format"] = 3
     write_private(output / "before-split.json", manifest)
     for role in ROLES[1:]:
         cur.execute(f"CREATE DATABASE {ident(schemas[role])} CHARACTER SET "
@@ -483,7 +518,7 @@ def upgrade(cur, plan, args, database):
     if args.world:
         expected_bots = native(args.world, args.out, database, "database:version")
         if ("bot_data" in plan["layout"] and not expected_bots
-                and plan["versions"][1] < version("CURRENT_BINARY_BOTS_DATABASE_VERSION")):
+                and plan["versions"][1] < hs_baseline.import_version("BOTS")):
             raise ValueError("Enable bot migrations on the restored default ruleset before importing bot data")
     else:
         # An already upgraded restore may be split without a local World binary.
@@ -496,9 +531,10 @@ def upgrade(cur, plan, args, database):
     for sql in plan["repairs"]:
         cur.execute(sql)
     if args.world:
-        native(args.world, args.out, database, "database:updates", "--phase", "all", "--skip-backup")
+        native(args.world, args.out, database, "database:updates", "--phase", "all", "--skip-backup",
+               "--import-legacy", db)
     ready(cur, db)
-    if expected_bots and versions(cur, columns(cur, db))[1] < expected_bots:
+    if expected_bots and versions(cur, columns(cur, db))[1] < hs_baseline.import_version("BOTS"):
         raise ValueError("World did not finish the bot database migrations")
 
 
@@ -534,6 +570,7 @@ def convert(cur, schemas, args, cfg, hs):
     # Discover the new tables added by the native migration runner. Do not
     # assume its output matches the preflight inventory.
     check_idle(cur, db)
+    hs_spawn.prepare(cur, db)
     after, _ = audit(cur, schemas)
     if missing := sorted(plan["layout"].keys() - after["layout"].keys()):
         raise ValueError(f"Source tables disappeared during migration: {missing}")
@@ -545,6 +582,16 @@ def convert(cur, schemas, args, cfg, hs):
                          f"non-InnoDB {after['myisam']}, remaining repairs {len(after['repairs'])}")
     for sql in after["indexes"]:
         cur.execute(sql)
+    # All previous upgrade tracks were verified on the copy. Only the four
+    # named control tables lose their history. Never erase game, audit or backup data.
+    write_private(args.out / "legacy-control.json", {
+        t: fingerprint(cur, db, t) for t in sorted(hs_names.HISTORY | {"db_version"})
+    })
+    maps = after["export_reward_maps"]
+    hs_baseline.install(cur, db, columns(cur, db), maps, args.out, write_private)
+    for table in maps:
+        del after["layout"][table]
+    after["baseline"] = 1
     manifest = split(cur, after, args.out, review)
     if args.world:
         native(args.world, args.out, cfg["server"]["database"], "database:engine-ddl", schemas=schemas)
@@ -559,7 +606,7 @@ def verify_runtime(cfg, hs, manifest):
     server = cfg["server"]
     if server["database"]["db"] != schemas["character"]:
         raise ValueError("Manifest belongs to another database")
-    if manifest["format"] == 2:
+    if manifest["format"] >= 2:
         opts = hs.get("database", {})
         content = server.get("content_database", {})
         if (opts.get("compact_names") is not True or content.get("db") != schemas["content"]

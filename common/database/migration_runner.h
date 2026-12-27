@@ -40,7 +40,7 @@ namespace hs::migrations {
 
 enum class Track : uint8_t { Server, Bots, Custom };
 
-const char*                   TrackName(Track t);       // "server", "bots", "custom": hs_migrations_applied.set
+const char*                   TrackName(Track t);       // "server", "bots", "custom": schema_migrations.set
 const char*                   PhaseName(MigrationPhase p); // "expand", "data", "contract", "offline"; "unset"
 std::optional<MigrationPhase> ParsePhase(std::string_view name);
 
@@ -100,7 +100,7 @@ public:
 	virtual bool NeedsRun(const ManifestEntry& e) = 0;
 	// Runs the entry's SQL. False with the reason.
 	virtual bool Apply(const ManifestEntry& e, std::string* error) = 0;
-	// Writes the entry's hs_migrations_applied row (state applied).
+	// Writes the entry's schema_migrations row (state applied).
 	virtual bool Record(const ManifestEntry& e, MigrationPhase phase, std::string* error) = 0;
 	// Called once, before the first entry's SQL runs (the stand-alone server's full dump).
 	virtual void BeforeFirstApply() {}
@@ -186,8 +186,8 @@ BatchResult RunBatches(const std::function<bool(uint64_t* rows, std::string* err
 constexpr const char* kRunnerLock            = "hs_migrations";
 constexpr int         kRunnerLockWaitSeconds = 600;
 
-// hs_migrations_applied (player DB; made by the runner itself, step5-plan.md 1.6).
-constexpr std::string_view kAppliedTable = "hs_migrations_applied";
+// schema_migrations (player DB; made by the runner itself, step5-plan.md 1.6).
+constexpr std::string_view kAppliedTable = "schema_migrations";
 const std::string&         AppliedTableSql();
 
 // The lint every manifest must pass (also run by tests/database_update_test.h on the real manifests): a custom entry

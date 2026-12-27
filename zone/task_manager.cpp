@@ -524,7 +524,7 @@ bool TaskManager::SaveClientState(Client *client, ClientTaskState *cts)
 				);
 
 				std::string query = StringFormat(
-					"REPLACE INTO character_tasks (charid, taskid, slot, type, acceptedtime, was_rewarded) "
+					"REPLACE INTO task_progress (charid, taskid, slot, type, acceptedtime, was_rewarded) "
 					"VALUES (%i, %i, %i, %i, %i, %d)",
 					character_id,
 					task_id,
@@ -545,7 +545,7 @@ bool TaskManager::SaveClientState(Client *client, ClientTaskState *cts)
 			}
 
 			std::string query =
-							"REPLACE INTO character_activities (charid, taskid, activityid, donecount, completed) "
+							"REPLACE INTO task_activity_progress (charid, taskid, activityid, donecount, completed) "
 							"VALUES ";
 
 			int updated_activity_count = 0;
@@ -1580,7 +1580,7 @@ bool TaskManager::LoadClientState(Client *client, ClientTaskState *cts)
 			continue;
 		}
 
-		// this used to be loaded from character_tasks
+		// this used to be loaded from task_progress
 		// this should just load from the tasks table
 		auto type = task->type;
 
@@ -1792,7 +1792,7 @@ bool TaskManager::LoadClientState(Client *client, ClientTaskState *cts)
 	}
 
 	std::string query = StringFormat(
-		"SELECT `taskid` FROM character_enabledtasks "
+		"SELECT `taskid` FROM enabled_tasks "
 		"WHERE `charid` = %i AND `taskid` > 0 "
 		"ORDER BY `taskid` ASC",
 		character_id
@@ -1941,7 +1941,7 @@ void TaskManager::SyncClientSharedTaskWithPersistedState(Client *c, ClientTaskSt
 							shared_task->activity[a.activity_id].activity_state =
 								(a.completed_time > 0 ? ActivityCompleted : ActivityHidden);
 
-							// flag to update character_activities table entry on save
+							// flag to update task_activity_progress table entry on save
 							shared_task->activity[a.activity_id].updated = true;
 
 							// set flag to persist later
@@ -2005,7 +2005,7 @@ void TaskManager::SyncClientSharedTaskRemoveLocalIfNotExists(Client *c, ClientTa
 
 			if (removed_task->reward_method == METHODSELECT) {
 				database.QueryDatabase(fmt::format(
-					"DELETE FROM character_task_reward_instances "
+					"DELETE FROM task_reward_instances "
 					"WHERE character_id = {} AND task_id = {}",
 					c->CharacterID(),
 					removed_task_id

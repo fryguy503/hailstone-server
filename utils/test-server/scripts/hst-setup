@@ -186,6 +186,11 @@ if [ "$(sql -N -e 'show tables' | wc -l)" -eq 0 ]; then
 	rm -rf "$tmp"
 	sql -e 'source /src/loginserver/login_util/login_schema.sql'
 fi
+# A stock seed needs an explicit offline conversion. It cannot be upgraded at boot.
+if [ "$(sql -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='db_version' AND COLUMN_NAME='schema_family'")" != 1 ]; then
+	echo "Stock seed prepared. Convert this isolated restore with /src/utils/db/hs_layout.py, install its staged configs and rerun hst-setup. See docs/server/database-conversion.md." >&2
+	exit 1
+fi
 sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version before: /'
 bin/world database:updates
 sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version after:  /'

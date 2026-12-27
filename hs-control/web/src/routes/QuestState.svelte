@@ -22,10 +22,10 @@
 	const canInspect = $derived(read && can('players.manage'));
 	let selected = $state.raw<QuestStateRow | null>(null);
 	import { comparisons } from '../lib/botSpells';
-	type UsageData = Record<'merchantlist' | 'spell_buckets' | 'bot_spells_entries',
+	type UsageData = Record<'merchant_stock' | 'spell_buckets' | 'bot_spells_entries',
 		{ total: string; samples: { label: string; comparison: string; value: string }[] }>;
 	const usageSources: [keyof UsageData, string][] = [
-		['merchantlist', 'Merchant'], ['spell_buckets', 'Spell'], ['bot_spells_entries', 'Bot spell']];
+		['merchant_stock', 'Merchant'], ['spell_buckets', 'Spell'], ['bot_spells_entries', 'Bot spell']];
 	const mayReadContent = $derived(can('content.read'));
 	const compareLabel = (raw: string) => comparisons.find((_, i) => String(i) === raw) ?? raw;
 	let shown = $state<{ value: string | null; usage: UsageData | null } | null>(null);

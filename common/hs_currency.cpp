@@ -24,8 +24,8 @@ bool Transactional(Database& db)
 {
 	// Pin metadata before inspecting the engines. All five tables are on
 	// Player, even when Content and Logs have separate connections.
-	const auto characters = hs::db::PhysicalName("character_data");
-	const auto balances   = hs::db::PhysicalName("character_alt_currency");
+	const auto characters = hs::db::PhysicalName("characters");
+	const auto balances   = hs::db::PhysicalName("alt_currency");
 	auto opened = db.QueryDatabase(fmt::format(
 		"SELECT 1 FROM hs_character_online CROSS JOIN hs_holders CROSS JOIN `{}` "
 		"CROSS JOIN hs_currency_adjustments CROSS JOIN `{}` WHERE 0", characters, balances), false);
@@ -49,7 +49,7 @@ bool LockOwner(Database& db, const lease::Holder& holder, const lease::AcquireRe
 	if (!owner.Success() || owner.RowCount() != 1) return false;
 	auto identity = db.QueryDatabase(fmt::format(
 		"SELECT id FROM `{}` WHERE id={} AND account_id={} AND deleted_at IS NULL FOR UPDATE",
-		hs::db::PhysicalName("character_data"), request.character_id, request.account_id), false);
+		hs::db::PhysicalName("characters"), request.character_id, request.account_id), false);
 	return identity.Success() && identity.RowCount() == 1;
 }
 
@@ -60,9 +60,9 @@ bool ApplyPending(Database& db, uint32_t character, const std::map<uint32_t, uin
 		"(a.account_id=c.account_id AND BINARY a.character_name=BINARY c.name) "
 		"FROM hs_currency_adjustments a JOIN `{}` c ON c.id=a.character_id "
 		"WHERE a.character_id={} AND a.state='pending' ORDER BY a.currency_id,a.id FOR UPDATE",
-		hs::db::PhysicalName("character_data"), character), false);
+		hs::db::PhysicalName("characters"), character), false);
 	if (!pending.Success()) return false;
-	const auto balances = "`" + hs::db::PhysicalName("character_alt_currency") + "`";
+	const auto balances = "`" + hs::db::PhysicalName("alt_currency") + "`";
 	for (auto row = pending.begin(); row != pending.end(); ++row) {
 		uint64_t receipt;
 		uint32_t currency, item, expected, desired;

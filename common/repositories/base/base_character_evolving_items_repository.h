@@ -94,7 +94,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("character_evolving_items");
+		return std::string("evolving_items");
 	}
 
 	static std::string BaseSelect()
@@ -134,7 +134,7 @@ public:
 
 	static CharacterEvolvingItems GetCharacterEvolvingItems(
 		const std::vector<CharacterEvolvingItems> &character_evolving_itemss,
-		int character_evolving_items_id
+		uint64_t character_evolving_items_id
 	)
 	{
 		for (auto &character_evolving_items : character_evolving_itemss) {
@@ -148,7 +148,7 @@ public:
 
 	static CharacterEvolvingItems FindOne(
 		Database& db,
-		int character_evolving_items_id
+		uint64_t character_evolving_items_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -182,7 +182,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int character_evolving_items_id
+		uint64_t character_evolving_items_id
 	)
 	{
 		auto results = db.QueryDatabase(

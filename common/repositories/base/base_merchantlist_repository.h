@@ -55,11 +55,6 @@ public:
 		std::string content_flags_disabled;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("merchantid");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -118,7 +113,7 @@ public:
 
 	static std::string TableName()
 	{
-		return std::string("merchantlist");
+		return std::string("merchant_stock");
 	}
 
 	static std::string BaseSelect()
@@ -164,77 +159,28 @@ public:
 		return e;
 	}
 
-	static Merchantlist GetMerchantlist(
-		const std::vector<Merchantlist> &merchantlists,
-		int merchantlist_id
-	)
+	static std::string KeyFilter(const Merchantlist& key)
 	{
-		for (auto &merchantlist : merchantlists) {
-			if (merchantlist.merchantid == merchantlist_id) {
-				return merchantlist;
-			}
-		}
+		return fmt::format("`merchantid` = {} AND `slot` = {}", key.merchantid, key.slot);
+	}
 
+	static Merchantlist GetMerchantlist(const std::vector<Merchantlist>& rows, const Merchantlist& key)
+	{
+		for (const auto& row : rows) {
+			if (row.merchantid == key.merchantid && row.slot == key.slot) return row;
+		}
 		return NewEntity();
 	}
 
-	static Merchantlist FindOne(
-		Database& db,
-		int merchantlist_id
-	)
+	static Merchantlist FindOne(Database& db, const Merchantlist& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				merchantlist_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			Merchantlist e{};
-
-			e.merchantid             = row[0] ? static_cast<int32_t>(atoi(row[0])) : 0;
-			e.slot                   = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.item                   = row[2] ? static_cast<int32_t>(atoi(row[2])) : 0;
-			e.faction_required       = row[3] ? static_cast<int16_t>(atoi(row[3])) : -100;
-			e.level_required         = row[4] ? static_cast<uint8_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.min_status             = row[5] ? static_cast<uint8_t>(strtoul(row[5], nullptr, 10)) : 0;
-			e.max_status             = row[6] ? static_cast<uint8_t>(strtoul(row[6], nullptr, 10)) : 255;
-			e.alt_currency_cost      = row[7] ? static_cast<uint16_t>(strtoul(row[7], nullptr, 10)) : 0;
-			e.classes_required       = row[8] ? static_cast<int32_t>(atoi(row[8])) : 65535;
-			e.probability            = row[9] ? static_cast<int32_t>(atoi(row[9])) : 100;
-			e.bucket_name            = row[10] ? row[10] : "";
-			e.bucket_value           = row[11] ? row[11] : "";
-			e.bucket_comparison      = row[12] ? static_cast<uint8_t>(strtoul(row[12], nullptr, 10)) : 0;
-			e.min_expansion          = row[13] ? static_cast<int8_t>(atoi(row[13])) : -1;
-			e.max_expansion          = row[14] ? static_cast<int8_t>(atoi(row[14])) : -1;
-			e.content_flags          = row[15] ? row[15] : "";
-			e.content_flags_disabled = row[16] ? row[16] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int merchantlist_id
-	)
+	static int DeleteOne(Database& db, const Merchantlist& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				merchantlist_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -246,8 +192,6 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.merchantid));
-		v.push_back(columns[1] + " = " + std::to_string(e.slot));
 		v.push_back(columns[2] + " = " + std::to_string(e.item));
 		v.push_back(columns[3] + " = " + std::to_string(e.faction_required));
 		v.push_back(columns[4] + " = " + std::to_string(e.level_required));
@@ -266,11 +210,10 @@ public:
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.merchantid
+				KeyFilter(e)
 			)
 		);
 
@@ -311,7 +254,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.merchantid = results.LastInsertedID();
 			return e;
 		}
 
@@ -468,19 +410,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

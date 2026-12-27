@@ -46,7 +46,7 @@ hsb_defaults() {
 	: "${RUNS_KEEP_DAYS:=400}"
 	: "${ARCHIVE_COALESCE_S:=3600}"
 	: "${LAN_TRUST_HOST:=}"
-	: "${CHECKSUM_TABLES:=account character_data}"
+	: "${CHECKSUM_TABLES:=account characters}"
 	# the restore test (restore_test.sh, slice D5-11)
 	: "${RESTORE_DIR:=/var/tmp/hs-restore}"
 	: "${RESTORE_MINUTES_AGO:=10}"
@@ -59,7 +59,7 @@ hsb_defaults() {
 	: "${RESTORE_MIN_FREE_MB:=4096}"
 	: "${RESTORE_FREE_FACTOR:=15}"
 	: "${RESTORE_FLOOR_MB:=2048}"
-	: "${RESTORE_COUNT_TABLES:=character_data inventory character_currency}"
+	: "${RESTORE_COUNT_TABLES:=characters inventory currency}"
 	: "${RESTORE_COUNT_SLACK_PCT:=5}"
 	: "${RESTORE_COUNT_SLACK_ROWS:=1000}"
 	[ -n "$RUNS_SCHEMA" ] || RUNS_SCHEMA=$PLAYER_SCHEMA

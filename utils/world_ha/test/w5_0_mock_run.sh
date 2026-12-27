@@ -6,7 +6,7 @@
 # It copies what the real server does (review of W5-0): zones that live through the kill log no new "Time Broadcast"
 # line (Zone::GetTimeSync asks only once); zones booted after the restart (here by W50_AFTER_CMD) do. The old world
 # handed out three blocks of group ids (three zone connections), so the new group's id 1001 is a restarted counter
-# even though it is above every group row from before the kill. merchantlist_temp is only in the runtime schema named
+# even though it is above every group row from before the kill. merchant_resale_stock is only in the runtime schema named
 # by hailstorm.json.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -117,11 +117,11 @@ case $q in
 *"FROM trader"*)
 	h $'id\tchar_id'
 	[ "$phase" = before ] && row $'1\t15' ;;
-*'`peq_runtime`.merchantlist_temp'*)
+*'`peq_runtime`.merchant_resale_stock'*)
 	h $'npcid\tslot'
 	row $'1001\t1' ;;
-*merchantlist_temp*)
-	echo "ERROR 1146 (42S02): Table 'peq.merchantlist_temp' doesn't exist" >&2
+*merchant_resale_stock*)
+	echo "ERROR 1146 (42S02): Table 'peq.merchant_resale_stock' doesn't exist" >&2
 	exit 1 ;;
 *"FROM eqtime"*)
 	h $'minute\thour\tday\tmonth\tyear\trealtime'
@@ -174,7 +174,7 @@ done
 check "groups wiped" "| group_id | 2 | 0 | wiped |"
 check "guild online partly" "| guild_online | 2 | 1 | partly lost (1 rows) |"
 check "trader wiped" "| trader | 1 | 0 | wiped |"
-check "merchant kept" "| merchantlist_temp | 1 | 1 | kept |"
+check "merchant kept" "| merchant_resale_stock | 1 | 1 | kept |"
 check "registry time" "Content registry: ready in [5896] ms"
 check "group id reuse" "new group id 1001 is in block 2 (ids 1001-2000, what the new world gives its zone connection number 2); the old world had handed out at least 3 blocks (ids 1-3000)"
 check "counter started again" "the counter started again"
@@ -216,8 +216,8 @@ rm -f "$fake/state/dbfail"
 echo '{}' >"$fake/server/hailstorm.json"
 chk=$(PATH="$fake/bin:$PATH" MARIADB="$fake/bin/fakedb" bash "$script" check "$fake/chk2" 2>&1)
 rc=$?
-if [ $rc = 1 ] && echo "$chk" | grep -q "merchantlist_temp.tsv: ERROR 1146"; then
-	echo "PASS mock: a missing merchantlist_temp is an error"
+if [ $rc = 1 ] && echo "$chk" | grep -q "merchant_resale_stock.tsv: ERROR 1146"; then
+	echo "PASS mock: a missing merchant_resale_stock is an error"
 else
 	echo "FAIL mock: check without the runtime schema: exit $rc, '$chk'"
 	failed=1

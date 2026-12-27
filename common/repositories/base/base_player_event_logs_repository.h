@@ -177,7 +177,7 @@ public:
 
 	static PlayerEventLogs GetPlayerEventLogs(
 		const std::vector<PlayerEventLogs> &player_event_logss,
-		int player_event_logs_id
+		int64_t player_event_logs_id
 	)
 	{
 		for (auto &player_event_logs : player_event_logss) {
@@ -191,7 +191,7 @@ public:
 
 	static PlayerEventLogs FindOne(
 		Database& db,
-		int player_event_logs_id
+		int64_t player_event_logs_id
 	)
 	{
 		auto results = db.QueryDatabase(
@@ -230,7 +230,7 @@ public:
 
 	static int DeleteOne(
 		Database& db,
-		int player_event_logs_id
+		int64_t player_event_logs_id
 	)
 	{
 		auto results = db.QueryDatabase(

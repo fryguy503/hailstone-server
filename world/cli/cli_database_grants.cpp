@@ -75,7 +75,7 @@ void WorldserverCLI::DatabaseGrants(int argc, char **argv, argh::parser &cmd, st
 	description = "Prints the logs schema's grants (audit log append-only), or --check checks them (hot-patch-ops.md 12.6)";
 
 	std::vector<std::string> options = {"--accounts", "--sealer", "--no-sealer", "--check", "--sealer-credentials",
-		"--list-users"};
+		"--list-users", "--list-external"};
 
 	if (cmd[{"-h", "--help"}]) {
 		return;
@@ -91,6 +91,11 @@ void WorldserverCLI::DatabaseGrants(int argc, char **argv, argh::parser &cmd, st
 	}
 
 	// the configured game user names, one a line (utils/db/d5_9_grants.sh grants these accounts and leaves others alone)
+	if (cmd[{"--list-external"}]) {
+		for (const auto& t : hs::db::ExternalLogs()) std::cout << "external-log " << t << std::endl;
+		std::exit(0);
+	}
+
 	if (cmd[{"--list-users"}]) {
 		std::cout << "game-user " << c->DatabaseUsername << std::endl;
 		if (!c->ContentDbUsername.empty() && c->ContentDbUsername != c->DatabaseUsername) {

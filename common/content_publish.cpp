@@ -216,7 +216,7 @@ bool WriteRegistrySegments(
 		}
 	}
 
-	// spells: a changed spells_new row (2) or damage shield (17) rebuilds the spell's record
+	// spells: a changed spells row (2) or damage shield (17) rebuilds the spell's record
 	std::set<uint32> spell_ids;
 	for (const uint8 d : {kDomainSpells, kDomainSpellServer}) {
 		EachRow(state, d, [&](const RowKey& key, const Stored& row) {
@@ -411,7 +411,7 @@ bool WriteRegistrySegments(
 
 	if (!prev) {
 		if (spell_changes.empty()) {
-			error = "no spell could be built: spells_new is empty";
+			error = "no spell could be built: spells is empty";
 			return false;
 		}
 		std::vector<SPDat_Spell_Struct> records(spell_changes.rbegin()->first + 1); // zeroed, padding included

@@ -306,7 +306,7 @@ private:
 		hs::db::UnitOutcome o;
 		{
 			hs::db::UnitScope u(db, "OP_Save", 7);
-			TEST_ASSERT(db.QueryDatabase("UPDATE character_data SET x = 1").Success());
+			TEST_ASSERT(db.QueryDatabase("UPDATE characters SET x = 1").Success());
 			db.cut = true;
 			TEST_ASSERT(!db.QueryDatabase("UPDATE inventory SET charges = 1").Success());
 			TEST_ASSERT(db.Unit().failed);
@@ -411,7 +411,7 @@ private:
 		zone_db.cut = true;
 		TEST_ASSERT(!host.QueryDatabase("INSERT INTO logs VALUES (3)").Success());
 		const auto sent = zone_db.sent.size();
-		TEST_ASSERT(!zone_db.QueryDatabase("UPDATE character_data SET x = 1").Success());
+		TEST_ASSERT(!zone_db.QueryDatabase("UPDATE characters SET x = 1").Success());
 		TEST_ASSERT_EQUALS(zone_db.sent.size(), sent);
 	}
 

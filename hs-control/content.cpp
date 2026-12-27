@@ -88,7 +88,7 @@ const std::vector<std::string>& ListDetails(const cc::TableInfo& t)
 		for (int i = 1; i <= 12; ++i) fields.push_back("effectid" + std::to_string(i));
 		return fields;
 	}();
-	if (t.name == "spells_new") return spells;
+	if (t.name == "spells") return spells;
 	static const std::vector<std::string> auras{
 		"npc_type", "spell_id", "distance", "aura_type", "spawn_type", "movement", "duration", "icon", "cast_time"
 	};
@@ -1353,7 +1353,7 @@ Answer NpcChoices(Database& db, const json& input)
 		choices = fmt::format(
 			"SELECT m.id,COALESCE(a.matched_name,a.name,'') AS name,m.linked FROM "
 			"(SELECT l.merchantid AS id,COUNT(*) AS linked,MAX({}) AS item_match "
-			"FROM merchantlist l LEFT JOIN items i ON i.id=l.item WHERE {} GROUP BY l.merchantid) m "
+			"FROM merchant_stock l LEFT JOIN items i ON i.id=l.item WHERE {} GROUP BY l.merchantid) m "
 			"LEFT JOIN (SELECT merchant_id,MIN(name) AS name,MIN(CASE WHEN {} THEN name END) AS matched_name "
 			"FROM npc_types WHERE {} GROUP BY merchant_id) a ON a.merchant_id=m.id "
 			"WHERE m.item_match OR a.matched_name IS NOT NULL",
@@ -1438,7 +1438,7 @@ Answer Merchants(Database& db, const json& input)
 			if (numeric) where += fmt::format(" AND l.merchantid={}", id);
 			else npc += fmt::format(" AND LOCATE('{}',n.name)>0", db.Escape(q));
 		} else {
-			where += " AND l.merchantid IN (SELECT m.merchantid FROM merchantlist m ";
+			where += " AND l.merchantid IN (SELECT m.merchantid FROM merchant_stock m ";
 			where += numeric ? fmt::format("WHERE m.item={})",id) :
 				fmt::format("JOIN items i ON i.id=m.item WHERE LOCATE('{}',i.Name)>0)",db.Escape(item));
 		}
@@ -1456,8 +1456,8 @@ Answer Merchants(Database& db, const json& input)
 	if (!db.TransactionBeginStrict().Success()) return MerchantUnavailable();
 	const auto read = [&]() -> Answer {
 		auto result = db.QueryDatabase(fmt::format(
-			"WITH matched AS (SELECT l.merchantid AS id,COUNT(*) AS slots FROM merchantlist l WHERE {} GROUP BY l.merchantid) "
-			"SELECT counts.total,p.id,p.slots,GREATEST(0,COALESCE((SELECT MAX(merchantid) FROM merchantlist),0),"
+			"WITH matched AS (SELECT l.merchantid AS id,COUNT(*) AS slots FROM merchant_stock l WHERE {} GROUP BY l.merchantid) "
+			"SELECT counts.total,p.id,p.slots,GREATEST(0,COALESCE((SELECT MAX(merchantid) FROM merchant_stock),0),"
 			"COALESCE((SELECT MAX(merchant_id) FROM npc_types),0)) FROM (SELECT COUNT(*) AS total FROM matched) counts "
 			"LEFT JOIN (SELECT * FROM matched ORDER BY id LIMIT {} OFFSET {}) p ON 1 ORDER BY p.id",where,limit,offset),false);
 		uint32_t total, last;
@@ -1495,14 +1495,14 @@ Answer Merchant(Database& db, const json& input)
 	if (!db.TransactionBeginStrict().Success()) return MerchantUnavailable();
 	const auto read = [&]() -> Answer {
 		auto result = db.QueryDatabase(fmt::format(
-			"SELECT l.*,i.Name,i.price,i.icon,i.stacksize,i.id FROM merchantlist l LEFT JOIN items i ON i.id=l.item "
+			"SELECT l.*,i.Name,i.price,i.icon,i.stacksize,i.id FROM merchant_stock l LEFT JOIN items i ON i.id=l.item "
 			"WHERE l.merchantid={} ORDER BY l.slot LIMIT 5001",id), false);
 		if (!result.Success() || result.ColumnCount() < 8) return MerchantUnavailable();
 		if (!result.RowCount()) return Answer::Error(404, "missing", "Merchant list not found.");
 		if (result.RowCount() > 5000) return MerchantTooLarge();
 		Answer answer;
 		answer.body = {{"id",key}, {"items",json::array()}, {"npcs",json::array()}};
-		const auto* descriptor = cc::FindTable("merchantlist");
+		const auto* descriptor = cc::FindTable("merchant_stock");
 		if (!descriptor) return MerchantUnavailable();
 		uint32_t last = 0;
 		const auto end = result.ColumnCount() - 5;
@@ -1543,7 +1543,7 @@ Answer AuraDirectory(Database& db, const json& input)
 	auto result = db.QueryDatabase(fmt::format(
 		"SELECT a.type,a.name,a.npc_type,a.spell_id,a.distance,a.aura_type,a.spawn_type,a.movement,"
 		"a.duration,a.icon,a.cast_time,s.name,e.name,n.name,e.new_icon,{},{} FROM auras a "
-		"LEFT JOIN spells_new s ON s.id=a.type LEFT JOIN spells_new e ON e.id=a.spell_id "
+		"LEFT JOIN spells s ON s.id=a.type LEFT JOIN spells e ON e.id=a.spell_id "
 		"LEFT JOIN npc_types n ON n.id=a.npc_type ORDER BY a.type LIMIT 5001",
 		HasPersistentEffect(AuraSpell::Cast), HasPersistentEffect(AuraSpell::Effect)), false);
 	if (!result.Success()) return Answer::Error(503, "db_error", "Cannot read auras.");
@@ -1700,7 +1700,7 @@ Answer ExpansionStats(Database& db)
 	for (const auto* name : Expansion::ExpansionName) names.push_back(name);
 	for (const auto* table : {
 		"blocked_spells", "bot_starting_items", "doors", "fishing", "forage", "global_loot", "ground_spawns",
-		"lootdrop", "lootdrop_entries", "loottable", "merchantlist", "npc_spells_entries", "object", "spawn2",
+		"lootdrop", "lootdrop_entries", "loottable", "merchant_stock", "npc_spells_entries", "object", "spawn2",
 		"spawnentry", "start_zones", "starting_items", "tradeskill_recipe", "traps", "zone", "zone_points"
 	}) {
 		if (!available.contains(table)) continue;
@@ -1805,7 +1805,7 @@ static json RowBody(Database& db, const cc::TableInfo& t, const cc::RowValues& k
 		{"key", changesets::RowValuesJson(key)},
 		{"row", changesets::RowValuesJson(*cur.row)},
 		{"base_hash", cc::HexOf(*cur.hash)},
-		{"editable", t.editable && (t.name != "merchantlist" || changesets::MerchantRestorable(db, t, *cur.row, false)) &&
+		{"editable", t.editable && (t.name != "merchant_stock" || changesets::MerchantRestorable(db, t, *cur.row, false)) &&
 		             (t.section != "loot" || changesets::LootRestorable(db, t, *cur.row, false)) &&
 		             (t.section != "factions" || cc::CheckRow(t, *cur.row).empty())},
 	};
@@ -1821,7 +1821,7 @@ Answer Search(Database& db, const SearchRequest& req)
 	if (t->IsDocument()) {
 		return Answer::Error(400, "invalid", fmt::format("{} holds documents: read them by key", t->name));
 	}
-	if (req.full && (t->scripts || t->name == "merchantlist" || t->section == "loot" || t->section == "factions")) {
+	if (req.full && (t->scripts || t->name == "merchant_stock" || t->section == "loot" || t->section == "factions")) {
 		return Answer::Error(400, "invalid", "This table must be read by key.");
 	}
 	if (req.full && req.limit > 200) {
@@ -1836,10 +1836,10 @@ Answer Search(Database& db, const SearchRequest& req)
 		labels.emplace_back(output, fmt::format("(SELECT r.{} FROM {} r WHERE r.id={}.{})",
 			Quoted(label), Quoted(table), Quoted(t->name), Quoted(field)));
 	};
-	if (t->name == "bot_spells_entries" || t->name == "auras") link("spell_id", "spells_new", "name", "spell_name");
-	if (t->name == "npc_spells_entries") link("spellid", "spells_new", "name", "spell_name");
+	if (t->name == "bot_spells_entries" || t->name == "auras") link("spell_id", "spells", "name", "spell_name");
+	if (t->name == "npc_spells_entries") link("spellid", "spells", "name", "spell_name");
 	if (t->name == "auras") {
-		link("type", "spells_new", "name", "casting_name");
+		link("type", "spells", "name", "casting_name");
 		link("npc_type", "npc_types", "name", "npc_name");
 	}
 	if (t->name == "alternate_currency" || t->name == "items_evolving_details") link("item_id", "items", "Name", "item_name");
@@ -1881,8 +1881,8 @@ Answer Search(Database& db, const SearchRequest& req)
 	// Resolve inherited mana and recast defaults for the preview only.
 	// These numbers must not broaden a search for a spell name or ID.
 	if (t->name == "bot_spells_entries") {
-		link("spell_id", "spells_new", "mana", "spell_mana");
-		link("spell_id", "spells_new", "recast_time", "spell_recast");
+		link("spell_id", "spells", "mana", "spell_mana");
+		link("spell_id", "spells", "recast_time", "spell_recast");
 	}
 	const auto cols  = ListColumns(*t);
 	std::string select, order;

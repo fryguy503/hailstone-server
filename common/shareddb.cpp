@@ -128,7 +128,7 @@ void SharedDatabase::SetMailKey(uint32 character_id, uint32 ip_address, uint32 m
 	// hailstorm (W5-4b, world-ha.md 5.6): the key column only. A whole-row write here (FindOne then UpdateOne) put back
 	// whatever the row held when it was read, over a zone's save that landed in between.
 	auto r = QueryDatabase(fmt::format(
-		"UPDATE `character_data` SET `mailkey` = '{}' WHERE `id` = {}", Strings::Escape(full_mail_key), character_id
+		"UPDATE `characters` SET `mailkey` = '{}' WHERE `id` = {}", Strings::Escape(full_mail_key), character_id
 	));
 	if (!r.Success()) {
 		LogError("Failed to set mailkey to [{}] for character_id [{}]", full_mail_key, character_id);
@@ -1268,7 +1268,7 @@ const EvolveInfo* SharedDatabase::GetEvolveInfo(uint32 loregroup) {
 }
 
 int SharedDatabase::GetMaxSpellID() {
-	const std::string query = "SELECT MAX(id) FROM spells_new";
+	const std::string query = "SELECT MAX(id) FROM spells";
 	auto results = QueryDatabase(query);
     if (!results.Success()) {
         return -1;
@@ -1306,7 +1306,7 @@ void SharedDatabase::SaveCharacterInspectMessage(uint32 character_id, const Insp
 
 uint32 SharedDatabase::GetSpellsCount()
 {
-	auto results = QueryDatabase("SELECT count(*) FROM spells_new");
+	auto results = QueryDatabase("SELECT count(*) FROM spells");
 	if (!results.Success() || !results.RowCount()) {
 		return 0;
 	}

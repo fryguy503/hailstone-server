@@ -297,9 +297,9 @@ private:
 		// one journal row over many keys: grouped, so the publish checks it against the journal first
 		TEST_ASSERT(Policy().journal_grouped);
 		TEST_ASSERT(GroupedJournalKeysOf({Put("qol", "npc_level", "on", false, "off")}) == (Keys{{hc::kDomainPolicy, "1"}}));
-		// spells_new is not grouped: its key is its own row
+		// spells is not grouped: its key is its own row
 		RowChange spell;
-		spell.table   = "spells_new";
+		spell.table   = "spells";
 		spell.key     = "{\"id\":\"3\"}";
 		spell.op      = Op::Update;
 		spell.new_row = "{\"id\":\"3\",\"name\":\"b\"}";
@@ -326,7 +326,7 @@ private:
 		del.op       = Op::Delete;
 		del.base_row = RowOf("map", "vanilla", "on");
 		RowChange other; // another table's row: skipped
-		other.table   = "spells_new";
+		other.table   = "spells";
 		other.key     = "{\"id\":\"3\"}";
 		other.op      = Op::Update;
 		other.new_row = "{\"id\":\"3\",\"name\":\"b\"}";

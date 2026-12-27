@@ -81,9 +81,9 @@ private:
 			{"content_build_hash", "00000000000000aa"},
 			{"segment_format", 1},
 			{"hailstone", {{"protocol", 1}, {"min_client", 1}, {"caps", 15}, {"server_caps", 4}}},
-			{"db", {{"server", 9330}, {"bots", 9057}, {"custom_newest", 18}, {"custom_required_expand", 18}}},
+			{"db", {{"server", 1}, {"bots", 1}, {"custom_newest", 1}, {"custom_required_expand", 1}}},
 			{"migrations", json::array()},
-			{"migration_lint", {{"passed", true}, {"entries", 342}, {"findings", 0}, {"failing", 0}}},
+			{"migration_lint", {{"passed", true}, {"entries", 1}, {"findings", 0}, {"failing", 0}}},
 			{"control_api", 1}, {"node_protocol", 1}, {"submodules", json::object()}, {"vcpkg", json::object()},
 			{"binaries", json::object()},
 		};
@@ -123,9 +123,9 @@ private:
 		l.caps_held  = {{0, 3}, {1, 3}, {2, 3}};
 		l.sessions   = 4;
 		l.db_known   = true;
-		l.db_server  = 9330;
-		l.db_bots    = 9057;
-		l.applied.high_water = 18;
+		l.db_server  = 1;
+		l.db_bots    = 1;
+		l.applied.high_water = 1;
 		l.control_api   = 1;
 		l.node_protocol = 1;
 		return l;
@@ -348,25 +348,25 @@ private:
 	{
 		auto mig = [](const char* set, int v, const char* phase) { return json{{"set", set}, {"version", v}, {"phase", phase}}; };
 		auto t   = Manifest(kT);
-		t["db"]["custom_newest"]          = 21;
-		t["db"]["custom_required_expand"] = 20;
-		t["migrations"] = {mig("custom", 19, "expand"), mig("custom", 20, "expand"), mig("custom", 21, "contract")};
+		t["db"]["custom_newest"]          = 4;
+		t["db"]["custom_required_expand"] = 3;
+		t["migrations"] = {mig("custom", 2, "expand"), mig("custom", 3, "expand"), mig("custom", 4, "contract")};
 		auto p = Make(Manifest(kR), t, Healthy());
 		TEST_ASSERT_EQUALS(std::string("pass"), ResultOf(p, "db"));
-		TEST_ASSERT_EQUALS(std::string("[19,20]"), p.migrations["expand"].dump());
-		TEST_ASSERT_EQUALS(std::string("[21]"), p.migrations["contract"].dump());
+		TEST_ASSERT_EQUALS(std::string("[2,3]"), p.migrations["expand"].dump());
+		TEST_ASSERT_EQUALS(std::string("[4]"), p.migrations["contract"].dump());
 
 		// an applied entry is not listed again; a data entry is listed
 		auto live = Healthy();
-		live.applied.rows[19] = hs::migrations::AppliedRow{MigrationPhase::Expand, false};
-		t["migrations"] = {mig("custom", 19, "expand"), mig("custom", 20, "expand"), mig("custom", 21, "data")};
+		live.applied.rows[2] = hs::migrations::AppliedRow{MigrationPhase::Expand, false};
+		t["migrations"] = {mig("custom", 2, "expand"), mig("custom", 3, "expand"), mig("custom", 4, "data")};
 		p = Make(Manifest(kR), t, live);
-		TEST_ASSERT_EQUALS(std::string("[20]"), p.migrations["expand"].dump());
-		TEST_ASSERT_EQUALS(std::string("[21]"), p.migrations["data"].dump());
+		TEST_ASSERT_EQUALS(std::string("[3]"), p.migrations["expand"].dump());
+		TEST_ASSERT_EQUALS(std::string("[4]"), p.migrations["data"].dump());
 
 		// 4.7: T's new migrations passed the linter (hs-release's verdict in release.json), else refused; a dev
 		// release above all (built from a worktree, never through CI). No verdict needed when T brings none.
-		t["migrations"] = {mig("custom", 19, "expand"), mig("custom", 20, "expand")};
+		t["migrations"] = {mig("custom", 2, "expand"), mig("custom", 3, "expand")};
 		t["dev"]        = true;
 		hs::control::deploy::Settings dev;
 		dev.allow_dev = true;
@@ -382,64 +382,64 @@ private:
 		t["migration_lint"] = {{"passed", nullptr}, {"error", "migration_lint.py or python3 missing"}};
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(Make(Manifest(kR), t, Healthy(), {}, dev), "db"));
 		live = Healthy();
-		live.applied.high_water = 20; // everything T lists is applied: nothing to lint
+		live.applied.high_water = 3; // everything T lists is applied: nothing to lint
 		TEST_ASSERT_EQUALS(std::string("pass"), ResultOf(Make(Manifest(kR), t, live, {}, dev), "db"));
 		t = Manifest(kT);
-		t["db"]["custom_newest"]          = 21;
-		t["db"]["custom_required_expand"] = 20;
+		t["db"]["custom_newest"]          = 4;
+		t["db"]["custom_required_expand"] = 3;
 
 		// an offline custom entry: refused
-		t["migrations"] = {mig("custom", 19, "expand"), mig("custom", 20, "offline")};
+		t["migrations"] = {mig("custom", 2, "expand"), mig("custom", 3, "offline")};
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(Make(Manifest(kR), t, Healthy()), "db"));
 		// a required expand entry neither applied nor among T's (listed before T's parent, so known from R's
 		// release.json or hs-control's own build): refused
-		t["migrations"] = json::array({mig("custom", 19, "expand")});
+		t["migrations"] = json::array({mig("custom", 2, "expand")});
 		live = Healthy();
-		live.custom_phases[20] = "expand";
+		live.custom_phases[3] = "expand";
 		p = Make(Manifest(kR), t, live);
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(p, "db"));
-		TEST_ASSERT(p.Find("db")->detail.find("custom 20") != std::string::npos);
+		TEST_ASSERT(p.Find("db")->detail.find("custom 3") != std::string::npos);
 		auto r = Manifest(kR);
-		r["migrations"] = json::array({mig("custom", 20, "expand")});
+		r["migrations"] = json::array({mig("custom", 3, "expand")});
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(Make(r, t, Healthy()), "db"));
 		// a version no release.json and no build lists is not an entry: not required
 		TEST_ASSERT_EQUALS(std::string("pass"), ResultOf(Make(Manifest(kR), t, Healthy()), "db"));
 
 		// boot needs only the expand (and unset) entries up to custom_required_expand (CheckBoot): a data entry
 		// below it, not applied yet (data runs at commit), does not refuse; neither does an older stale data entry
-		t["db"]["custom_newest"]          = 21;
-		t["db"]["custom_required_expand"] = 21;
-		t["migrations"] = {mig("custom", 20, "data"), mig("custom", 21, "expand")};
+		t["db"]["custom_newest"]          = 5;
+		t["db"]["custom_required_expand"] = 5;
+		t["migrations"] = {mig("custom", 4, "data"), mig("custom", 5, "expand")};
 		live = Healthy();
-		live.custom_phases[12] = "data";
-		live.applied.rows[12]  = hs::migrations::AppliedRow{MigrationPhase::Data, true}; // stale
+		live.custom_phases[2] = "data";
+		live.applied.rows[2] = hs::migrations::AppliedRow{MigrationPhase::Data, true}; // stale
 		p = Make(Manifest(kR), t, live);
 		TEST_ASSERT_EQUALS(std::string("pass"), ResultOf(p, "db"));
-		TEST_ASSERT_EQUALS(std::string("[21]"), p.migrations["expand"].dump());
-		TEST_ASSERT_EQUALS(std::string("[20]"), p.migrations["data"].dump());
+		TEST_ASSERT_EQUALS(std::string("[5]"), p.migrations["expand"].dump());
+		TEST_ASSERT_EQUALS(std::string("[4]"), p.migrations["data"].dump());
 		// an older expand entry hs-control's build knows, not applied: refused
-		live.custom_phases[15] = "expand";
-		live.applied.high_water = 14;
+		live.custom_phases[3] = "expand";
+		live.applied.high_water = 2;
 		p = Make(Manifest(kR), t, live);
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(p, "db"));
-		TEST_ASSERT(p.Find("db")->detail.find("custom 15") != std::string::npos);
-		TEST_ASSERT(p.Find("db")->detail.find("custom 12") == std::string::npos);
+		TEST_ASSERT(p.Find("db")->detail.find("custom 3") != std::string::npos);
+		TEST_ASSERT(p.Find("db")->detail.find("custom 2") == std::string::npos);
 
 		// upstream entries past the DB: offline unless reviewed and marked expand (owner answer 4.36)
 		t = Manifest(kT);
-		t["db"]["server"] = 9332;
-		t["migrations"]   = {mig("server", 9331, "expand"), mig("server", 9332, "offline")};
+		t["db"]["server"] = 3;
+		t["migrations"]   = {mig("server", 2, "expand"), mig("server", 3, "offline")};
 		p = Make(Manifest(kR), t, Healthy());
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(p, "db"));
-		TEST_ASSERT(p.Find("db")->detail.find("server 9332") != std::string::npos);
-		TEST_ASSERT(p.Find("db")->detail.find("server 9331") == std::string::npos);
-		t["migrations"] = {mig("server", 9331, "expand"), mig("server", 9332, "expand")};
+		TEST_ASSERT(p.Find("db")->detail.find("server 3") != std::string::npos);
+		TEST_ASSERT(p.Find("db")->detail.find("server 2") == std::string::npos);
+		t["migrations"] = {mig("server", 2, "expand"), mig("server", 3, "expand")};
 		TEST_ASSERT_EQUALS(std::string("pass"), ResultOf(Make(Manifest(kR), t, Healthy()), "db"));
 		t["migrations"] = json::array(); // not listed at all (no parent release): refused too
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(Make(Manifest(kR), t, Healthy()), "db"));
 		// the bots track counts only with bots on
 		t = Manifest(kT);
-		t["db"]["bots"] = 9058;
+		t["db"]["bots"] = 2;
 		TEST_ASSERT_EQUALS(std::string("pass"), ResultOf(Make(Manifest(kR), t, Healthy()), "db"));
 		live = Healthy();
 		live.bots_enabled = true;

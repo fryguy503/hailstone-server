@@ -1093,7 +1093,7 @@ bool CheckRegistry(
 			);
 			for (const auto id : named) {
 				if (deleted.count(id) && id != Strings::ToUnsignedInt(it->first.second)) {
-					refs.push_back(Reference{domain, id, fmt::format("spells_new (spell {})", it->first.second)});
+					refs.push_back(Reference{domain, id, fmt::format("spells (spell {})", it->first.second)});
 				}
 			}
 		}

@@ -13,7 +13,7 @@ SELECT DISTINCT `item_id` FROM `lootdrop_entries` WHERE `item_id` IN (0);
 SELECT DISTINCT `item_id` FROM `starting_items` WHERE `item_id` IN (0);
 SELECT DISTINCT `item_id` FROM `tradeskill_recipe_entries` WHERE `item_id` IN (0);
 SELECT DISTINCT `item` FROM `ground_spawns` WHERE `item` IN (0);
-SELECT DISTINCT `item` FROM `merchantlist` WHERE `item` IN (0);
+SELECT DISTINCT `item` FROM `merchant_stock` WHERE `item` IN (0);
 SELECT DISTINCT `keyitem` FROM `doors` WHERE `keyitem` IN (0);
 SELECT DISTINCT `material_item_id` FROM `hs_fellowship_kits` WHERE `material_item_id` IN (0);
 SELECT DISTINCT `proceffect` FROM `items` WHERE `proceffect` IN (0);

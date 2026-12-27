@@ -892,7 +892,7 @@ void Run::StepShotTask(Task& t, const std::string& what, const std::vector<std::
 
 void Run::StepExpand(Task& t, int64_t now_ms)
 {
-	// the GTID before, then the runner, then the GTID after (hs_deploys.gtid_before_expand / gtid_after_expand)
+	// the GTID before, then the runner, then the GTID after (deployments.gtid_before_expand / gtid_after_expand)
 	if (!t.detail.contains("gtid_before")) {
 		if (t.asked) {
 			return;

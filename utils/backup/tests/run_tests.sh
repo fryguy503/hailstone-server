@@ -81,9 +81,9 @@ out=$(printf -- "-- MariaDB dump\n-- CHANGE MASTER TO MASTER_LOG_FILE='main-bin.
 check dump_position "0-1-3,1-1-1234	main-bin.000002	75792" "$out"
 printf -- "-- MariaDB dump\nINSERT 1;\n" | (. "$here/lib.sh" && hsb_dump_position >/dev/null)
 check dump_position_missing 1 $?
-out=$(printf 'Binlog_snapshot_file\tmain-bin.000003\nBinlog_snapshot_position\t4567\npeq.account\t12345\npeq.character_data\tNULL\nin_transaction\t1\n' |
+out=$(printf 'Binlog_snapshot_file\tmain-bin.000003\nBinlog_snapshot_position\t4567\npeq.account\t12345\npeq.characters\tNULL\nin_transaction\t1\n' |
 	(. "$here/lib.sh" && hsb_checksums_json 1-1-77))
-check checksums_json '{"gtid":"1-1-77","binlog_file":"main-bin.000003","binlog_pos":4567,"consistent":true,"tables":{"peq.account":12345,"peq.character_data":null}}' "$out"
+check checksums_json '{"gtid":"1-1-77","binlog_file":"main-bin.000003","binlog_pos":4567,"consistent":true,"tables":{"peq.account":12345,"peq.characters":null}}' "$out"
 out=$(printf 'peq.account\t1\nin_transaction\t0\n' | (. "$here/lib.sh" && hsb_checksums_json) | jq -c '[.consistent, .gtid]')
 check checksums_not_consistent '[false,""]' "$out"
 
@@ -291,7 +291,7 @@ case "$sql" in
 *'SELECT @@version'*) printf '11.8.3-MariaDB\t1\n' ;;
 *'CONSISTENT SNAPSHOT'*)
 	printf 'Binlog_snapshot_file\tmain-bin.000004\nBinlog_snapshot_position\t3000\n'
-	printf 'peq.account\t111\npeq.character_data\t222\nin_transaction\t1\n' ;;
+	printf 'peq.account\t111\npeq.characters\t222\nin_transaction\t1\n' ;;
 *BINLOG_GTID_POS*) printf '1-1-55\n' ;;
 *) echo "ERROR 1146: no runs table here" >&2; exit 1 ;;
 esac
@@ -312,7 +312,7 @@ EOS
 	m=$(find "$d/dumps" -name MANIFEST.json | head -n 1)
 	check dump_manifest_positions "2 1-1-50 1000 1-1-50 1-1-60 2000 peq,peq_logs" \
 		"$(jq -r '"\(.format) \(.gtid) \(.binlog_pos) \(.files."player.sql.zst".gtid) \(.files."runtime.sql.zst".gtid) \(.files."runtime.sql.zst".binlog_pos) \(.files."player.sql.zst".schemas | join(","))"' "$m" 2>&1)"
-	check dump_manifest_checksums '{"gtid":"1-1-55","binlog_file":"main-bin.000004","binlog_pos":3000,"consistent":true,"tables":{"peq.account":111,"peq.character_data":222}}' \
+	check dump_manifest_checksums '{"gtid":"1-1-55","binlog_file":"main-bin.000004","binlog_pos":3000,"consistent":true,"tables":{"peq.account":111,"peq.characters":222}}' \
 		"$(jq -c .checksums "$m" 2>&1)"
 	(cd "$(dirname "$m")" && sha256sum -c --quiet SHA256SUMS) && ok dump_stub_sums || bad dump_stub_sums "SHA256SUMS"
 	check dump_marks_day_past_dump_at "$(date +%F)" "$(cat "$d/state/last_dump_day" 2>/dev/null)"
@@ -414,7 +414,7 @@ ddl_text=$(cat <<'EOT'
 #261214  1:00:00 server id 1  end_log_pos 300 CRC32 0x4 	Query	thread_id=5	exec_time=0	error_code=0	xid=0
 use `peq`/*!*/;
 SET TIMESTAMP=1765000000/*!*/;
-ALTER TABLE character_data ADD COLUMN x INT
+ALTER TABLE characters ADD COLUMN x INT
 /*!*/;
 #261214  1:00:00 server id 1  end_log_pos 350 CRC32 0x5 	GTID 1-1-12 ddl thread_id=5
 #261214  1:00:00 server id 1  end_log_pos 400 CRC32 0x6 	Query	thread_id=5	exec_time=0	error_code=0	xid=0
@@ -499,7 +499,7 @@ if [ "$scratch" = 1 ]; then
 	*'CHECKSUM TABLE'*) printf "$RT_SCRATCH_CHECKSUMS" ;;
 	*information_schema.COLUMNS*"'float', 'double'"*) printf "${RT_FLOAT_TABLES:-}" ;;
 	*verify_audit*) printf "$RT_AUDIT" ;;
-	*information_schema.TABLES*) printf "${RT_EXTRA_TABLES:-}"; printf 'peq.account\npeq.character_currency\npeq.character_data\npeq.inventory\npeq_logs.hs_audit_log\n' ;;
+	*information_schema.TABLES*) printf "${RT_EXTRA_TABLES:-}"; printf 'peq.account\npeq.currency\npeq.characters\npeq.inventory\npeq_logs.hs_audit_log\n' ;;
 	*' AS n, '*) printf '2\t12345\n' ;;
 	*'SELECT COUNT(*) FROM'*) echo "$RT_SCRATCH_COUNT" ;;
 	*BROKEN*) echo "ERROR 1064 (42000): broken" >&2; exit 1 ;;
@@ -511,13 +511,13 @@ echo "live: $(echo "$sql" | head -c 160 | tr '\n\t' '  ')" >>"$RT_LOG"
 case "$sql" in
 *'CONSISTENT SNAPSHOT'*)
 	printf 'Binlog_snapshot_file\tmain-bin.000004\nBinlog_snapshot_position\t3000\n'
-	printf 'sum\tpeq.account\t2\t12345\nsum\tpeq.character_data\t2\t12345\n'
-	for t in peq.character_data peq.inventory peq.character_currency peq_logs.hs_audit_log; do printf 'count\t%s\t%s\n' "$t" "$RT_LIVE_COUNT"; done
+	printf 'sum\tpeq.account\t2\t12345\nsum\tpeq.characters\t2\t12345\n'
+	for t in peq.characters peq.inventory peq.currency peq_logs.hs_audit_log; do printf 'count\t%s\t%s\n' "$t" "$RT_LIVE_COUNT"; done
 	printf 'in_transaction\t1\n' ;;
 *BINLOG_GTID_POS*) echo 1-1-70 ;;
 *gtid_binlog_pos*) echo 1-1-70 ;;
 *information_schema.COLUMNS*) printf 'id\nname\n' ;;
-*information_schema.TABLES*) printf 'peq.account\npeq.character_currency\npeq.character_data\npeq.inventory\npeq_logs.hs_audit_log\n' ;;
+*information_schema.TABLES*) printf 'peq.account\npeq.currency\npeq.characters\npeq.inventory\npeq_logs.hs_audit_log\n' ;;
 *LAST_INSERT_ID*) echo 7 ;;
 *ROW_COUNT*) echo 1 ;;
 *'SELECT COUNT(*) FROM'*) echo "$RT_LIVE_COUNT" ;;
@@ -588,11 +588,11 @@ EOS
 			files: {"player.sql.zst": {schemas: ["peq", "peq_logs"], gtid: "1-1-50", binlog_file: "main-bin.000004", binlog_pos: 100, sha256: $ps, bytes: 10},
 			        "runtime.sql.zst": {schemas: ["peq_runtime"], gtid: "1-1-52", binlog_file: "main-bin.000004", binlog_pos: 200, sha256: $rs, bytes: 10}},
 			checksums: {gtid: "1-1-55", binlog_file: "main-bin.000004", binlog_pos: 250, consistent: true,
-			            tables: {"peq.account": 111, "peq.character_data": 222}}}' >"$src/dumps/$dn/MANIFEST.json"
+			            tables: {"peq.account": 111, "peq.characters": 222}}}' >"$src/dumps/$dn/MANIFEST.json"
 	}
 	mk_manifest
 	export RT_LOG=$work/rt.log RT_BINLOG_LOG=$work/rtb.log RT_TARGET_SEQ=58 RT_SCRATCH_COUNT=100 RT_LIVE_COUNT=100
-	export RT_SCRATCH_CHECKSUMS='peq.account\t111\npeq.character_data\t222\n' RT_AUDIT='5\t5\t\n'
+	export RT_SCRATCH_CHECKSUMS='peq.account\t111\npeq.characters\t222\n' RT_AUDIT='5\t5\t\n'
 	# the clock: 10 minutes after the target time the tests use (2026-12-14 12:00:00)
 	rt() { # restore_test.sh args -> exit code; the result in $work/rt.json
 		: >"$RT_LOG"
@@ -626,7 +626,7 @@ EOS
 	cp "$work/split.json" "$src/dumps/$dn/MANIFEST.json"
 	CONTENT_SCHEMA=peq_content RT_EXTRA_TABLES='peq_content.items\n' rt --source "$src"
 	check restore_split_ok 0 $?
-	check restore_split_load_order "peq_content; peq; peq_runtime;" "$(awk '/^scratch: CREATE DATABASE peq/ {print $4}' "$RT_LOG" | paste -sd' ')"
+	check restore_split_load_order "peq_content; peq_runtime; peq;" "$(awk '/^scratch: CREATE DATABASE peq/ {print $4}' "$RT_LOG" | paste -sd' ')"
 	grep -q 'db=peq_content start=1-1-51 stop=1-1-55' "$RT_BINLOG_LOG" && ok restore_content_position || bad restore_content_position "wrong GTID"
 	CONTENT_SCHEMA=peq_content rt --source "$src"
 	check restore_split_missing_items 1 $?
@@ -639,17 +639,17 @@ EOS
 	grep -q '^live: .*\(DROP\|DELETE\|TRUNCATE\|ALTER\|CREATE\|INSERT INTO [^h]\)' "$RT_LOG" && bad restore_live_read_only "$(grep '^live' "$RT_LOG")" ||
 		ok restore_live_read_only
 	# the checksums differ: the run fails at the checksums
-	RT_SCRATCH_CHECKSUMS='peq.account\t111\npeq.character_data\t999\n' rt --source "$src"
+	RT_SCRATCH_CHECKSUMS='peq.account\t111\npeq.characters\t999\n' rt --source "$src"
 	check restore_checksum_mismatch 1 $?
 	check restore_checksum_mismatch_step "checksums false" "$(jq -r '.steps[-1] | "\(.name) \(.ok)"' "$work/rt.json")"
-	jq -r .error "$work/rt.json" | grep -q 'peq.character_data: restored 999, dump 222' && ok restore_checksum_mismatch_says || bad restore_checksum_mismatch_says "$(jq -r .error "$work/rt.json")"
+	jq -r .error "$work/rt.json" | grep -q 'peq.characters: restored 999, dump 222' && ok restore_checksum_mismatch_says || bad restore_checksum_mismatch_says "$(jq -r .error "$work/rt.json")"
 	# a table with FLOAT columns is not compared (the dump's text does not give its values back exactly)
-	RT_FLOAT_TABLES='peq.character_data\n' RT_SCRATCH_CHECKSUMS='peq.account\t111\npeq.character_data\t999\n' rt --source "$src"
+	RT_FLOAT_TABLES='peq.characters\n' RT_SCRATCH_CHECKSUMS='peq.account\t111\npeq.characters\t999\n' rt --source "$src"
 	check restore_checksum_float_skipped 0 $?
-	jq -r '.steps[] | select(.name == "checksums") | "\(.ok) \(.detail // .message // "")"' "$work/rt.json" | grep -q '^true peq.account equal at .*not compared.*peq.character_data' &&
+	jq -r '.steps[] | select(.name == "checksums") | "\(.ok) \(.detail // .message // "")"' "$work/rt.json" | grep -q '^true peq.account equal at .*not compared.*peq.characters' &&
 		ok restore_checksum_float_says || bad restore_checksum_float_says "$(jq -c '.steps[] | select(.name == "checksums")' "$work/rt.json")"
 	# every checksummed table inexact: the step is skipped, not failed
-	RT_FLOAT_TABLES='peq.account\npeq.character_data\n' RT_SCRATCH_CHECKSUMS='peq.account\t9\npeq.character_data\t999\n' rt --source "$src"
+	RT_FLOAT_TABLES='peq.account\npeq.characters\n' RT_SCRATCH_CHECKSUMS='peq.account\t9\npeq.characters\t999\n' rt --source "$src"
 	check restore_checksum_all_float 0 $?
 	check restore_checksum_all_float_step null "$(jq -r '.steps[] | select(.name == "checksums") | .ok' "$work/rt.json")"
 	# a damaged dump file: SHA256SUMS fails before anything is loaded

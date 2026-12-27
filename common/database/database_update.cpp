@@ -23,6 +23,11 @@
 #include "common/database/database_update_manifest_custom.h"
 #include "common/database/database_update_manifest.h"
 #include "common/database/engine_ddl.h"
+#include "common/database/db_roles.h"
+#include "utils/db/legacy/versions.h"
+#include "utils/db/legacy/database_update_manifest.h"
+#include "utils/db/legacy/database_update_manifest_bots.h"
+#include "utils/db/legacy/database_update_manifest_custom.h"
 #include "common/database/migration_runner.h"
 #include "common/eqemu_config.h"
 #include "common/eqemu_logsys.h"
@@ -41,6 +46,52 @@
 
 
 constexpr int BREAK_LENGTH = 70;
+
+const char* DatabaseUpdate::Ledger() const
+{
+	return m_import ? "hs_migrations_applied" : "schema_migrations";
+}
+
+const std::vector<ManifestEntry>& DatabaseUpdate::ImportCustomEntries()
+{
+	return import_manifest_entries_custom;
+}
+
+// The version number by itself is ambiguous. Historical EQEmu builds used larger
+// numbers on a different schema. Check both the layout and the baseline receipt.
+bool DatabaseUpdate::HasBaseline(Database& db)
+{
+	if (!hs::db::V1Configured()) return false;
+	// Check real base tables, since a Character compatibility view can hide a wrong schema.
+	using hs::db::Role;
+	auto result = db.QueryDatabase(fmt::format(
+		"SELECT v.version FROM db_version v JOIN schema_migrations m ON m.`set`='custom' "
+		"AND m.version=1 AND m.state='applied' AND m.phase='expand' AND m.`release`='hailstone-v1' "
+		"WHERE v.schema_family='hailstone-v1' AND v.version>=1 AND v.custom_version>=1 AND "
+		"4=(SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_TYPE='BASE TABLE' AND "
+		"(TABLE_SCHEMA,TABLE_NAME) IN ((DATABASE(),'characters'),('{}','items'),"
+		"('{}','runtime_data_buckets'),('{}','hs_audit_log')))",
+		hs::db::Schema(Role::Content), hs::db::Schema(Role::Runtime), hs::db::Schema(Role::Logs)), false);
+	return result.Success() && result.RowCount() == 1;
+}
+
+bool DatabaseUpdate::ImportLegacy(const std::string& restore)
+{
+	// No config setting enables this path at boot or during deployment.
+	if (restore.empty() || hs::db::Split() || restore != EQEmuConfig::get()->DatabaseDB ||
+	    !EQEmuConfig::get()->ContentDbHost.empty()) return false;
+	auto gate = m_database->QueryDatabase(std::string(
+		"SELECT 1 FROM db_version WHERE version >= 9000 "
+		"AND IS_USED_LOCK(CONCAT('hs-layout:',DATABASE())) IS NOT NULL "
+		"AND NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
+		"AND TABLE_NAME='db_version' AND COLUMN_NAME='schema_family')"), false);
+	if (!gate.Success() || gate.RowCount() != 1) return false;
+	m_import = true;
+	m_skip_backup = true;
+	const bool ok = RunUpdates(RunOptions{});
+	m_import = false;
+	return ok;
+}
 
 DatabaseVersion DatabaseUpdate::GetDatabaseVersions()
 {
@@ -61,6 +112,10 @@ DatabaseVersion DatabaseUpdate::GetDatabaseVersions()
 
 DatabaseVersion DatabaseUpdate::GetBinaryDatabaseVersions()
 {
+	if (m_import) {
+		return DatabaseVersion{LEGACY_SERVER_DATABASE_VERSION,
+			RuleB(Bots, Enabled) ? LEGACY_BOTS_DATABASE_VERSION : 0, LEGACY_CUSTOM_DATABASE_VERSION};
+	}
 	return DatabaseVersion{
 		.server_database_version = CURRENT_BINARY_DATABASE_VERSION,
 		.bots_database_version = (RuleB(Bots, Enabled) ? CURRENT_BINARY_BOTS_DATABASE_VERSION : 0),
@@ -86,7 +141,7 @@ namespace {
 namespace mig = hs::migrations;
 
 // The runner's database (hot-patch-ops.md 5.2): the entry's own check query, its SQL on the player or the content
-// database, and its hs_migrations_applied row with the GTID position after it.
+// database, and its schema_migrations row with the GTID position after it.
 class DbStore : public mig::Store {
 public:
 	DbStore(DatabaseUpdate& update, Database* db, Database* content_db, std::function<void()> before_first)
@@ -148,11 +203,11 @@ public:
 			gtid = g.begin()[0];
 		}
 		auto r = m_db->QueryDatabase(fmt::format(
-			"INSERT INTO `hs_migrations_applied` (`set`, `version`, `phase`, `state`, `applied_at`, `release`, "
+			"INSERT INTO `{}` (`set`, `version`, `phase`, `state`, `applied_at`, `release`, "
 			"`gtid_after`) VALUES ('custom', {}, '{}', 'applied', NOW(), '{}', '{}') ON DUPLICATE KEY UPDATE "
 			"`phase` = VALUES(`phase`), `state` = 'applied', `applied_at` = NOW(), `release` = VALUES(`release`), "
 			"`gtid_after` = VALUES(`gtid_after`)",
-			e.version, mig::PhaseName(phase), Strings::Escape(hs::BuildId()), Strings::Escape(gtid)
+			m_update.Ledger(), e.version, mig::PhaseName(phase), Strings::Escape(hs::BuildId()), Strings::Escape(gtid)
 		));
 		if (!r.Success()) {
 			*error = r.ErrorMessage();
@@ -240,12 +295,18 @@ bool DatabaseUpdate::RunUpdates(const RunOptions& options)
 	if (!lock.Take()) {
 		return false;
 	}
+	if (!m_import && !HasBaseline(*m_database)) {
+		LogError("Expected the four-schema Hailstone baseline. Convert a stopped restore with hs_layout.py first");
+		return false;
+	}
 	m_no_backup = options.cluster;
 	m_failed    = false;
-	InjectCustomVersionColumn();
-	InjectBotsVersionColumn();
+	if (m_import) {
+		InjectCustomVersionColumn();
+		InjectBotsVersionColumn();
+	}
 	if (!EnsureAppliedTable()) {
-		LogError("Cannot make or fill [hs_migrations_applied]: no migration runs");
+		LogError("Cannot make or fill [schema_migrations]: no migration runs");
 		return false;
 	}
 	auto v = GetDatabaseVersions();
@@ -277,10 +338,10 @@ bool DatabaseUpdate::RunUpdates(const RunOptions& options)
 		}
 	};
 
-	linear(mig::Track::Server, manifest_entries, v.server_database_version, b.server_database_version, "version");
+	linear(mig::Track::Server, m_import ? import_manifest_entries : manifest_entries, v.server_database_version, b.server_database_version, "version");
 	const bool custom_ok = RunCustom(options);
 	if (b.bots_database_version > 0) {
-		linear(mig::Track::Bots, bot_manifest_entries, v.bots_database_version, b.bots_database_version, "bots_version");
+		linear(mig::Track::Bots, m_import ? import_bot_manifest_entries : bot_manifest_entries, v.bots_database_version, b.bots_database_version, "bots_version");
 	}
 	// hot-patch-ops.md 5.4 (slice D5-3b): the expand phase also makes this build's engine tables (the registry in
 	// common/database/engine_ddl.cpp, zone's and hs-control's included), so they exist before any process of the
@@ -303,33 +364,35 @@ bool DatabaseUpdate::RunUpdates(const RunOptions& options)
 
 bool DatabaseUpdate::RunCustom(const RunOptions& options)
 {
+	const auto& entries = m_import ? import_manifest_entries_custom : manifest_entries_custom;
+	const int ceiling = m_import ? LEGACY_CUSTOM_DATABASE_VERSION : CUSTOM_BINARY_DATABASE_VERSION;
 	mig::Applied applied;
 	if (!LoadApplied(&applied, nullptr)) {
-		LogError("Cannot read [hs_migrations_applied]: no custom migration runs");
+		LogError("Cannot read [schema_migrations]: no custom migration runs");
 		return false;
 	}
 	const int before = applied.high_water;
-	// hailstorm: a version this binary has no entry for (a slice that raised CUSTOM_BINARY_DATABASE_VERSION built
+	// hailstorm: a version this binary has no entry for (a slice that raised ceiling built
 	// without the slice that owns the version below it). The applied set lets the entries above it run; the integer
 	// stays below the gap until the missing entry is merged and applied.
-	if (const int gap = FirstMissingVersion(manifest_entries_custom, before, CUSTOM_BINARY_DATABASE_VERSION)) {
+	if (const int gap = FirstMissingVersion(entries, before, ceiling)) {
 		LogError(
 			"Custom migration [{}] is missing from this build (binary custom version [{}]): db_version.custom_version "
-			"stays below it. Build with every custom migration merged.", gap, CUSTOM_BINARY_DATABASE_VERSION
+			"stays below it. Build with every custom migration merged.", gap, ceiling
 		);
 	}
 
 	mig::RunOptions ro;
 	ro.phases      = options.phases;
 	ro.data_warmup = options.data_warmup;
-	ro.binary_high = CUSTOM_BINARY_DATABASE_VERSION;
+	ro.binary_high = ceiling;
 	ro.release     = mig::LoadReleaseState(PathManager::Instance()->GetServerPath(), options.cluster);
 
 	DbStore store(*this, m_database, m_content_database, [this] {
 		BackupOnce();
 		LogInfo("Running custom database migrations. Please wait...");
 	});
-	const auto report = mig::RunCustom(manifest_entries_custom, applied, ro, store);
+	const auto report = mig::RunCustom(entries, applied, ro, store);
 	for (const auto& step : report.steps) {
 		const auto line = fmt::format(
 			"[{}] [{}] ({}) [{}]{}{}", step.version, step.description, mig::PhaseName(step.phase),
@@ -342,7 +405,7 @@ bool DatabaseUpdate::RunCustom(const RunOptions& options)
 		}
 	}
 
-	const int high = mig::ContiguousHigh(manifest_entries_custom, applied);
+	const int high = mig::ContiguousHigh(entries, applied);
 	if (high > before) {
 		LogInfo("Setting custom database version to [{}] from [{}]", high, before);
 		m_database->QueryDatabase(fmt::format("UPDATE `db_version` SET `custom_version` = {}", high));
@@ -355,15 +418,21 @@ bool DatabaseUpdate::RunCustom(const RunOptions& options)
 
 bool DatabaseUpdate::EnsureAppliedTable()
 {
-	auto r = m_database->QueryDatabase(mig::AppliedTableSql());
+	if (!m_import) {
+		// The converter creates the v1 ledger. Never backfill missing receipts from an integer.
+		return HasBaseline(*m_database);
+	}
+	auto sql = mig::AppliedTableSql();
+	sql.replace(sql.find(mig::kAppliedTable), mig::kAppliedTable.size(), Ledger());
+	auto r = m_database->QueryDatabase(sql);
 	if (!r.Success()) {
-		LogError("Cannot make [hs_migrations_applied]: {}", r.ErrorMessage());
+		LogError("Cannot make [schema_migrations]: {}", r.ErrorMessage());
 		return false;
 	}
 	// what db_version said is applied gets a row, once (the set as the integer described it)
 	const auto        v = GetDatabaseVersions();
 	std::vector<std::string> values;
-	for (const auto& e : manifest_entries_custom) {
+	for (const auto& e : import_manifest_entries_custom) {
 		if (e.version <= v.custom_database_version) {
 			values.push_back(fmt::format(
 				"('custom', {}, '{}', 'applied', NOW(), 'db_version', '')", e.version,
@@ -373,15 +442,15 @@ bool DatabaseUpdate::EnsureAppliedTable()
 	}
 	if (!values.empty()) {
 		auto ins = m_database->QueryDatabase(fmt::format(
-			"INSERT IGNORE INTO `hs_migrations_applied` (`set`, `version`, `phase`, `state`, `applied_at`, `release`, "
-			"`gtid_after`) VALUES {}", Strings::Join(values, ", ")
+			"INSERT IGNORE INTO `{}` (`set`, `version`, `phase`, `state`, `applied_at`, `release`, "
+			"`gtid_after`) VALUES {}", Ledger(), Strings::Join(values, ", ")
 		));
 		if (!ins.Success()) {
 			LogError("Cannot record the applied custom migrations: {}", ins.ErrorMessage());
 			return false;
 		}
 		if (ins.RowsAffected() > 0) {
-			LogInfo("[hs_migrations_applied]: recorded [{}] custom migrations db_version had as applied", ins.RowsAffected());
+			LogInfo("[schema_migrations]: recorded [{}] custom migrations db_version had as applied", ins.RowsAffected());
 		}
 	}
 	return true;
@@ -391,16 +460,16 @@ bool DatabaseUpdate::LoadApplied(hs::migrations::Applied* applied, bool* table_e
 {
 	*applied            = {};
 	applied->high_water = GetDatabaseVersions().custom_database_version;
-	const bool exists   = m_database->DoesTableExist(std::string(mig::kAppliedTable));
+	const bool exists   = m_database->DoesTableExist(std::string(Ledger()));
 	if (table_exists) {
 		*table_exists = exists;
 	}
 	if (!exists) {
 		return true; // nothing made it yet: db_version's integer is the whole set
 	}
-	auto r = m_database->QueryDatabase(
-		"SELECT `version`, `phase`, `state` FROM `hs_migrations_applied` WHERE `set` = 'custom'"
-	);
+	auto r = m_database->QueryDatabase(fmt::format(
+		"SELECT `version`, `phase`, `state` FROM `{}` WHERE `set` = 'custom'", Ledger()
+	));
 	if (!r.Success()) {
 		return false;
 	}
@@ -416,9 +485,13 @@ bool DatabaseUpdate::LoadApplied(hs::migrations::Applied* applied, bool* table_e
 bool DatabaseUpdate::BootCheck(std::vector<std::string>* missing)
 {
 	missing->clear();
+	if (!HasBaseline(*m_database)) {
+		missing->push_back("missing Hailstone v1 baseline or four-schema configuration");
+		return false;
+	}
 	mig::Applied applied;
 	if (!LoadApplied(&applied, nullptr)) {
-		missing->push_back("cannot read [hs_migrations_applied]");
+		missing->push_back("cannot read [schema_migrations]");
 		return false;
 	}
 	const auto v = GetDatabaseVersions();
@@ -479,11 +552,11 @@ bool DatabaseUpdate::MarkStale(const std::vector<int>& versions, std::string* er
 		return false;
 	}
 	if (!EnsureAppliedTable()) {
-		*error = "cannot make [hs_migrations_applied]";
+		*error = "cannot make [schema_migrations]";
 		return false;
 	}
 	auto r = m_database->QueryDatabase(fmt::format(
-		"UPDATE `hs_migrations_applied` SET `state` = 'stale' WHERE `set` = 'custom' AND `version` IN ({})",
+		"UPDATE `schema_migrations` SET `state` = 'stale' WHERE `set` = 'custom' AND `version` IN ({})",
 		Strings::Join(list, ", ")
 	));
 	if (!r.Success()) {

@@ -175,7 +175,7 @@ uint32 GetMemberGuildOptIn(uint32 char_id)
 		return c->GetGuildTrophyTributeOptIn() ? 1 : 0;
 	}
 	auto results = database.QueryDatabase(
-		fmt::format("SELECT `guild_opt_in` FROM `character_trophy_tribute` WHERE `character_id` = {}", char_id)
+		fmt::format("SELECT `guild_opt_in` FROM `trophy_tribute` WHERE `character_id` = {}", char_id)
 	);
 	if (!results.Success() || results.RowCount() == 0) {
 		return 1;
@@ -193,7 +193,7 @@ uint32 GetMemberGuildOptIn(const char *name)
 	}
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"SELECT t.`guild_opt_in` FROM `character_trophy_tribute` t JOIN `character_data` c ON c.`id` = t.`character_id` "
+			"SELECT t.`guild_opt_in` FROM `trophy_tribute` t JOIN `characters` c ON c.`id` = t.`character_id` "
 			"WHERE c.`name` = '{}'",
 			Strings::Escape(name)
 		)
@@ -313,7 +313,7 @@ void Client::LoadTrophyTribute()
 
 	auto results = database.QueryDatabase(
 		fmt::format(
-			"SELECT `active`, `time_remaining`, `guild_opt_in` FROM `character_trophy_tribute` WHERE `character_id` = {}",
+			"SELECT `active`, `time_remaining`, `guild_opt_in` FROM `trophy_tribute` WHERE `character_id` = {}",
 			CharacterID()
 		)
 	);
@@ -329,7 +329,7 @@ void Client::LoadTrophyTribute()
 
 	results = database.QueryDatabase(
 		fmt::format(
-			"SELECT `slot`, `tribute_id`, `tier`, `max_tier` FROM `character_trophy_tribute_slots` WHERE `character_id` = {}",
+			"SELECT `slot`, `tribute_id`, `tier`, `max_tier` FROM `trophy_tribute_slots` WHERE `character_id` = {}",
 			CharacterID()
 		)
 	);
@@ -367,7 +367,7 @@ void Client::SaveTrophyTribute()
 	// guild_opt_in is written only by the opt-in path, which other zones may change too.
 	database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_trophy_tribute` (`character_id`, `active`, `time_remaining`) VALUES ({}, {}, {}) "
+			"INSERT INTO `trophy_tribute` (`character_id`, `active`, `time_remaining`) VALUES ({}, {}, {}) "
 			"ON DUPLICATE KEY UPDATE `active` = VALUES(`active`), `time_remaining` = VALUES(`time_remaining`)",
 			CharacterID(),
 			m_trophy_active ? 1 : 0,
@@ -385,7 +385,7 @@ void Client::SaveTrophyTributeSlot(uint32 slot)
 	if (s.tribute_id == kNone) {
 		database.QueryDatabase(
 			fmt::format(
-				"DELETE FROM `character_trophy_tribute_slots` WHERE `character_id` = {} AND `slot` = {}",
+				"DELETE FROM `trophy_tribute_slots` WHERE `character_id` = {} AND `slot` = {}",
 				CharacterID(),
 				slot
 			)
@@ -394,7 +394,7 @@ void Client::SaveTrophyTributeSlot(uint32 slot)
 	}
 	database.QueryDatabase(
 		fmt::format(
-			"REPLACE INTO `character_trophy_tribute_slots` (`character_id`, `slot`, `tribute_id`, `tier`, `max_tier`) "
+			"REPLACE INTO `trophy_tribute_slots` (`character_id`, `slot`, `tribute_id`, `tier`, `max_tier`) "
 			"VALUES ({}, {}, {}, {}, {})",
 			CharacterID(),
 			slot,
@@ -630,7 +630,7 @@ void Client::ResetTrophyTribute()
 	m_trophy_time_remaining = 0;
 	m_trophy_timer.Disable();
 	database.QueryDatabase(
-		fmt::format("DELETE FROM `character_trophy_tribute_slots` WHERE `character_id` = {}", CharacterID())
+		fmt::format("DELETE FROM `trophy_tribute_slots` WHERE `character_id` = {}", CharacterID())
 	);
 	SaveTrophyTribute();
 
@@ -888,7 +888,7 @@ void Client::Handle_OP_GuildTrophyOptInOut(const EQApplicationPacket *app)
 	const uint32 opt_in = in->tribute_toggle ? 1 : 0;
 	database.QueryDatabase(
 		fmt::format(
-			"INSERT INTO `character_trophy_tribute` (`character_id`, `guild_opt_in`) VALUES ({}, {}) "
+			"INSERT INTO `trophy_tribute` (`character_id`, `guild_opt_in`) VALUES ({}, {}) "
 			"ON DUPLICATE KEY UPDATE `guild_opt_in` = VALUES(`guild_opt_in`)",
 			gci.char_id,
 			opt_in

@@ -10,7 +10,7 @@
 #
 # What "run" does:
 #   1. snapshots the tables that world's boot clears (1.1): group_id, group_leaders, raid_members, raid_details,
-#      raid_leaders, guild_members (online), trader, buyer, merchantlist_temp, eqtime; checks the scenario is there
+#      raid_leaders, guild_members (online), trader, buyer, merchant_resale_stock, eqtime; checks the scenario is there
 #      (a group with members in two zones, a trader, a temporary merchant item, a guild member online);
 #   2. kill -9 of world (`pkill -9 -x world` in the server container), as the plan's W5-0 says;
 #   3. waits for a new world: Spire's launcher normally starts it; after W50_RESTART_WAIT seconds without one the
@@ -35,7 +35,7 @@
 #   MARIADB             the client command for the player database, one string. Default:
 #                       docker exec -i hailstorm-db sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"'
 #                       (the password stays in the DB container; nothing here prints it)
-#   W50_RUNTIME_DB      schema of merchantlist_temp (default: database.runtime_schema from /server/hailstorm.json,
+#   W50_RUNTIME_DB      schema of merchant_resale_stock (default: database.runtime_schema from /server/hailstorm.json,
 #                       which wins (databases.md), else from eqemu_config.json, else the player database)
 #   W50_OUT             where the snapshots, logs and report go (default ./w5_0-<date>)
 #   W50_RESTART_WAIT    seconds to wait for the launcher to start world (default 30)
@@ -219,7 +219,7 @@ zone_pids() { pids zone; }
 # without WORDS: the words of LIST not in WORDS
 minus() { local w out=; for w in $1; do echo " $2 " | grep -q " $w " || out="$out$w "; done; echo "$out"; }
 
-# runtime_db: the schema of merchantlist_temp. W50_RUNTIME_DB, else database.runtime_schema from hailstorm.json (it
+# runtime_db: the schema of merchant_resale_stock. W50_RUNTIME_DB, else database.runtime_schema from hailstorm.json (it
 # wins over eqemu_config.json, databases.md), else eqemu_config.json's, else the player database
 runtime_db() {
 	if [ -n "${W50_RUNTIME_DB:-}" ]; then echo "$W50_RUNTIME_DB"; return; fi
@@ -256,16 +256,16 @@ snapshot() {
 	snap_q "$dir/guild_online.tsv" 'SELECT char_id, guild_id FROM guild_members WHERE online = 1 ORDER BY char_id' || bad=1
 	snap_q "$dir/trader.tsv" 'SELECT * FROM trader ORDER BY char_id, slot_id' || bad=1
 	snap_q "$dir/buyer.tsv" 'SELECT * FROM buyer ORDER BY id' || bad=1
-	snap_q "$dir/merchantlist_temp.tsv" "SELECT * FROM \`$rt\`.merchantlist_temp ORDER BY zone_id, instance_id, npcid, slot" || bad=1
+	snap_q "$dir/merchant_resale_stock.tsv" "SELECT * FROM \`$rt\`.merchant_resale_stock ORDER BY zone_id, instance_id, npcid, slot" || bad=1
 	snap_q "$dir/eqtime.tsv" 'SELECT * FROM eqtime' || bad=1
-	# the group members' zones (character_data.zone_id is the last saved zone)
+	# the group members' zones (characters.zone_id is the last saved zone)
 	snap_q "$dir/group_zones.tsv" 'SELECT g.group_id, g.name, c.zone_id, c.zone_instance FROM group_id g
-	      LEFT JOIN character_data c ON c.id = g.character_id ORDER BY g.group_id, g.name' || bad=1
+	      LEFT JOIN characters c ON c.id = g.character_id ORDER BY g.group_id, g.name' || bad=1
 	snap_q "$dir/rules.tsv" "SELECT rule_name, rule_value FROM rule_values WHERE rule_name IN
 	      ('World:ClearTempMerchantlist', 'World:BootHour') ORDER BY rule_name" || bad=1
 	: >"$dir/counts.tsv"
 	local f
-	for f in group_id group_leaders raid_members raid_details raid_leaders guild_online trader buyer merchantlist_temp; do
+	for f in group_id group_leaders raid_members raid_details raid_leaders guild_online trader buyer merchant_resale_stock; do
 		printf '%s\t%s\n' "$f" "$(($(wc -l <"$dir/$f.tsv") > 0 ? $(wc -l <"$dir/$f.tsv") - 1 : 0))" >>"$dir/counts.tsv"
 	done
 	return $bad
@@ -280,7 +280,7 @@ scenario_check() {
 		END { for (g in n) if (n[g] > 1) c++; print c + 0 }' "$dir/group_zones.tsv")
 	[ "$spread" -gt 0 ] || echo "a group with members in two zones"
 	[ "$(count "$dir" trader)" -gt 0 ] || echo "a trader in the bazaar (trader rows)"
-	[ "$(count "$dir" merchantlist_temp)" -gt 0 ] || echo "an item sold to a merchant (merchantlist_temp rows)"
+	[ "$(count "$dir" merchant_resale_stock)" -gt 0 ] || echo "an item sold to a merchant (merchant_resale_stock rows)"
 	[ "$(count "$dir" guild_online)" -gt 0 ] || echo "a guild member online (guild_members.online)"
 }
 
@@ -473,7 +473,7 @@ run() {
 		echo "| Table (world-ha.md 1.1) | Rows before | Rows after | Result |"
 		echo "|---|---|---|---|"
 		local tb b2 a2
-		for tb in group_id group_leaders raid_members raid_details raid_leaders guild_online trader buyer merchantlist_temp; do
+		for tb in group_id group_leaders raid_members raid_details raid_leaders guild_online trader buyer merchant_resale_stock; do
 			b2=$(count "$out/before" "$tb")
 			a2=$(count "$out/after" "$tb")
 			echo "| $tb | $b2 | $a2 | $(verdict "$b2" "$a2") |"

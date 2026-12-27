@@ -19,6 +19,10 @@
 #include "common/database_schema.h"
 #include "common/database.h"
 #include "common/database/db_roles.h"
+#include "common/database/character_maintenance.h"
+#include "common/eqemu_config.h"
+#include "common/hs_world_warm.h"
+#include "common/hs_db_unit.h"
 #include "common/eq_packet_structs.h"
 #include "common/events/player_event_logs.h"
 #include "common/extprofile.h"
@@ -59,6 +63,7 @@
 
 #include <map>
 #include <algorithm>
+#include <ctime>
 
 extern Client client;
 
@@ -326,107 +331,93 @@ bool Database::ReserveName(uint32 account_id, const std::string& name)
 	return true;
 }
 
-bool Database::DeleteCharacter(const std::string& name)
+bool Database::DeleteCharacter(const std::string& name, uint32 account_id)
 {
-	if (name.empty()) {
-		LogInfo("Request to delete without a name.");
+	if (!account_id || name.empty()) return false;
+	namespace maintenance = hs::db::maintenance;
+	maintenance::Transaction tx(*this);
+	if (!tx) return false;
+
+	const bool soft = RuleB(Character, SoftDeletes);
+	auto ownership = DatabaseSchema::GetCharacterTables();
+	std::vector<std::string> tables = {"characters", "fellowship", "fellowship_member"};
+	if (soft) {
+		if (RuleB(Bots, Enabled)) tables.emplace_back("bot_data");
+	}
+	else {
+		// The root goes last. Guilds belong to a roster. Their ID is never a character ID.
+		ownership.erase("characters");
+		for (const char* table : {
+			"shroud_state", "shroud_stash_inventory", "shroud_stash_skills",
+			"shroud_stash_aa", "shroud_bank", "shroud_unlocks",
+			"shared_task_monster_assignments", "fellowship_vitality",
+			"trophy_tribute", "trophy_tribute_slots"
+		}) {
+			ownership.emplace(table, "character_id");
+		}
+		for (const auto& [table, key] : ownership) tables.push_back(table);
+		tables.emplace_back("corpse_items");
+		tables.emplace_back("parcel_contents");
+	}
+	if (!maintenance::PinTables(*this, tables)) {
+		LogError("Character removal refused: required tables must exist and be transactional");
 		return false;
 	}
 
-	const auto& l = CharacterDataRepository::GetWhere(
-		*this,
-		fmt::format(
-			"`name` = '{}'",
-			Strings::Escape(name)
-		)
+	const auto characters = CharacterDataRepository::GetWhere(
+		*this, fmt::format("`name`='{}' AND account_id={} AND deleted_at IS NULL FOR UPDATE", Escape(name), account_id)
 	);
-
-	if (l.empty()) {
-		return false;
+	if (characters.size() != 1 || !characters.front().id) return false;
+	const uint32 id = characters.front().id;
+	const auto mode = hs::lease::ModeFromRule(RuleI(Hailstorm, LeaseMode));
+	if (mode == hs::lease::Mode::Enforce) {
+		const auto lease = hs::warm::ReadLease(*this, id, EQEmuConfig::get()->ClusterLease.holder_dead_s, true);
+		if (hs::warm::DecideDelete(mode, lease) != hs::warm::Delete::Allow) return false;
 	}
 
-	auto& e = l.front();
-
-	if (!e.id) {
-		return false;
+	auto membership = QueryDatabase(fmt::format(
+		"SELECT fellowship_id FROM fellowship_member WHERE character_id={} FOR UPDATE", id), false);
+	if (!membership.Success() || membership.RowCount() > 1) return false;
+	if (membership.RowCount()) {
+		const uint32 fellowship = Strings::ToUnsignedInt(membership.begin()[0]);
+		auto removed = QueryDatabase(fmt::format(
+			"DELETE FROM fellowship_member WHERE character_id={} AND fellowship_id={}", id, fellowship), false);
+		if (!removed.Success() || removed.RowsAffected() != 1) return false;
+		if (!QueryDatabase(fmt::format(
+			"DELETE FROM fellowship WHERE id={} AND NOT EXISTS "
+			"(SELECT 1 FROM fellowship_member WHERE fellowship_id={})", fellowship, fellowship), false).Success()) return false;
 	}
 
-	// A deleted character leaves its fellowship (zone/fellowship.cpp): it would keep a place in the twelve,
-	// and a deleted leader would lock the leader's requests. A fellowship left empty goes too. Ported from The
-	// Second Calling community release (GPL-3).
-	{
-		auto r = QueryDatabase(fmt::format("SELECT `fellowship_id` FROM `fellowship_member` WHERE `character_id` = {}", e.id));
-		if (r.Success() && r.RowCount()) {
-			const uint32 fellowship_id = Strings::ToUnsignedInt(r.begin()[0]);
-			QueryDatabase(fmt::format("DELETE FROM `fellowship_member` WHERE `character_id` = {}", e.id));
-			QueryDatabase(fmt::format(
-				"DELETE FROM `fellowship` WHERE `id` = {} AND NOT EXISTS (SELECT 1 FROM `fellowship_member` WHERE `fellowship_id` = {})",
-				fellowship_id, fellowship_id));
-			LogInfo("[DeleteCharacter] [{}] ({}) left fellowship [{}]", e.name, e.id, fellowship_id);
+	if (soft) {
+		if (RuleB(Bots, Enabled) && !QueryDatabase(fmt::format(
+			"UPDATE bot_data SET name=SUBSTRING(CONCAT(name,'-deleted-',UNIX_TIMESTAMP()),1,64) WHERE owner_id={}",
+			id), false).Success()) return false;
+	}
+	else {
+		// A leader must first transfer or disband the guild explicitly.
+		auto guild = QueryDatabase(fmt::format("SELECT id FROM guilds WHERE leader={} FOR UPDATE", id), false);
+		if (!guild.Success() || guild.RowCount()) return false;
+		if (!maintenance::DeleteChildren(*this, id)) return false;
+		for (const auto& [table, key] : ownership) {
+			auto result = QueryDatabase(fmt::format("DELETE FROM `{}` WHERE `{}`={}",
+				hs::db::PhysicalName(table), key, id), false);
+			if (!result.Success()) {
+				LogError("Character removal failed on [{}], rolling back", table);
+				return false;
+			}
 		}
 	}
 
-	std::string delete_type = "hard-deleted";
-	if (RuleB(Character, SoftDeletes)) {
-		delete_type = "soft-deleted";
-
-		std::string query = fmt::format(
-			SQL(
-				UPDATE character_data SET name = SUBSTRING(CONCAT(name, '-deleted-', UNIX_TIMESTAMP()), 1, 64), deleted_at = NOW()
-				WHERE id = {}
-			),
-			e.id
-		);
-
-		QueryDatabase(query);
-
-		if (RuleB(Bots, Enabled)) {
-			query = fmt::format(
-				SQL(
-					UPDATE bot_data SET name = SUBSTRING(CONCAT(name, '-deleted-', UNIX_TIMESTAMP()), 1, 64) WHERE owner_id = {}
-				),
-				e.id
-			);
-
-			QueryDatabase(query);
-
-			LogInfo(
-				"[DeleteCharacter] character_name [{}] ({}) bots are being [{}]",
-				e.name,
-				e.id,
-				delete_type
-			);
-		}
-
-		return true;
+	const auto root = QueryDatabase(fmt::format("{} WHERE id={} AND account_id={} AND deleted_at IS NULL",
+		soft ? "UPDATE characters SET name=SUBSTRING(CONCAT(name,'-deleted-',UNIX_TIMESTAMP()),1,64),deleted_at=NOW()"
+		     : "DELETE FROM characters",
+		id, account_id), false);
+	if (!root.Success() || root.RowsAffected() != 1) return false;
+	if (!tx.Commit()) {
+		LogError("Character removal for [{}] could not be confirmed. Check the database before retrying", id);
+		return false;
 	}
-
-	for (const auto &t : DatabaseSchema::GetCharacterTables()) {
-		const std::string& table_name               = t.first;
-		const std::string& character_id_column_name = t.second;
-
-		QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				table_name,
-				character_id_column_name,
-				e.id
-			)
-		);
-	}
-
-	// Spirit Shroud and Monster Mission rows (custom migration 8, zone/shroud.cpp). Not in GetCharacterTables, which
-	// character copy also walks: the Shroud Bank's own auto-increment id would collide there.
-	for (const char *table : {
-		"character_shroud_state", "character_shroud_stash_inventory", "character_shroud_stash_skills",
-		"character_shroud_stash_aa", "character_shroud_bank", "character_shroud_unlocks",
-		"shared_task_monster_assignments"
-	}) {
-		QueryDatabase(fmt::format("DELETE FROM `{}` WHERE `character_id` = {}", table, e.id));
-	}
-
-	LogInfo("character_name [{}] ({}) is being [{}]", e.name, e.id, delete_type);
-
+	LogInfo("Character [{}] was {} deleted", id, soft ? "soft" : "hard");
 	return true;
 }
 
@@ -1885,207 +1876,88 @@ bool Database::CopyCharacter(
 	const std::string& destination_account_name
 )
 {
-	const auto& characters = CharacterDataRepository::GetWhere(
-		*this,
-		fmt::format(
-			"`name` = '{}' AND `deleted_at` IS NULL LIMIT 1",
-			Strings::Escape(source_character_name)
-		)
-	);
-
-	if (characters.empty()) {
-		LogError("No character found with name [{}]", source_character_name);
+	if (source_character_name.empty() || destination_character_name.empty() || destination_account_name.empty()) {
 		return false;
 	}
 
-	auto& character = characters.front();
+	// A GM command may already be in a zone action. This is an independent
+	// administrative creation. Its result must reflect the actual COMMIT.
+	hs::db::OutsideUnit outside;
+	namespace maintenance = hs::db::maintenance;
+	maintenance::Transaction tx(*this);
+	if (!tx) return false;
+	std::vector<std::string> tables = {"account", "characters", "shroud_state"};
+	for (const auto& entry : maintenance::kTraining) tables.emplace_back(entry.name);
+	if (!maintenance::PinTables(*this, tables)) return false;
 
-	const uint32 source_character_id = character.id;
-
-	const auto& accounts = AccountRepository::GetWhere(
-		*this,
-		fmt::format(
-			"`name` = '{}' LIMIT 1",
-			Strings::Escape(destination_account_name)
-		)
+	// Account names may repeat across independent login services. Never guess.
+	const auto accounts = AccountRepository::GetWhere(
+		*this, fmt::format("`name`='{}' FOR UPDATE", Escape(destination_account_name))
 	);
+	if (accounts.size() != 1 || !accounts.front().id) return false;
 
-	if (accounts.empty()) {
-		LogError("No account found with name [{}]", destination_account_name);
+	const auto source = CharacterDataRepository::GetWhere(
+		*this, fmt::format("`name`='{}' AND deleted_at IS NULL FOR UPDATE", Escape(source_character_name))
+	);
+	if (source.size() != 1 || !source.front().id || !source.front().account_id) return false;
+	const auto& original = source.front();
+	auto exists = QueryDatabase(fmt::format(
+		"SELECT id FROM characters WHERE name='{}' FOR UPDATE", Escape(destination_character_name)), false);
+	if (!exists.Success() || exists.RowCount()) return false;
+	auto shroud = QueryDatabase(fmt::format(
+		"SELECT 1 FROM shroud_state WHERE character_id={} FOR UPDATE", original.id), false);
+	if (!shroud.Success() || shroud.RowCount()) return false;
+
+	// Start from creation defaults. Never clone the mail key, GM flags, current
+	// instance, balances, alternate advancement points, paid ranks or pending rewards.
+	// Explicit fields keep future ownership and entitlement columns private by default.
+	auto copy = CharacterDataRepository::NewEntity();
+	copy.account_id        = accounts.front().id;
+	copy.name              = destination_character_name;
+	copy.birthday          = time(nullptr);
+	copy.zone_id           = original.zone_id;
+	copy.x                 = original.x;
+	copy.y                 = original.y;
+	copy.z                 = original.z;
+	copy.heading           = original.heading;
+	copy.gender            = original.gender;
+	copy.race              = original.race;
+	copy.class_            = original.class_;
+	copy.deity             = original.deity;
+	copy.level             = original.level;
+	copy.level2            = original.level2;
+	copy.exp               = original.exp;
+	copy.exp_enabled       = original.exp_enabled;
+	copy.face              = original.face;
+	copy.hair_color        = original.hair_color;
+	copy.hair_style        = original.hair_style;
+	copy.beard             = original.beard;
+	copy.beard_color       = original.beard_color;
+	copy.eye_color_1       = original.eye_color_1;
+	copy.eye_color_2       = original.eye_color_2;
+	copy.drakkin_heritage  = original.drakkin_heritage;
+	copy.drakkin_tattoo    = original.drakkin_tattoo;
+	copy.drakkin_details   = original.drakkin_details;
+	copy.str               = original.str;
+	copy.sta               = original.sta;
+	copy.cha               = original.cha;
+	copy.dex               = original.dex;
+	copy.int_              = original.int_;
+	copy.agi               = original.agi;
+	copy.wis               = original.wis;
+	copy.cur_hp            = 1;
+	copy.hunger_level      = original.hunger_level;
+	copy.thirst_level      = original.thirst_level;
+
+	// Let the unique name constraint and AUTO_INCREMENT serialize concurrent
+	// copies. A conflict rolls back the new character without touching existing rows.
+	const auto created = CharacterDataRepository::InsertOne(*this, copy);
+	if (!created.id || !maintenance::CopyTraining(*this, original.id, created.id)) return false;
+	if (!tx.Commit()) {
+		LogError("Character copy to [{}] could not be confirmed. Check the database before retrying", created.id);
 		return false;
 	}
-
-	auto& account = accounts.front();
-
-	const int destination_account_id = account.id;
-
-	const int64 new_character_id = (CharacterDataRepository::GetMaxId(*this) + 1);
-
-	// validate destination name doesn't exist already
-	const auto& destination_characters = CharacterDataRepository::GetWhere(
-		*this,
-		fmt::format(
-			"`name` = '{}' AND `deleted_at` IS NULL LIMIT 1",
-			Strings::Escape(destination_character_name)
-		)
-	);
-	if (!destination_characters.empty()) {
-		LogError("Character [{}] already exists", destination_character_name);
-		return false;
-	}
-
-	std::vector<std::string> tables_to_zero_id = {
-		"keyring",
-		"data_buckets",
-		"character_evolving_items",
-		"character_instance_safereturns",
-		"character_expedition_lockouts",
-		"character_instance_lockouts",
-		"character_parcels",
-		"character_tribute",
-		"player_titlesets",
-	};
-
-	std::vector<std::string> ignore_tables = {
-		"guilds",
-	};
-
-	size_t total_rows_copied = 0;
-
-	TransactionBegin();
-
-	for (const auto &t : DatabaseSchema::GetCharacterTables()) {
-		const std::string& table_name               = t.first;
-		const std::string& character_id_column_name = t.second;
-
-		if (Strings::Contains(ignore_tables, table_name)) {
-			continue;
-		}
-
-		auto results = QueryDatabase(
-			fmt::format(
-				"SHOW COLUMNS FROM {}",
-				table_name
-			)
-		);
-
-		if (!results.Success()) {
-			LogError("Transaction failed [{}] rolling back", results.ErrorMessage());
-			TransactionRollback();
-			return false;
-		}
-
-		std::vector<std::string> columns      = {};
-		int                      column_count = 0;
-
-		for (auto row : results) {
-			columns.emplace_back(row[0]);
-			column_count++;
-		}
-
-		results = QueryDatabase(
-			fmt::format(
-				"SELECT {} FROM {} WHERE {} = {}",
-				Strings::Implode(",", Strings::Wrap(columns, "`")),
-				table_name,
-				character_id_column_name,
-				source_character_id
-			)
-		);
-
-		if (!results.Success()) {
-			LogError("Transaction failed [{}] rolling back", results.ErrorMessage());
-			TransactionRollback();
-			return false;
-		}
-
-		std::vector<std::vector<std::string>> new_rows;
-
-		for (auto row : results) {
-			std::vector<std::string> new_values   = {};
-
-			for (int column_index = 0; column_index < column_count; column_index++) {
-				const std::string& column = columns[column_index];
-				std::string value = row[column_index] ? row[column_index] : "null";
-
-				if (column == "id" && Strings::Contains(tables_to_zero_id, table_name)) {
-					value = "0";
-				}
-
-				if (column == character_id_column_name) {
-					value = std::to_string(new_character_id);
-				}
-
-				if (column == "name" && table_name == "character_data") {
-					value = destination_character_name;
-				}
-
-				if (column == "account_id" && table_name == "character_data") {
-					value = std::to_string(destination_account_id);
-				}
-
-				if (!Strings::IsNumber(value)) {
-					value = Strings::Escape(value);
-				}
-
-				new_values.emplace_back(value);
-			}
-
-			new_rows.emplace_back(new_values);
-		}
-
-		std::vector<std::string> insert_rows;
-
-		for (auto &r : new_rows) {
-			const std::string& insert_row = "(" + Strings::Implode(",", Strings::Wrap(r, "'")) + ")";
-			insert_rows.emplace_back(insert_row);
-		}
-
-		if (!insert_rows.empty()) {
-			QueryDatabase(
-				fmt::format(
-					"DELETE FROM {} WHERE {} = {}",
-					table_name,
-					character_id_column_name,
-					new_character_id
-				)
-			);
-
-			auto insert = QueryDatabase(
-				fmt::format(
-					"INSERT INTO {} ({}) VALUES {}",
-					table_name,
-					Strings::Implode(",", Strings::Wrap(columns, "`")),
-					Strings::Implode(",", insert_rows)
-				)
-			);
-
-			size_t rows_copied = insert_rows.size(); // Rows copied for this table
-			total_rows_copied += rows_copied; // Increment grand total
-
-			LogInfo("Copying table [{}] rows [{}]", table_name, Strings::Commify(rows_copied));
-
-			if (!insert.ErrorMessage().empty()) {
-				LogError("Error copying table [{}] [{}]", table_name, insert.ErrorMessage());
-				TransactionRollback();
-				return false;
-			}
-		}
-	}
-
-	auto r = TransactionCommit();
-	if (!r.Success()) {
-		LogError("Transaction failed [{}] rolling back", r.ErrorMessage());
-		return false;
-	}
-
-	LogInfo(
-		"Character [{}] copied to [{}] total rows [{}]",
-		source_character_name,
-		destination_character_name,
-		Strings::Commify(total_rows_copied)
-	);
-
+	LogInfo("Created character [{}] from [{}] without assets or balances", created.id, original.id);
 	return true;
 }
 

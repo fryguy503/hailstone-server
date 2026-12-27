@@ -46,11 +46,6 @@ public:
 		std::string setting_name;
 	};
 
-	static std::string PrimaryKey()
-	{
-		return std::string("character_id");
-	}
-
 	static std::vector<std::string> Columns()
 	{
 		return {
@@ -128,68 +123,28 @@ public:
 		return e;
 	}
 
-	static BotSettings GetBotSettings(
-		const std::vector<BotSettings> &bot_settingss,
-		int bot_settings_id
-	)
+	static std::string KeyFilter(const BotSettings& key)
 	{
-		for (auto &bot_settings : bot_settingss) {
-			if (bot_settings.character_id == bot_settings_id) {
-				return bot_settings;
-			}
-		}
+		return fmt::format("`character_id` = {} AND `bot_id` = {} AND `stance` = {} AND `setting_id` = {} AND `setting_type` = {}", key.character_id, key.bot_id, key.stance, key.setting_id, key.setting_type);
+	}
 
+	static BotSettings GetBotSettings(const std::vector<BotSettings>& rows, const BotSettings& key)
+	{
+		for (const auto& row : rows) {
+			if (row.character_id == key.character_id && row.bot_id == key.bot_id && row.stance == key.stance && row.setting_id == key.setting_id && row.setting_type == key.setting_type) return row;
+		}
 		return NewEntity();
 	}
 
-	static BotSettings FindOne(
-		Database& db,
-		int bot_settings_id
-	)
+	static BotSettings FindOne(Database& db, const BotSettings& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"{} WHERE {} = {} LIMIT 1",
-				BaseSelect(),
-				PrimaryKey(),
-				bot_settings_id
-			)
-		);
-
-		auto row = results.begin();
-		if (results.RowCount() == 1) {
-			BotSettings e{};
-
-			e.character_id  = row[0] ? static_cast<uint32_t>(strtoul(row[0], nullptr, 10)) : 0;
-			e.bot_id        = row[1] ? static_cast<uint32_t>(strtoul(row[1], nullptr, 10)) : 0;
-			e.stance        = row[2] ? static_cast<uint8_t>(strtoul(row[2], nullptr, 10)) : 0;
-			e.setting_id    = row[3] ? static_cast<uint16_t>(strtoul(row[3], nullptr, 10)) : 0;
-			e.setting_type  = row[4] ? static_cast<uint8_t>(strtoul(row[4], nullptr, 10)) : 0;
-			e.value         = row[5] ? strtoll(row[5], nullptr, 10) : 0;
-			e.category_name = row[6] ? row[6] : "";
-			e.setting_name  = row[7] ? row[7] : "";
-
-			return e;
-		}
-
-		return NewEntity();
+		auto rows = GetWhere(db, KeyFilter(key) + " LIMIT 1");
+		return rows.empty() ? NewEntity() : rows.front();
 	}
 
-	static int DeleteOne(
-		Database& db,
-		int bot_settings_id
-	)
+	static int DeleteOne(Database& db, const BotSettings& key)
 	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"DELETE FROM {} WHERE {} = {}",
-				TableName(),
-				PrimaryKey(),
-				bot_settings_id
-			)
-		);
-
-		return (results.Success() ? results.RowsAffected() : 0);
+		return DeleteWhere(db, KeyFilter(key));
 	}
 
 	static int UpdateOne(
@@ -201,22 +156,16 @@ public:
 
 		auto columns = Columns();
 
-		v.push_back(columns[0] + " = " + std::to_string(e.character_id));
-		v.push_back(columns[1] + " = " + std::to_string(e.bot_id));
-		v.push_back(columns[2] + " = " + std::to_string(e.stance));
-		v.push_back(columns[3] + " = " + std::to_string(e.setting_id));
-		v.push_back(columns[4] + " = " + std::to_string(e.setting_type));
 		v.push_back(columns[5] + " = " + std::to_string(e.value));
 		v.push_back(columns[6] + " = '" + Strings::Escape(e.category_name) + "'");
 		v.push_back(columns[7] + " = '" + Strings::Escape(e.setting_name) + "'");
 
 		auto results = db.QueryDatabase(
 			fmt::format(
-				"UPDATE {} SET {} WHERE {} = {}",
+				"UPDATE {} SET {} WHERE {}",
 				TableName(),
 				Strings::Implode(", ", v),
-				PrimaryKey(),
-				e.character_id
+				KeyFilter(e)
 			)
 		);
 
@@ -248,7 +197,6 @@ public:
 		);
 
 		if (results.Success()) {
-			e.character_id = results.LastInsertedID();
 			return e;
 		}
 
@@ -378,19 +326,6 @@ public:
 		);
 
 		return (results.Success() ? results.RowsAffected() : 0);
-	}
-
-	static int64 GetMaxId(Database& db)
-	{
-		auto results = db.QueryDatabase(
-			fmt::format(
-				"SELECT COALESCE(MAX({}), 0) FROM {}",
-				PrimaryKey(),
-				TableName()
-			)
-		);
-
-		return (results.Success() && results.begin()[0] ? strtoll(results.begin()[0], nullptr, 10) : 0);
 	}
 
 	static int64 Count(Database& db, const std::string &where_filter = "")

@@ -49,7 +49,7 @@ idx() { echo " leader member trader seller guild newa newb clock " | tr ' ' '\n'
 case $q in
 *"FROM login_accounts WHERE account_name = '"*)
 	u=${q#*account_name = \'}; u=${u%%\'*}; grep -qx "$u" "$fake/state/logins" && echo 1 || echo 0 ;;
-*"SELECT c.id FROM character_data c JOIN account a"*)
+*"SELECT c.id FROM characters c JOIN account a"*)
 	n=${q#*a.name = \'w50}; n=${n%%\'*}; echo $((9000 + $(idx "$n") - 1)) ;;
 *"SELECT id FROM account WHERE name = 'w50"*)
 	n=${q#*name = \'w50}; n=${n%%\'*}; echo $((800 + $(idx "$n") - 1)) ;;
@@ -65,20 +65,20 @@ case $q in
 *"n.class = 41"*) printf '1234\t2\t100\t200\t-3\n' ;;
 *"SELECT MIN(id) FROM guilds"*) echo 1 ;;
 *"FROM rule_values WHERE rule_name = 'Zone:ClientLinkdeadMS'"*) echo 30000 ;;
-*"merchantlist_temp WHERE itemid = 13073 AND zone_id = 2"*)
+*"merchant_resale_stock WHERE itemid = 13073 AND zone_id = 2"*)
 	# a player sold 4 to npc 1234 before the run; the test sale (state/sold) adds one there and a row at npc 1240
 	if [ -e "$fake/state/sold" ]; then printf '1234\t3\t2\t0\t5\n1240\t1\t2\t0\t1\n'; else printf '1234\t3\t2\t0\t4\n'; fi ;;
 *"COUNT(DISTINCT zone_id)"*) echo 2 ;;
 *"SELECT COUNT(*)"*) echo 1 ;;
 *"SELECT id FROM account WHERE name IN"*) seq 801 808 ;;
-*"SELECT id FROM character_data WHERE account_id IN (801,802,803,804,805,806,807,808)"*) seq 9001 9008 ;;
+*"SELECT id FROM characters WHERE account_id IN (801,802,803,804,805,806,807,808)"*) seq 9001 9008 ;;
 *"SELECT DATABASE()"*) echo peq ;;
 *"information_schema.columns"*)
-	for t in character_data:id inventory:character_id trader:char_id guild_members:char_id guild_members:guild_id \
+	for t in characters:id inventory:character_id trader:char_id guild_members:char_id guild_members:guild_id \
 		group_id:character_id group_leaders:gid account:id account_ip:accid login_accounts:account_name \
-		data_buckets:character_id data_buckets:account_id character_corpses:id character_corpses:charid \
-		character_corpse_items:corpse_id character_parcels:id character_parcels:char_id character_parcels_containers:id \
-		character_parcels_containers:parcels_id ${FAKE_EXTRA_COLS:-}; do
+		data_buckets:character_id data_buckets:account_id corpses:id corpses:charid \
+		corpse_items:corpse_id parcel_deliveries:id parcel_deliveries:char_id parcel_contents:id \
+		parcel_contents:parcels_id ${FAKE_EXTRA_COLS:-}; do
 		printf 'peq\t%s\t%s\n' "${t%%:*}" "${t#*:}"
 	done
 	printf 'peq_runtime\tmerchantlist_temp\tnpcid\npeq_runtime\tinstance_list_player\tid\npeq_runtime\tinstance_list_player\tcharid\n' ;;
@@ -145,7 +145,7 @@ grep -q '@[A-Z_]*@' "$w" && fail "placeholders left" || pass "no placeholders le
 has "$W50_SECRETS" "W50_SETUP_MERCHANT_NPC=1234" "merchant npc saved for cleanup"
 has "$W50_SECRETS" "W50_SETUP_SELL_ITEM_ID=13073" "sold item saved for cleanup"
 has "$W50_SECRETS" "W50_SETUP_GUILD_CREATED=0" "an existing guild is not cleaned up"
-has "$W50_SECRETS" "W50_SETUP_MERCHANT_BEFORE=1234/3/2/0/4" "merchantlist_temp snapshot saved"
+has "$W50_SECRETS" "W50_SETUP_MERCHANT_BEFORE=1234/3/2/0/4" "merchant_resale_stock snapshot saved"
 mq=$(grep 'n.class = 41' "$fake/state/queries" | head -1)
 for x in 's.pathgrid = 0' 's._condition = 0' 'sg.dist = 0' 'se.max_expansion = -1' "COALESCE(s.content_flags, '') = ''" \
 	'WHERE o.spawngroupID = s.spawngroupID) = 1' '`peq_runtime`.spawn2_disabled d WHERE d.id = s.id AND d.disabled = 1'; do
@@ -177,29 +177,29 @@ has "$d" "DELETE FROM \`peq\`.\`group_leaders\` WHERE \`gid\` IN (SELECT \`group
 has "$d" "DELETE FROM \`peq\`.\`inventory\` WHERE \`character_id\` IN ($ids);" "inventory"
 has "$d" "DELETE FROM \`peq\`.\`trader\` WHERE \`char_id\` IN ($ids);" "trader rows"
 has "$d" "DELETE FROM \`peq\`.\`guild_members\` WHERE \`char_id\` IN ($ids);" "guild membership"
-has "$d" "DELETE FROM \`peq\`.\`character_data\` WHERE \`id\` IN ($ids);" "characters"
+has "$d" "DELETE FROM \`peq\`.\`characters\` WHERE \`id\` IN ($ids);" "characters"
 has "$d" "DELETE FROM \`peq_runtime\`.\`instance_list_player\` WHERE \`charid\` IN ($ids);" "a runtime table by its schema, by charid"
 hasnt "$d" "\`instance_list_player\` WHERE \`id\`" "instance_list_player never by its instance id"
-has "$d" "DELETE FROM \`peq\`.\`character_corpses\` WHERE \`charid\` IN ($ids);" "corpses by charid"
-hasnt "$d" "\`character_corpses\` WHERE \`id\`" "corpses never by the corpse id"
-has "$d" "DELETE FROM \`peq\`.\`character_corpse_items\` WHERE \`corpse_id\` IN (SELECT \`id\` FROM \`peq\`.\`character_corpses\` WHERE \`charid\` IN ($ids));" "corpse items by their corpse"
-has "$d" "DELETE FROM \`peq\`.\`character_parcels_containers\` WHERE \`parcels_id\` IN (SELECT \`id\` FROM \`peq\`.\`character_parcels\` WHERE \`char_id\` IN ($ids));" "parcel containers by their parcel"
-hasnt "$d" "\`character_parcels_containers\` WHERE \`id\`" "parcel containers never by their own id"
-[ "$(grep -n 'character_corpse_items' "$d" | cut -d: -f1)" -lt "$(grep -n '^DELETE FROM `peq`.`character_corpses` WHERE' "$d" | cut -d: -f1)" ] &&
+has "$d" "DELETE FROM \`peq\`.\`corpses\` WHERE \`charid\` IN ($ids);" "corpses by charid"
+hasnt "$d" "\`corpses\` WHERE \`id\`" "corpses never by the corpse id"
+has "$d" "DELETE FROM \`peq\`.\`corpse_items\` WHERE \`corpse_id\` IN (SELECT \`id\` FROM \`peq\`.\`corpses\` WHERE \`charid\` IN ($ids));" "corpse items by their corpse"
+has "$d" "DELETE FROM \`peq\`.\`parcel_contents\` WHERE \`parcels_id\` IN (SELECT \`id\` FROM \`peq\`.\`parcel_deliveries\` WHERE \`char_id\` IN ($ids));" "parcel containers by their parcel"
+hasnt "$d" "\`parcel_contents\` WHERE \`id\`" "parcel containers never by their own id"
+[ "$(grep -n 'corpse_items' "$d" | cut -d: -f1)" -lt "$(grep -n '^DELETE FROM `peq`.`corpses` WHERE' "$d" | cut -d: -f1)" ] &&
 	pass "corpse items before their corpses" || fail "corpse items after their corpses"
 has "$d" "DELETE FROM \`peq\`.\`data_buckets\` WHERE \`account_id\` IN (801,802,803,804,805,806,807,808);" "account buckets"
 has "$d" "DELETE FROM \`peq\`.\`account\` WHERE \`id\` IN (801,802,803,804,805,806,807,808);" "accounts"
 has "$d" "DELETE FROM \`peq\`.\`login_accounts\` WHERE \`account_name\` IN ('w50leader','w50member','w50trader','w50seller','w50guild','w50newa','w50newb','w50clock') AND \`source_loginserver\` = 'local';" "login accounts"
-has "$d" "UPDATE \`peq_runtime\`.\`merchantlist_temp\` SET \`charges\` = 4 WHERE \`npcid\` = 1234 AND \`slot\` = 3 AND \`zone_id\` = 2 AND \`instance_id\` = 0 AND \`itemid\` = 13073;" "a player's earlier stock is set back, not deleted"
-has "$d" "DELETE FROM \`peq_runtime\`.\`merchantlist_temp\` WHERE \`npcid\` = 1240 AND \`slot\` = 1 AND \`zone_id\` = 2 AND \`instance_id\` = 0 AND \`itemid\` = 13073;" "the sale's new row at another merchant goes"
-hasnt "$d" "\`merchantlist_temp\` WHERE \`npcid\` = 1234 AND \`itemid\`" "no delete of a merchant's whole item stock"
+has "$d" "UPDATE \`peq_runtime\`.\`merchant_resale_stock\` SET \`charges\` = 4 WHERE \`npcid\` = 1234 AND \`slot\` = 3 AND \`zone_id\` = 2 AND \`instance_id\` = 0 AND \`itemid\` = 13073;" "a player's earlier stock is set back, not deleted"
+has "$d" "DELETE FROM \`peq_runtime\`.\`merchant_resale_stock\` WHERE \`npcid\` = 1240 AND \`slot\` = 1 AND \`zone_id\` = 2 AND \`instance_id\` = 0 AND \`itemid\` = 13073;" "the sale's new row at another merchant goes"
+hasnt "$d" "\`merchant_resale_stock\` WHERE \`npcid\` = 1234 AND \`itemid\`" "no delete of a merchant's whole item stock"
 hasnt "$d" "keyring" "a table the database lacks is skipped"
 hasnt "$d" "\`guilds\`" "an existing guild is kept"
 hasnt "$d" "\`guild_id\` =" "an existing guild's members are kept"
 [ "$(grep -c '^DELETE' "$d")" -ge 12 ] && pass "$(grep -c '^DELETE' "$d") delete statements" || fail "few delete statements"
-FAKE_EXTRA_COLS=character_auras:charid bash "$script" cleanup --dry-run >"$fake/logs/dry_suspect.log" 2>&1 &&
+FAKE_EXTRA_COLS=active_auras:charid bash "$script" cleanup --dry-run >"$fake/logs/dry_suspect.log" 2>&1 &&
 	fail "cleanup ran with a table whose id may not be the character's" ||
-	has "$fake/logs/dry_suspect.log" "character_auras" "cleanup refuses a table deleted by id that has a character column"
+	has "$fake/logs/dry_suspect.log" "active_auras" "cleanup refuses a table deleted by id that has a character column"
 bash "$script" cleanup >"$fake/logs/cleanup.log" 2>&1 || { fail "cleanup failed"; cat "$fake/logs/cleanup.log"; }
 cmp -s <(cat "$d") "$w" && pass "cleanup runs the statements of its dry run" || fail "cleanup ran other statements"
 [ -e "$W50_SECRETS" ] && fail "secrets file kept" || pass "secrets file deleted"

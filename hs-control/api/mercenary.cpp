@@ -147,7 +147,7 @@ static std::optional<json> Preview(Database &db, uint32_t owner, uint32_t id,
   };
 
   auto ownerRes =
-      db.QueryDatabase(fmt::format("SELECT name FROM character_data WHERE "
+      db.QueryDatabase(fmt::format("SELECT name FROM characters WHERE "
                                    "id={} AND deleted_at IS NULL FOR UPDATE",
                                    owner),
                        false);
@@ -350,7 +350,7 @@ static std::optional<json> DestinationPreview(Database &db, uint32_t owner,
       return std::nullopt;
   }
   auto nameRes = db.QueryDatabase(
-      fmt::format("SELECT name FROM character_data WHERE id={} "
+      fmt::format("SELECT name FROM characters WHERE id={} "
                   "AND deleted_at IS NULL FOR UPDATE",
                   *target),
       false);
@@ -494,7 +494,7 @@ TemplateError(Database &db, uint32_t owner, const std::string &templateId) {
   // template's type, not the owner.
   auto loadable = db.QueryDatabase(
       fmt::format(
-          "SELECT 1 FROM character_data c "
+          "SELECT 1 FROM characters c "
           "INNER JOIN merc_stats m_stats ON m_stats.clientlevel = c.level "
           "INNER JOIN merc_armorinfo m_armorinfo "
           "ON m_stats.merc_npc_type_id = m_armorinfo.merc_npc_type_id "
@@ -774,7 +774,7 @@ static http::Response ChangeMercenary(WorkerContext &ctx, const json &input,
     }
   } rollback{db};
 
-  for (auto *table : {"mercs", "merc_buffs", "character_data"}) {
+  for (auto *table : {"mercs", "merc_buffs", "characters"}) {
     if (!Transactional(db, table))
       return http::Response::Error(503, "unavailable",
                                    "table not transactional");
@@ -894,7 +894,7 @@ static http::Response ChangeMercenary(WorkerContext &ctx, const json &input,
       const auto &spellId = spell.get_ref<const std::string &>();
       auto spellRes = db.QueryDatabase(
           fmt::format(
-              "SELECT `id` FROM `spells_new` "
+              "SELECT `id` FROM `spells` "
               "WHERE `id`={} AND LENGTH(`player_1`)>0 LIMIT 1 FOR UPDATE",
               spellId),
           false);
@@ -1344,8 +1344,8 @@ static http::Response MercenaryReference(WorkerContext &ctx, std::string kind,
     sql = fmt::format(
         "SELECT id, name, account_id, level, class, race, gender, "
         "(SELECT COUNT(*) FROM mercs WHERE mercs.OwnerCharacterID = "
-        "character_data.id) AS merc_count "
-        "FROM character_data "
+        "characters.id) AS merc_count "
+        "FROM characters "
         "WHERE deleted_at IS NULL AND (LOCATE(LOWER('{}'), LOWER(name)) > 0{}) "
         "ORDER BY name ASC, id ASC LIMIT 20",
         escaped, id_filter);
@@ -1355,7 +1355,7 @@ static http::Response MercenaryReference(WorkerContext &ctx, std::string kind,
                       "buffduration AS duration, goodEffect AS good_effect, "
                       "resisttype AS resist_type, "
                       "targettype AS target_type "
-                      "FROM spells_new "
+                      "FROM spells "
                       "WHERE LOCATE(LOWER('{}'), LOWER(name)) > 0{} "
                       "ORDER BY name ASC, id ASC LIMIT 20",
                       escaped, id_filter);

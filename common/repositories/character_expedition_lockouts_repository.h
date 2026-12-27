@@ -76,7 +76,7 @@ public:
 				duration,
 				event_name,
 				from_expedition_uuid
-			FROM character_expedition_lockouts
+			FROM expedition_lockouts
 			WHERE
 				character_id IN ({0})
 				AND expire_time > NOW()
@@ -136,7 +136,7 @@ public:
 		}
 
 		return GetWhere(db, fmt::format(
-			"character_id IN (select id from character_data where name IN ('{}')) AND expire_time > NOW() AND expedition_name = '{}' AND event_name = '{}' LIMIT 1",
+			"character_id IN (select id from characters where name IN ('{}')) AND expire_time > NOW() AND expedition_name = '{}' AND event_name = '{}' LIMIT 1",
 			fmt::join(names, "','"), Strings::Escape(expedition), Strings::Escape(event)));
 	}
 
@@ -161,7 +161,7 @@ public:
 			insert_values.pop_back(); // trailing comma
 
 			auto query = fmt::format(SQL(
-				INSERT INTO character_expedition_lockouts
+				INSERT INTO expedition_lockouts
 					(character_id, expire_time, duration, from_expedition_uuid, expedition_name, event_name)
 				VALUES {}
 				ON DUPLICATE KEY UPDATE
@@ -195,7 +195,7 @@ public:
 			insert_values.pop_back(); // trailing comma
 
 			auto query = fmt::format(SQL(
-				INSERT INTO character_expedition_lockouts
+				INSERT INTO expedition_lockouts
 					(character_id, expire_time, duration, from_expedition_uuid, expedition_name, event_name)
 				VALUES {}
 				ON DUPLICATE KEY UPDATE
@@ -230,7 +230,7 @@ public:
 			insert_values.pop_back(); // trailing comma
 
 			auto query = fmt::format(SQL(
-				INSERT INTO character_expedition_lockouts
+				INSERT INTO expedition_lockouts
 					(character_id, expire_time, duration, from_expedition_uuid, expedition_name, event_name)
 				VALUES {0}
 				ON DUPLICATE KEY UPDATE

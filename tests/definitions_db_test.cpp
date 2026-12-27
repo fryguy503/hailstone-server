@@ -76,7 +76,7 @@ void Fixture(WorkerContext& ctx, bool split)
 		"min_aa_points INT, max_aa_points INT, `class` TINYINT, gender TINYINT, char_id INT, status INT, "
 		"item_id INT, prefix VARCHAR(32), suffix VARCHAR(32), title_set INT)",
 		"player_titlesets(id INT UNSIGNED PRIMARY KEY AUTO_INCREMENT, char_id INT, title_set INT)",
-		"character_data(id INT PRIMARY KEY, name VARCHAR(64), deleted_at DATETIME NULL)",
+		"characters(id INT PRIMARY KEY, name VARCHAR(64), deleted_at DATETIME NULL)",
 		"items(id INT PRIMARY KEY, Name VARCHAR(64))",
 		"content_flags(id INT PRIMARY KEY AUTO_INCREMENT, flag_name VARCHAR(64), enabled TINYINT, notes VARCHAR(255))",
 		"variables(id INT PRIMARY KEY AUTO_INCREMENT, varname VARCHAR(64) UNIQUE, value TEXT, information VARCHAR(128), ts DATETIME)",
@@ -121,7 +121,7 @@ void Fixture(WorkerContext& ctx, bool split)
 	Check(ctx.db.GetNextTableId("player_event_logs") == 0, "no fabricated ID for missing sequence");
 	Check(hs::audit::EnsureTable(ctx.db), "audit schema");
 	ctx.store = std::make_unique<auth::SqlAuthStore>(ctx.db);
-	Check(ctx.db.QueryDatabase("INSERT INTO character_data VALUES(1,'Fixture',NULL),(2,'Deleted',NOW())").Success() &&
+	Check(ctx.db.QueryDatabase("INSERT INTO characters VALUES(1,'Fixture',NULL),(2,'Deleted',NOW())").Success() &&
 	      ctx.db.QueryDatabase("INSERT INTO items VALUES(3,'Fixture item')").Success(), "synthetic references");
 }
 
@@ -178,12 +178,12 @@ void TestTitles(WorkerContext& ctx)
 	      json::parse(browse({{"offset",50}}).body).at("total")==1 &&
 	      browse({{"category","unknown"}}).status==400 && browse({{"class",17}}).status==400 &&
 	      browse({{"skill_id",78}}).status==400, "linked title precedence, pagination and invalid filters");
-	Check(ctx.db.QueryDatabase("UPDATE character_data SET name='Syntheticowner' WHERE id=1").Success(),
+	Check(ctx.db.QueryDatabase("UPDATE characters SET name='Syntheticowner' WHERE id=1").Success(),
 	      "prepare distinct title owner");
 	Check(json::parse(browse({{"q","Syntheticowner"}}).body).at("total")==0 &&
 	      json::parse(browse({{"q","Syntheticowner"},{"player_names",true}}).body).at("characters").at("1")=="Syntheticowner",
 	      "character search requires player read access");
-	Check(ctx.db.QueryDatabase("UPDATE character_data SET name='Fixture' WHERE id=1").Success(),"restore fixture name");
+	Check(ctx.db.QueryDatabase("UPDATE characters SET name='Fixture' WHERE id=1").Success(),"restore fixture name");
 	auto updated = title;
 	updated["suffix"] = "of Testing";
 	Check(save(title, updated) == 200 && save(title, title) == 409, "title update and stale write refusal");
@@ -882,7 +882,7 @@ void TestSupport(WorkerContext& ctx)
 		return api::Support(ctx, data, second ? other : staff).status;
 	};
 	Check(api::Support(ctx, json::object(), staff).status == 503, "support unavailable without migration");
-	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+	for (const auto& migration : DatabaseUpdate::ImportCustomEntries()) {
 		if (migration.version != 40) continue;
 		Check(migration.phase == MigrationPhase::Expand && !migration.content_schema_update, "support expand phase");
 		sql(migration.sql);
@@ -991,8 +991,8 @@ void TestChat(WorkerContext& ctx)
 		auto restore = [&](const char* query) {
 			return std::shared_ptr<void>(nullptr, [&ctx, query](void*) { ctx.db.QueryDatabase(query); });
 		};
-		sql("ALTER TABLE character_data ADD COLUMN account_id INT DEFAULT 77");
-		auto dropColumn = restore("ALTER TABLE character_data DROP COLUMN account_id");
+		sql("ALTER TABLE characters ADD COLUMN account_id INT DEFAULT 77");
+		auto dropColumn = restore("ALTER TABLE characters DROP COLUMN account_id");
 		sql("CREATE TABLE account(id INT PRIMARY KEY,name VARCHAR(64)) ENGINE=InnoDB");
 		auto dropAccount = restore("DROP TABLE account");
 		sql("INSERT INTO account(id,name) VALUES(77,'Owner_%Account')");
@@ -1020,14 +1020,14 @@ void TestChat(WorkerContext& ctx)
 		      api::ChatOwnerAccounts(ctx, {{"q", "Fixt"}, {"offset", "abc"}}).status == 400,
 		      "owner account invalid input");
 
-		sql("UPDATE character_data SET account_id=88 WHERE id=1");
+		sql("UPDATE characters SET account_id=88 WHERE id=1");
 		Check(find("Fixt").at("rows") == json::array({{{"id", "1"}, {"name", "Fixture"},
 		      {"accountId", ""}, {"accountName", ""}}}), "owner account missing account");
-		sql("UPDATE character_data SET account_id=77 WHERE id=1");
+		sql("UPDATE characters SET account_id=77 WHERE id=1");
 
-		auto deletePages = restore("DELETE FROM character_data WHERE id BETWEEN 101 AND 150");
+		auto deletePages = restore("DELETE FROM characters WHERE id BETWEEN 101 AND 150");
 		for (int id = 101; id <= 150; ++id) {
-			sql("INSERT INTO character_data(id,name) VALUES(" + std::to_string(id) + ",'Page')");
+			sql("INSERT INTO characters(id,name) VALUES(" + std::to_string(id) + ",'Page')");
 		}
 		const auto first = find("77");
 		const auto second = find("77", "50");
@@ -1036,7 +1036,7 @@ void TestChat(WorkerContext& ctx)
 		      second.at("rows").size() == 1 && second.at("rows")[0].at("id") == "150" &&
 		      second.at("more") == false, "owner account paging");
 	}
-	Check(!ctx.db.QueryDatabase("SELECT account_id FROM character_data").Success() &&
+	Check(!ctx.db.QueryDatabase("SELECT account_id FROM characters").Success() &&
 	      !ctx.db.QueryDatabase("SELECT id FROM account").Success(), "owner account schema restored");
 	Check(api::Chat(ctx, {{"mode","owners"},{"q"," "}}, actor).status == 400 &&
 	      api::Chat(ctx, {{"mode","saylinks"},{"filter","staff"}}, actor).status == 400 &&
@@ -1569,7 +1569,7 @@ void TestStorage(WorkerContext& ctx)
 	auto sql = [&](const std::string& statement) {
 		if (!ctx.db.QueryDatabase(statement).Success()) throw std::runtime_error("storage fixture");
 	};
-	sql("INSERT INTO character_data VALUES(8,'Other',NULL),(9,'Empty',NULL)");
+	sql("INSERT INTO characters VALUES(8,'Other',NULL),(9,'Empty',NULL)");
 	sql("CREATE TABLE inventory(character_id INT,slot_id INT,item_id INT,charges INT,augment_one INT,augment_two INT,"
 	    "augment_three INT,augment_four INT,augment_five INT,augment_six INT,custom_data TEXT)");
 	sql("INSERT INTO inventory VALUES(1,22,3,7,1,2,3,4,NULL,6,'private'),(8,23,4,7,1,2,3,4,5,6,'other')");
@@ -1578,13 +1578,13 @@ void TestStorage(WorkerContext& ctx)
 	sql("INSERT INTO inventory_snapshots VALUES(77,1,22,999,3,1,0,0,0,0,0),(80,8,23,4,8,0,0,0,0,0,0)");
 	sql("CREATE TABLE keyring(id INT PRIMARY KEY,char_id INT,item_id INT)");
 	sql("INSERT INTO keyring SELECT seq,1,3 FROM seq_1_to_51");
-	sql("CREATE TABLE character_parcels(id INT PRIMARY KEY,char_id INT,item_id INT,slot_id INT,quantity INT,sent_date DATETIME,"
+	sql("CREATE TABLE parcel_deliveries(id INT PRIMARY KEY,char_id INT,item_id INT,slot_id INT,quantity INT,sent_date DATETIME,"
 	    "aug_slot_1 INT,aug_slot_2 INT,aug_slot_3 INT,aug_slot_4 INT,aug_slot_5 INT,aug_slot_6 INT,note TEXT)");
-	sql("INSERT INTO character_parcels VALUES(8,1,3,1,5,FROM_UNIXTIME(1700000000),0,0,0,0,0,0,'private'),"
+	sql("INSERT INTO parcel_deliveries VALUES(8,1,3,1,5,FROM_UNIXTIME(1700000000),0,0,0,0,0,0,'private'),"
 	    "(1,8,4,7,4,NOW(),1,1,0,0,0,0,'other')");
-	sql("CREATE TABLE character_parcels_containers(parcels_id INT,slot_id INT,item_id INT,quantity INT,"
+	sql("CREATE TABLE parcel_contents(parcels_id INT,slot_id INT,item_id INT,quantity INT,"
 	    "aug_slot_1 INT,aug_slot_2 INT,aug_slot_3 INT,aug_slot_4 INT,aug_slot_5 INT,aug_slot_6 INT)");
-	sql("INSERT INTO character_parcels_containers VALUES(1,1,4,2,1,1,1,1,1,1),(8,1,3,9,0,0,0,1,0,0)");
+	sql("INSERT INTO parcel_contents VALUES(1,1,4,2,1,1,1,1,1,1),(8,1,3,9,0,0,0,1,0,0)");
 	sql("CREATE TABLE mail(msgid INT,charid INT,`timestamp` INT,status INT,subject TEXT,body TEXT)");
 	sql("INSERT INTO mail VALUES(17,8,80,1,'other','other'),(19,1,99,4,'private','private')");
 	auto get = [&](std::string mode, std::string character = "1", std::string offset = "") {
@@ -1608,11 +1608,20 @@ void TestStorage(WorkerContext& ctx)
 	Check(json::parse(get("inventory","9").body).at("rows").empty(), "empty inventory preserves selection");
 	Check(get("mail","2").status == 404 && get("mail","Missing").status == 404, "no deleted or missing characters");
 	Check(get("mail","0").status == 400 && get("mail","1","-1").status == 400 && get("unknown").status == 400, "invalid storage lookup");
-	// Exercise the shipped achievement schemas, including their composite keys.
-	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+	// Exercise the import schemas, including their composite keys, then give the
+	// disposable fixture the physical names used by the v1 readers.
+	for (const auto& migration : DatabaseUpdate::ImportCustomEntries()) {
 		if (migration.version == 9 || migration.version == 10)
 			Check(ctx.db.QueryDatabaseMulti(migration.sql).Success(), "apply achievement migration");
 	}
+	sql("RENAME TABLE character_achievements TO earned_achievements,"
+	    "character_achievement_progress TO achievement_progress,"
+	    "character_achievement_rewards TO achievement_reward_claims,"
+	    "character_achievement_reward_selections TO achievement_reward_selections,"
+	    "character_achievement_pending_updates TO achievement_pending_updates,"
+	    "character_task_reward_instances TO task_reward_instances,"
+	    "character_task_reward_selections TO task_reward_selections,"
+	    "character_task_rewards TO task_reward_claims");
 	namespace cc = hs::content::changes;
 	std::string error;
 	Check(cc::LoadColumns(ctx.db, error), "load achievement columns");
@@ -1623,7 +1632,7 @@ void TestStorage(WorkerContext& ctx)
 	}
 	sql("INSERT INTO achievements(id,name,description) VALUES(21,'Wayfarer','Explore the world')");
 	// the checks a publish runs, which are the ones a zone runs when it loads
-	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+	for (const auto& migration : DatabaseUpdate::ImportCustomEntries()) {
 		if (migration.sql.find("CREATE TABLE IF NOT EXISTS `reward_sets`") != std::string::npos ||
 		    migration.sql.find("CREATE TABLE `reward_sets`") != std::string::npos)
 			Check(ctx.db.QueryDatabaseMulti(migration.sql).Success(), "apply reward migration");
@@ -1645,11 +1654,11 @@ void TestStorage(WorkerContext& ctx)
 	loads(nullptr);
 	auto definitions = content::Search(ctx.db, {.table="achievements", .q="Wayfarer"});
 	Check(definitions.ok() && definitions.body.at("items").at(0).at("label") == "Wayfarer", "achievement definition lookup");
-	sql("INSERT INTO character_achievements VALUES(1,21,4,123),(8,22,5,124)");
-	sql("INSERT INTO character_achievement_progress VALUES(1,21,2,1,8,9007199254740993,0,4,100),(8,21,2,1,8,10,0,4,99)");
-	sql("INSERT INTO character_achievement_rewards VALUES(1,21,9007199254740994,1,2,0,123,'private'),(8,21,7,1,1,0,0,'other')");
-	sql("INSERT INTO character_achievement_reward_selections VALUES(1,99,21,15,1,2,0,123,'private'),(8,21,7,8,1,1,0,0,'other')");
-	sql("INSERT INTO character_achievement_pending_updates(character_id,source_target_type,source_target_id,operation,"
+	sql("INSERT INTO earned_achievements VALUES(1,21,4,123),(8,22,5,124)");
+	sql("INSERT INTO achievement_progress VALUES(1,21,2,1,8,9007199254740993,0,4,100),(8,21,2,1,8,10,0,4,99)");
+	sql("INSERT INTO achievement_reward_claims VALUES(1,21,9007199254740994,1,2,0,123,'private'),(8,21,7,1,1,0,0,'other')");
+	sql("INSERT INTO achievement_reward_selections VALUES(1,99,21,15,1,2,0,123,'private'),(8,21,7,8,1,1,0,0,'other')");
+	sql("INSERT INTO achievement_pending_updates(character_id,source_target_type,source_target_id,operation,"
 	    "achievement_id,requested_value,created_at,last_error) VALUES(1,1,55,1,21,42,99,'private'),(8,1,56,1,21,7,98,'other')");
 	auto completed = page("completed");
 	Check(completed.at("name") == "Wayfarer" && completed.at("completed") == "123", "selected character completion");
@@ -1667,7 +1676,7 @@ void TestStorage(WorkerContext& ctx)
 	    "InitialDuration INT,Persistent INT,PoisonCounters INT,DiseaseCounters INT,CurseCounters INT,CorruptionCounters INT,"
 	    "DurationFormula INT,HitCount INT,MeleeRune INT,MagicRune INT,dot_rune INT,caston_x INT,caston_y INT,caston_z INT,"
 	    "ExtraDIChance INT,instrument_mod INT)");
-	sql("CREATE TABLE spells_new(id INT PRIMARY KEY,name VARCHAR(64))");
+	sql("CREATE TABLE spells(id INT PRIMARY KEY,name VARCHAR(64))");
 	sql("INSERT INTO mercs VALUES(8,1,0,'Ally',13,0,120,3,444,10,80,1,5.5,0,1,2,3,4,5,6,7,8,9,0),"
 	    "(1,8,0,'Other',42,1,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1700000000)");
 	sql("INSERT INTO merc_buffs VALUES(5,8,23,70,-1,10,0,1,2,3,4,5,6,7,8,9,-10,11,12,13,14),"
@@ -1678,7 +1687,7 @@ void TestStorage(WorkerContext& ctx)
 	Check(model.at("size") == "5.5" && model.at("hairColor") == "2" && model.at("details") == "9", "mercenary appearance");
 	auto buff = page("merc-buffs");
 	Check(buff.at("spellName") == "" && buff.at("spell") == "23" && buff.at("ticks") == "-1", "retain missing mercenary spell");
-	sql("INSERT INTO spells_new VALUES(23,'Shield')");
+	sql("INSERT INTO spells VALUES(23,'Shield')");
 	buff = page("merc-buffs");
 	Check(buff.at("merc") == "8" && buff.at("spellName") == "Shield" && buff.at("corruption") == "4", "saved buffs via mercenary owner");
 	Check(buff.at("durationFormula") == "5" && buff.at("hitCount") == "6" && buff.at("meleeRune") == "7" &&
@@ -1711,7 +1720,7 @@ void TestStorage(WorkerContext& ctx)
 	Check(get("merc-directory").status == 400 && get("merc-directory","","-1").status == 400 &&
 	      api::Storage(ctx, {{"mode","merc-directory"},{"q",std::string(81,'x')}}).status == 400 &&
 	      api::Storage(ctx, {{"mode","merc-directory"},{"state","other"}}).status == 400, "reject invalid directory inputs");
-	sql("INSERT INTO character_data VALUES(10,'Fixture',NULL)");
+	sql("INSERT INTO characters VALUES(10,'Fixture',NULL)");
 	Check(get("mail","Fixture").status == 409 && get("mail","1").status == 200, "ambiguous name requires character ID");
 }
 
@@ -1727,7 +1736,7 @@ struct RefTables {
 				made.emplace_back(&db, table);
 		};
 		make(this->player, "spell_buckets", "spell_id INT NOT NULL DEFAULT 0");
-		make(this->content, "merchantlist",
+		make(this->content, "merchant_stock",
 		     "merchantid INT NOT NULL DEFAULT 0, slot INT NOT NULL DEFAULT 0, item INT NOT NULL DEFAULT 0");
 		make(this->content, "bot_spells_entries",
 		     "id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, npc_spells_id INT NOT NULL DEFAULT 0, "
@@ -2008,18 +2017,18 @@ void TestQuestState(WorkerContext& ctx)
 			content("RENAME TABLE saved_bot_spells_entries TO bot_spells_entries");
 		}
 		sql("INSERT INTO spell_buckets (bucket_name) VALUES ('upd-npc')");
-		for (std::string table : {"merchantlist", "bot_spells_entries"})
+		for (std::string table : {"merchant_stock", "bot_spells_entries"})
 			if (!ctx.Content().QueryDatabase("INSERT INTO " + table + " (bucket_name) VALUES ('upd-npc')").Success())
 				throw std::runtime_error("quest content fixture");
 		auto warning = api::UpdateBucket(ctx, good, who);
 		Check(warning.status == 409 && holds("npc-v3", "4294967295"), "referenced bucket retained");
 		auto counts = json::parse(warning.body).at("error").at("details").at("counts");
-		Check(counts.at("merchantlist") == 1 && counts.at("spell_buckets") == 1 &&
+		Check(counts.at("merchant_stock") == 1 && counts.at("spell_buckets") == 1 &&
 		      counts.at("bot_spells_entries") == 1, "bucket delete lists reference counts");
 		for (int i = 7; i >= 1; --i) {
 			const auto n = std::to_string(i);
 			sql("INSERT INTO spell_buckets (bucket_name,spell_id,bucket_value) VALUES ('upd-npc'," + n + ",'" + n + "')");
-			Check(ctx.Content().QueryDatabase("INSERT INTO merchantlist (bucket_name,merchantid,slot,bucket_value) "
+			Check(ctx.Content().QueryDatabase("INSERT INTO merchant_stock (bucket_name,merchantid,slot,bucket_value) "
 				"VALUES ('upd-npc',1," + n + ",'" + n + "')").Success(), "extra merchant");
 			Check(ctx.Content().QueryDatabase("INSERT INTO bot_spells_entries (bucket_name,id,bucket_value) "
 				"VALUES ('upd-npc'," + std::to_string(100 + i) + ",'" + n + "')").Success(), "extra bot spell");
@@ -2028,7 +2037,7 @@ void TestQuestState(WorkerContext& ctx)
 		auto shown = api::QuestValue(ctx, inspect, who, true);
 		Check(shown.status == 200, "inspect with usage");
 		const auto usage = json::parse(shown.body).at("usage");
-		for (const auto* table : {"merchantlist", "spell_buckets", "bot_spells_entries"}) {
+		for (const auto* table : {"merchant_stock", "spell_buckets", "bot_spells_entries"}) {
 			const auto& found = usage.at(table);
 			Check(found.at("total") == "8" && found.at("samples").size() == 6, "usage total and cap");
 			for (int i = 1; i <= 5; ++i)
@@ -2572,10 +2581,10 @@ void TestClientFiles(WorkerContext& ctx)
 		if (column == "id" || column == "name") continue;
 		additions.push_back("ADD COLUMN " + column + " VARCHAR(4) NULL");
 	}
-	sql("ALTER TABLE spells_new " + Strings::Implode(",", additions));
-	sql("INSERT INTO spells_new(id,name,player_1,`range`,mana) VALUES(7,'Storm','',100,8)");
+	sql("ALTER TABLE spells " + Strings::Implode(",", additions));
+	sql("INSERT INTO spells(id,name,player_1,`range`,mana) VALUES(7,'Storm','',100,8)");
 	compare("spells", SpellsNewRepository::GetSpellFileLines(ctx.db), "spell export matches full CLI column layout");
-	sql("UPDATE spells_new SET name=CONCAT('Shield',CHAR(0),'truncated') WHERE id=23");
+	sql("UPDATE spells SET name=CONCAT('Shield',CHAR(0),'truncated') WHERE id=23");
 	Check(api::ClientFile(ctx, "spells", {}).status == 422, "reject embedded NUL after a valid spell row");
 	for (const auto code : {94, 0, 13, 10}) {
 		sql("UPDATE db_str SET value=CONCAT('unsafe_fixture',CHAR(" + std::to_string(code) + "),'tail') WHERE id=100 AND type=6");
@@ -2612,8 +2621,8 @@ void TestIcons(WorkerContext& ctx, bool split)
 		sql("INSERT INTO items VALUES(3,'Content item')");
 		sql("CREATE TABLE achievements(id INT PRIMARY KEY,name VARCHAR(64))");
 		sql("INSERT INTO achievements VALUES(21,'Content achievement')");
-		sql("CREATE TABLE spells_new(id INT PRIMARY KEY,name VARCHAR(64))");
-		sql("INSERT INTO spells_new VALUES(23,'Content spell')");
+		sql("CREATE TABLE spells(id INT PRIMARY KEY,name VARCHAR(64))");
+		sql("INSERT INTO spells VALUES(23,'Content spell')");
 		sql("CREATE TABLE db_str(id INT,type INT,value TEXT)");
 		sql("INSERT INTO db_str VALUES(21,6,'Separate')");
 		auto first = [&](const char* mode) { return json::parse(inspect(mode).body).at("rows").at(0); };
@@ -2749,12 +2758,12 @@ void TestContentConditions(WorkerContext& ctx)
 	    "(93001,'Condition fixture',65535,10),(93002,'Condition fixture',1,20),"
 	    "(93003,'Condition fixture',0,30),(93004,'Condition fixture',2,40)");
 	// The client file fixture stores spell fields as text; use numeric types for search.
-	if (ctx.content_own) sql("ALTER TABLE spells_new ADD classes1 INT");
-	else sql("ALTER TABLE spells_new MODIFY classes1 INT");
+	if (ctx.content_own) sql("ALTER TABLE spells ADD classes1 INT");
+	else sql("ALTER TABLE spells MODIFY classes1 INT");
 	for (int i = 1; i <= 12; ++i) {
-		sql("ALTER TABLE spells_new MODIFY effectid" + std::to_string(i) + " INT");
+		sql("ALTER TABLE spells MODIFY effectid" + std::to_string(i) + " INT");
 	}
-	sql("INSERT INTO spells_new(id,name,classes1,effectid1,effectid12) VALUES"
+	sql("INSERT INTO spells(id,name,classes1,effectid1,effectid12) VALUES"
 	    "(93001,'Condition fixture',10,254,11),(93002,'Condition fixture',20,11,254),"
 	    "(93003,'Condition fixture',255,11,254),(93004,'Condition fixture',0,11,254)");
 	std::string error;
@@ -2801,7 +2810,7 @@ void TestContentConditions(WorkerContext& ctx)
 	Check(content::Search(db,req).status == 400, "condition list must be an array");
 	req.conditions = json::array({condition("Name","eq","' OR 1=1 --")});
 	Check(content::Search(db,req).body.at("items").empty(), "text condition injection is literal");
-	req.table = "spells_new";
+	req.table = "spells";
 	req.conditions = json::array({condition("classes1","ge","1"),condition("classes1","le","10"),
 		condition("effectid","any_column","11")});
 	page = content::Search(db,req);
@@ -3098,8 +3107,8 @@ void TestNpcChoices(WorkerContext& ctx)
 	sql("INSERT INTO npc_faction_entries VALUES(1,2),(1,3)");
 	sql("ALTER TABLE npc_types ADD merchant_id INT UNSIGNED DEFAULT 0");
 	sql("UPDATE npc_types SET merchant_id=8 WHERE id IN (101,103)");
-	sql("CREATE TABLE merchantlist(merchantid INT,slot INT,item INT)");
-	sql("INSERT INTO merchantlist VALUES(8,1,101),(8,2,102),(8,3,99999),(9,1,103),(0,1,101)");
+	sql("CREATE TABLE merchant_stock(merchantid INT,slot INT,item INT)");
+	sql("INSERT INTO merchant_stock VALUES(8,1,101),(8,2,102),(8,3,99999),(9,1,103),(0,1,101)");
 	sql("INSERT INTO alternate_currency VALUES(41,104),(42,99999)");
 	auto item = [&](const std::string& field, const std::string& q) {
 		const auto answer = choices(field,q);
@@ -3144,7 +3153,7 @@ void TestNpcSpellLists(WorkerContext& ctx)
 	    "minlevel INT,maxlevel INT,priority INT,manacost INT,recast_delay INT,resist_adjust INT,min_hp INT,max_hp INT)");
 	sql("INSERT INTO npc_spells_entries VALUES(1,30,37,1,2,50,5,-1,60,-10,20,90),"
 	    "(2,30,38,2,3,60,1,5,8,1,1,50),(3,40,37,1,2,10,0,5,6,7,0,0)");
-	sql("INSERT INTO spells_new(id,name) VALUES(37,'Ward Fixture')");
+	sql("INSERT INTO spells(id,name) VALUES(37,'Ward Fixture')");
 	sql("ALTER TABLE npc_types ADD npc_spells_id INT UNSIGNED DEFAULT 0");
 	sql("UPDATE npc_types SET npc_spells_id=30 WHERE id IN (101,102,103)");
 	sql("INSERT INTO spawnentry VALUES(101,55),(101,2),(101,3),(102,99)");
@@ -3193,7 +3202,7 @@ void TestAuraDirectory(WorkerContext& ctx)
 		if (!db.QueryDatabase(statement).Success()) throw std::runtime_error("aura directory fixture");
 	};
 	if (ctx.content_own) {
-		std::string extras = "ALTER TABLE spells_new ADD new_icon INT, ADD player_1 VARCHAR(4)";
+		std::string extras = "ALTER TABLE spells ADD new_icon INT, ADD player_1 VARCHAR(4)";
 		for (int i = 1; i <= 12; ++i) extras += ", ADD effectid" + std::to_string(i) + " INT";
 		sql(extras);
 	}
@@ -3202,7 +3211,7 @@ void TestAuraDirectory(WorkerContext& ctx)
 	auto read = [&] { return content::AuraDirectory(db,json::object()); };
 	Check(read().body.at("rows").empty() && content::AuraDirectory(db,{{"q","x"}}).status == 400,
 	      "aura directory empty and unknown filters");
-	sql("INSERT INTO spells_new(id,name,player_1,new_icon,effectid12) VALUES"
+	sql("INSERT INTO spells(id,name,player_1,new_icon,effectid12) VALUES"
 	    "(92001,'Create','x',10,351),(92002,'Trigger','x',18,0)");
 	sql("INSERT INTO auras VALUES(92001,'Visible',11,92002,45,0,1,1,10,-1,0),"
 	    "(92003,'Missing',999999,92001,60,1,2,0,5400,-1,-1)");
@@ -3242,8 +3251,8 @@ void TestBotSpellLists(WorkerContext& ctx)
 	      page.body.at("items").back().at("spell_count") == "0" &&
 	      page.body.at("items").at(1) == json{{"id","3002"},{"name","Cleric"},{"parent_list","3000"},{"spell_count","2"}},
 	      "class range, direct counts including unresolved spells and global next entry ID");
-	if (ctx.content_own) sql("ALTER TABLE spells_new ADD mana INT, ADD recast_time INT");
-	sql("UPDATE spells_new SET mana=43,recast_time=1200 WHERE id=37");
+	if (ctx.content_own) sql("ALTER TABLE spells ADD mana INT, ADD recast_time INT");
+	sql("UPDATE spells SET mana=43,recast_time=1200 WHERE id=37");
 	std::string error;
 	Check(hs::content::changes::LoadColumns(db,error),"bot spell catalog");
 	const auto entries = content::Search(db, {.table="bot_spells_entries",.filters={{"npc_spells_id","3002"}}});
@@ -3387,20 +3396,20 @@ void TestMerchants(WorkerContext& ctx)
 	auto sql = [&](const std::string& statement) {
 		if (!db.QueryDatabase(statement).Success()) throw std::runtime_error("merchant fixture");
 	};
-	sql("ALTER TABLE merchantlist MODIFY slot INT UNSIGNED, ADD PRIMARY KEY(merchantid,slot), ADD UNIQUE KEY by_item(merchantid,item),"
+	sql("ALTER TABLE merchant_stock MODIFY slot INT UNSIGNED, ADD PRIMARY KEY(merchantid,slot), ADD UNIQUE KEY by_item(merchantid,item),"
 	    "ADD faction_required INT DEFAULT -100, ADD level_required INT DEFAULT 0, ADD min_status INT DEFAULT 0,"
 	    "ADD max_status INT DEFAULT 255, ADD alt_currency_cost INT DEFAULT 0, ADD classes_required INT DEFAULT 65535,"
 	    "ADD probability INT DEFAULT 100, ADD bucket_name VARCHAR(32), ADD bucket_value VARCHAR(32), ADD bucket_comparison INT DEFAULT 0,"
 	    "ADD min_expansion INT DEFAULT -1, ADD max_expansion INT DEFAULT -1, ADD content_flags VARCHAR(32), ADD content_flags_disabled VARCHAR(32)");
-	sql("UPDATE merchantlist SET level_required=127,min_status=1,probability=75,bucket_name='show',bucket_value='1' "
+	sql("UPDATE merchant_stock SET level_required=127,min_status=1,probability=75,bucket_name='show',bucket_value='1' "
 	    "WHERE merchantid=8 AND slot=1");
-	sql("INSERT INTO merchantlist(merchantid,slot,item) VALUES(9,0,101),(9,500,102)");
+	sql("INSERT INTO merchant_stock(merchantid,slot,item) VALUES(9,0,101),(9,500,102)");
 	sql("ALTER TABLE items ADD price INT, ADD stacksize INT");
 	sql("UPDATE items SET price=12345,stacksize=20 WHERE id=101");
 	sql("UPDATE npc_types SET merchant_id=37 WHERE id=104");
 	std::string error;
 	Check(cc::LoadColumns(db,error) && cc::EnsureTables(db,error), "merchant change set tables");
-	const auto* descriptor = cc::FindTable("merchantlist");
+	const auto* descriptor = cc::FindTable("merchant_stock");
 	Check(descriptor && descriptor->loaded && descriptor->check_row &&
 	      descriptor->key == std::vector<std::string>{"merchantid","slot"}, "merchant composite slot key");
 	for (const auto& [column,value] : std::vector<std::pair<std::string,std::string>>{
@@ -3437,8 +3446,8 @@ void TestMerchants(WorkerContext& ctx)
 	      rows.front().at("icon") == "42" && rows.back().at("readOnly") == true &&
 	      rows.back().at("name").is_null() && rows.back().at("price").is_null(),
 	      "merchant entries preserve restrictions, item metadata and broken references");
-	Check(content::Row(db,"merchantlist",{{"merchantid","8"},{"slot","3"}}).body.at("editable") == false &&
-	      content::Row(db,"merchantlist",{{"merchantid","8"},{"slot","1"}}).body.at("editable") == true,
+	Check(content::Row(db,"merchant_stock",{{"merchantid","8"},{"slot","3"}}).body.at("editable") == false &&
+	      content::Row(db,"merchant_stock",{{"merchantid","8"},{"slot","1"}}).body.at("editable") == true,
 	      "generic row editor cannot change orphaned inventory");
 	const auto legacy = detail("9");
 	Check(legacy.body.at("items").front().at("readOnly") == true && legacy.body.at("nextSlot") == "" &&
@@ -3458,7 +3467,7 @@ void TestMerchants(WorkerContext& ctx)
 	Check(draft.ok(), "open merchant draft");
 	const auto id = draft.body.at("id").get<uint64_t>();
 	cs::PutRequest req;
-	req.table = "merchantlist";
+	req.table = "merchant_stock";
 	req.key = {{"merchantid","9"},{"slot","0"}};
 	req.op = cc::Op::Delete;
 	Check(cs::PutRow(db,id,actor,req).status == 422, "cannot delete a legacy slot that cannot be restored");
@@ -3495,7 +3504,7 @@ void TestMerchants(WorkerContext& ctx)
 	      "locked publication rechecks an item removed after drafting");
 	sql("UPDATE items SET id=101 WHERE id=999998");
 	Check(detail("8").body == merchant.body, "orphaned swap left published slots unchanged");
-	sql("INSERT INTO merchantlist(merchantid,slot,item) SELECT 50,seq,seq FROM seq_1_to_5001");
+	sql("INSERT INTO merchant_stock(merchantid,slot,item) SELECT 50,seq,seq FROM seq_1_to_5001");
 	Check(detail("50").status == 422 && detail("8").ok(), "oversized merchant detail releases the read transaction");
 }
 
@@ -3813,7 +3822,7 @@ void TestRecipeReads(WorkerContext& ctx)
 	namespace cc = hs::content::changes;
 	namespace cs = hs::control::changesets;
 	sql("ALTER TABLE items ADD bagtype INT DEFAULT 0");
-	Check(ctx.db.QueryDatabase("CREATE TABLE IF NOT EXISTS char_recipe_list(recipe_id INT)").Success(),
+	Check(ctx.db.QueryDatabase("CREATE TABLE IF NOT EXISTS learned_recipes(recipe_id INT)").Success(),
 	      "prepare learned recipe history");
 	sql("INSERT INTO tradeskill_recipe(id,name,tradeskill,enabled,must_learn) VALUES(1,'Original',60,1,5),(2,'Copy',60,0,6)");
 	sql("INSERT INTO tradeskill_recipe_entries(id,recipe_id,item_id,iscontainer,componentcount,successcount) VALUES"
@@ -3854,12 +3863,12 @@ void TestRecipeReads(WorkerContext& ctx)
 	auto missing = validate(cc::Op::Update,"learned_by_item_id","999999");
 	Check(missing.status == 422 && missing.message == "references do not hold", "check recipe learning item");
 	sql("DELETE FROM tradeskill_recipe_entries WHERE recipe_id=2");
-	Check(ctx.db.QueryDatabase("INSERT INTO char_recipe_list(recipe_id) VALUES(2)").Success(), "record learned recipe");
+	Check(ctx.db.QueryDatabase("INSERT INTO learned_recipes(recipe_id) VALUES(2)").Success(), "record learned recipe");
 	auto learned = validate(cc::Op::Delete,"","");
 	Check(learned.status == 422 && learned.message.find("learned recipes") != std::string::npos &&
 	      detail("2").ok(), "preserve learned recipe identity");
 	TestMaintenanceGuard(ctx, actor);
-	Check(ctx.db.QueryDatabase("DELETE FROM char_recipe_list WHERE recipe_id=2").Success(), "clear learned fixture");
+	Check(ctx.db.QueryDatabase("DELETE FROM learned_recipes WHERE recipe_id=2").Success(), "clear learned fixture");
 }
 
 void TestTaskEditor(WorkerContext& ctx)
@@ -3921,8 +3930,8 @@ void TestTaskEditor(WorkerContext& ctx)
 	};
 	rejected("req_activity_id","1","cycle");
 	rejected("req_activity_id","5","Unknown task prerequisite");
-	for (const auto* table : {"character_tasks","character_activities","character_enabledtasks","completed_tasks",
-	                          "character_task_timers","character_task_reward_instances","character_task_reward_selections",
+	for (const auto* table : {"task_progress","task_activity_progress","enabled_tasks","completed_tasks",
+	                          "task_timers","task_reward_instances","task_reward_selections",
 	                          "shared_tasks","completed_shared_tasks","shroud_task_templates"}) {
 		Check(ctx.db.QueryDatabase(fmt::format("CREATE TABLE IF NOT EXISTS {}(taskid INT,task_id INT)",table)).Success(),
 		      "prepare disposable task state");
@@ -3937,9 +3946,9 @@ void TestTaskEditor(WorkerContext& ctx)
 	Check(busy.status == 409 && busy.code == "busy" && content::TaskDetail(db,{{"id","1"}}).body == detail.body,
 	      "active character protects progress not yet saved");
 	Check(ctx.db.QueryDatabase("DELETE FROM hs_character_online WHERE character_id=1").Success() &&
-	      ctx.db.QueryDatabase("INSERT INTO character_tasks(taskid) VALUES(1)").Success(), "synthetic saved task");
+	      ctx.db.QueryDatabase("INSERT INTO task_progress(taskid) VALUES(1)").Success(), "synthetic saved task");
 	rejected("goalcount","2","saved progress");
-	Check(ctx.db.QueryDatabase("DELETE FROM character_tasks WHERE taskid=1").Success() &&
+	Check(ctx.db.QueryDatabase("DELETE FROM task_progress WHERE taskid=1").Success() &&
 	      ctx.db.QueryDatabase("INSERT INTO shared_tasks(task_id) VALUES(1)").Success(), "synthetic shared task");
 	rejected("goalcount","3","saved progress");
 	Check(ctx.db.QueryDatabase("SELECT task_id FROM shared_tasks WHERE task_id=1").RowCount()==1,
@@ -4150,11 +4159,11 @@ void TestCurrencyBalances(WorkerContext& ctx)
 		sql(ctx.db, "CREATE TABLE alternate_currency(id INT PRIMARY KEY,item_id INT)");
 		sql(ctx.db, "INSERT INTO alternate_currency VALUES(4,3)");
 	}
-	sql(ctx.db, "CREATE TABLE character_alt_currency(char_id INT UNSIGNED,currency_id INT UNSIGNED,"
+	sql(ctx.db, "CREATE TABLE alt_currency(char_id INT UNSIGNED,currency_id INT UNSIGNED,"
 	    "amount INT UNSIGNED,PRIMARY KEY(char_id,currency_id))");
-	sql(ctx.db, "INSERT INTO character_data VALUES(101,'Alias%_x',NULL)");
-	sql(ctx.db, "INSERT INTO character_alt_currency VALUES(1,1,4294967295),(2,1,4294967295),(99,1,4),(8,3,99),(8,4,15)");
-	sql(ctx.db, "INSERT INTO character_alt_currency SELECT seq+100,1,4 FROM seq_1_to_50");
+	sql(ctx.db, "INSERT INTO characters VALUES(101,'Alias%_x',NULL)");
+	sql(ctx.db, "INSERT INTO alt_currency VALUES(1,1,4294967295),(2,1,4294967295),(99,1,4),(8,3,99),(8,4,15)");
+	sql(ctx.db, "INSERT INTO alt_currency SELECT seq+100,1,4 FROM seq_1_to_50");
 	auto balances = [&](std::string currency, std::string q = "", std::string offset = "") {
 		return api::ReadCurrencyBalances(ctx, {{"currency",currency},{"q",q},{"offset",offset}});
 	};
@@ -4214,8 +4223,8 @@ void TestCurrencyBalances(WorkerContext& ctx)
 
 	// Character 99 reaches exactly UINT32_MAX. Only larger sums overflow.
 	// Character 8 holds the target alone and must not count as a collision.
-	sql(ctx.db, "INSERT INTO character_alt_currency VALUES(1,2,4294967295),(2,2,1),(99,2,4294967291),(8,2,9)");
-	sql(ctx.db, "INSERT INTO character_alt_currency SELECT seq+100,2,4294967292 FROM seq_1_to_10");
+	sql(ctx.db, "INSERT INTO alt_currency VALUES(1,2,4294967295),(2,2,1),(99,2,4294967291),(8,2,9)");
+	sql(ctx.db, "INSERT INTO alt_currency SELECT seq+100,2,4294967292 FROM seq_1_to_10");
 	const auto targetBefore = page("2");
 	const auto preview = replacement("1","2");
 	Check(preview.status == 200, "currency replacement preview available");
@@ -4249,8 +4258,8 @@ void TestCurrencyAdjustments(WorkerContext& ctx)
 			throw std::runtime_error("currency adjustment assertion");
 		return std::string(result.begin()[0]);
 	};
-	sql("ALTER TABLE character_data ADD account_id INT UNSIGNED NOT NULL DEFAULT 1");
-	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+	sql("ALTER TABLE characters ADD account_id INT UNSIGNED NOT NULL DEFAULT 1");
+	for (const auto& migration : DatabaseUpdate::ImportCustomEntries()) {
 		if (migration.version == 16 || migration.version == 42) sql(migration.sql);
 	}
 	sql(hs::lease::kCreateSql);
@@ -4272,7 +4281,7 @@ void TestCurrencyAdjustments(WorkerContext& ctx)
 	std::map<uint32_t, uint32_t> definitions{{1,3},{2,4}};
 	auto deliver = [&] { return hs::currency::Deliver(ctx.db, holder, request, definitions); };
 	auto balance = [&] {
-		return scalar("SELECT COALESCE(MAX(amount),-1) FROM character_alt_currency WHERE char_id=9 AND currency_id=1");
+		return scalar("SELECT COALESCE(MAX(amount),-1) FROM alt_currency WHERE char_id=9 AND currency_id=1");
 	};
 	auto account = [&](const std::string& character) {
 		return api::CurrencyAccount(ctx, {{"currency","1"},{"character",character}});
@@ -4317,9 +4326,9 @@ void TestCurrencyAdjustments(WorkerContext& ctx)
 	auto wrong = request;
 	wrong.token--;
 	Check(!hs::currency::Deliver(ctx.db, holder, wrong, definitions) && balance() == "-1", "reject wrong lease token");
-	sql("UPDATE character_data SET account_id=2 WHERE id=9");
+	sql("UPDATE characters SET account_id=2 WHERE id=9");
 	Check(!deliver() && latest().at("state") == "pending", "ownership change blocks lease delivery");
-	sql("UPDATE character_data SET account_id=1 WHERE id=9");
+	sql("UPDATE characters SET account_id=1 WHERE id=9");
 	sql("UPDATE hs_holders SET epoch=8 WHERE holder_id='fixture-zone'");
 	Check(!deliver() && balance() == "-1", "superseded holder cannot adjust currency");
 	holder.epoch = 8;
@@ -4345,15 +4354,15 @@ void TestCurrencyAdjustments(WorkerContext& ctx)
 	Check(latest().at("state") == "expired" && deliver() && latest().at("finished") != "" && balance() == "-1",
 	      "expired adjustment never credits the player");
 	Check(queue(adjustment(7,"set","0","12")).status == 200, "queue before rename");
-	sql("UPDATE character_data SET name='Renamed' WHERE id=9");
+	sql("UPDATE characters SET name='Renamed' WHERE id=9");
 	Check(deliver() && latest().at("state") == "stale" && balance() == "-1", "rename invalidates queued character identity");
-	sql("UPDATE character_data SET name='Empty' WHERE id=9");
+	sql("UPDATE characters SET name='Empty' WHERE id=9");
 	definitions[1] = 44;
 	Check(queue(adjustment(8,"set","0","13")).status == 200 && deliver() &&
 	      latest().at("state") == "stale" && balance() == "-1", "changed zone currency mapping refuses delivery");
 	definitions[1] = 3;
 	Check(queue(adjustment(9,"add","0","1")).status == 200, "queue before balance changes");
-	sql("INSERT INTO character_alt_currency VALUES(9,1,15)");
+	sql("INSERT INTO alt_currency VALUES(9,1,15)");
 	Check(deliver() && latest().at("state") == "stale" && balance() == "15" &&
 	      queue(adjustment(10,"set","0","2")).status == 409, "balance drift blocks delivery and stale requests");
 	Check(queue(adjustment(11,"subtract","15","4")).status == 200 && deliver() && balance() == "11",
@@ -4370,7 +4379,7 @@ void TestCrashArchive(WorkerContext& ctx)
 	staff.admin_name = "fixture";
 
 	bool found = false;
-	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+	for (const auto& migration : DatabaseUpdate::ImportCustomEntries()) {
 		if (migration.version != 43) continue;
 		found = true;
 		Check(migration.phase == MigrationPhase::Expand && !migration.content_schema_update, "archive expand phase");
@@ -4597,11 +4606,11 @@ void TestCrashes(WorkerContext& ctx)
 	auto edit = [&](const json& before, const std::string& action, const std::string& reason = "reviewed") {
 		return api::Crashes(ctx, {{"before",before},{"action",action},{"reason",reason}}, staff).status;
 	};
-	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+	for (const auto& migration : DatabaseUpdate::ImportCustomEntries()) {
 		if (migration.version == 34) sql(migration.sql);
 	}
 	Check(api::Crashes(ctx, json::object(), staff).status == 503, "triage unavailable before migration");
-	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+	for (const auto& migration : DatabaseUpdate::ImportCustomEntries()) {
 		if (migration.version != 41) continue;
 		Check(migration.phase == MigrationPhase::Expand && !migration.content_schema_update, "triage expand phase");
 		sql(migration.sql);
@@ -4998,12 +5007,12 @@ void TestAudit(WorkerContext& ctx)
 			auto item = ctx.Content().QueryDatabase("SELECT Name FROM items WHERE id=3");
 			Check(item.Success() && item.RowCount() == 1, "item 3");
 			const std::string name = item.begin()[0];
-			auto stmt = ctx.Content().Prepare("INSERT INTO merchantlist (bucket_name,merchantid,slot,item) "
+			auto stmt = ctx.Content().Prepare("INSERT INTO merchant_stock (bucket_name,merchantid,slot,item) "
 			                                  "VALUES (?,1,1,3),(?,1,2,999999)");
 			Check(stmt.Execute({key, key}).RowsAffected() == 2, "usage merchants");
 			auto shown = api::QuestValue(ctx, inspect, entry, true);
 			Check(shown.status == 200, "split usage");
-			const auto samples = json::parse(shown.body).at("usage").at("merchantlist").at("samples");
+			const auto samples = json::parse(shown.body).at("usage").at("merchant_stock").at("samples");
 			Check(samples.at(0).at("label") == "Merchant 1 slot 1 · " + name, "item name label");
 			Check(samples.at(1).at("label") == "Merchant 1 slot 2 · Item #999999", "item fallback label");
 		}
@@ -5054,7 +5063,7 @@ void TestAudit(WorkerContext& ctx)
 			Check(stmt.Execute({key}).RowsAffected() == 1, "delete audit reference insert");
 		};
 		add(ctx.db, "spell_buckets");
-		add(ctx.Content(), "merchantlist");
+		add(ctx.Content(), "merchant_stock");
 		add(ctx.Content(), "bot_spells_entries");
 		auto retained = [&] {
 			auto row = ctx.db.QueryDatabase("SELECT 1 FROM runtime_data_buckets "
@@ -5064,7 +5073,7 @@ void TestAudit(WorkerContext& ctx)
 		auto warning = api::UpdateBucket(ctx, removal, entry);
 		Check(warning.status == 409 && retained(), "delete audit requires consent");
 		const auto counts = json::parse(warning.body).at("error").at("details").at("counts");
-		Check(counts.at("merchantlist") == 1 && counts.at("spell_buckets") == 1 &&
+		Check(counts.at("merchant_stock") == 1 && counts.at("spell_buckets") == 1 &&
 		      counts.at("bot_spells_entries") == 1, "delete audit reference counts");
 		removal["allowReferencedKey"] = true;
 		auto denied = api::UpdateBucket(ctx, removal, entry);

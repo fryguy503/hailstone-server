@@ -14,7 +14,7 @@
 		onchange,
 	}: { value: unknown; ref: string; label: string; readonly?: boolean; onchange: (v: number | undefined) => void } = $props();
 
-	const TABLES: Record<string, string> = { item: 'items', faction: 'faction_list', spell: 'spells_new', task: 'tasks', npc_type: 'npc_types' };
+	const TABLES: Record<string, string> = { item: 'items', faction: 'faction_list', spell: 'spells', task: 'tasks', npc_type: 'npc_types' };
 	const table = $derived(TABLES[ref] ?? '');
 
 	let open = $state(false);
