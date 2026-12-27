@@ -394,7 +394,15 @@ hs::content::SpellFieldIndex()::fields	R	read-only after start (by default: chec
 hs::content::SpellIdEffects()::effects	R	read-only after start (by default: check by hand)
 hs::content::changes::(anonymous namespace)::Registry()::tables	R	read-only after start (by default: check by hand)
 hs::content::changes::InstallColumns(std::basic_string_view<char, std::char_traits<char> >, std::vector<hs::content::changes::ColumnInfo, std::allocator<hs::content::changes::ColumnInfo> >, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&)::declared	R	read-only after start (by default: check by hand)
+hs::db::(anonymous namespace)::CharacterTable(std::basic_string_view<char, std::char_traits<char> >)::tables	R	const character table set initialized once on first use
+hs::db::(anonymous namespace)::ContentTables()::tables	R	const content table set initialized once on first use
+hs::db::(anonymous namespace)::g_character_schema	R	character schema set by Configure before zone threads start
+hs::db::(anonymous namespace)::g_compact_names	R	physical name mode set by Configure before zone threads start
+hs::db::(anonymous namespace)::g_content_schema	R	content schema set by Configure before zone threads start
+hs::db::(anonymous namespace)::g_v1	R	layout flag set by Configure before zone threads start
+hs::db::(anonymous namespace)::kCompactNames	R	const mapping from legacy table names to physical names
 hs::db::(anonymous namespace)::kEmpty	R	read-only after start (by default: check by hand)
+hs::db::(anonymous namespace)::kExternalLogs	R	const list of external history tables assigned to Logs
 hs::db::(anonymous namespace)::kLogs	R	read-only after start (by default: check by hand)
 hs::db::(anonymous namespace)::kNone	R	read-only after start (by default: check by hand)
 hs::db::(anonymous namespace)::kRuntime	R	read-only after start (by default: check by hand)
@@ -435,6 +443,9 @@ hs::zone_state::ZoneAccess::ApplyNpcCombat(NPC*, unsigned long, hs::zone_state::
 hs::zone_state::ZoneAccess::ApplyNpcCombat(NPC*, unsigned long, hs::zone_state::NpcCombatState const&, hs::zone_state::MobLookup const&, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >&, hs::zone_state::LoadRefresh*)::kNone	R	function-local const, the empty hate record (S5-4)
 hs::zone_state::kSystemKinds	R	the systems section's record kinds, a const table built at start (S5-10)
 hs::zone_thread::(anonymous namespace)::g_default_max_pause_ms	R	zone_host.max_pause_ms, set by the host at start, an atomic (H5-4b)
+import_bot_manifest_entries	R	legacy bot migrations, UpdateManifest sorts a copy
+import_manifest_entries	R	legacy server migrations, UpdateManifest sorts a copy
+import_manifest_entries_custom	R	legacy custom migrations read through const references
 inventory_dynamic_gm_lookup_entries	R	read-only after start (by default: check by hand)
 inventory_dynamic_nongm_lookup_entries	R	read-only after start (by default: check by hand)
 inventory_static_lookup_entries	R	read-only after start (by default: check by hand)
