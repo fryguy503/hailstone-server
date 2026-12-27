@@ -505,7 +505,9 @@ private:
 			TEST_ASSERT(e.check.find(std::string("TABLE_NAME = '") + t + "'") != std::string::npos);
 			TEST_ASSERT(e.check.find("INDEX_NAME = 'PRIMARY'") != std::string::npos);
 			TEST_ASSERT(e.check.find(" IN (") == std::string::npos);
-			TEST_ASSERT(hs::db::TableRole(t) == hs::db::Role::Player);
+			// The key is installed before the split. The converter then moves Bazaar history to Logs.
+			const auto role = std::string(t) == "trader_audit" ? hs::db::Role::Logs : hs::db::Role::Player;
+			TEST_ASSERT(hs::db::TableRole(t) == role);
 		}
 	}
 
