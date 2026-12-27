@@ -2283,7 +2283,7 @@ uint64_t Database::GetNextTableId(const std::string &table_name)
 	auto results = QueryDatabase(fmt::format(
 		"SELECT AUTO_INCREMENT FROM information_schema.TABLES "
 		"WHERE TABLE_SCHEMA={} AND TABLE_NAME='{}' AND TABLE_TYPE='BASE TABLE'",
-		schema.empty() ? std::string("DATABASE()") : fmt::format("'{}'", Escape(schema)), Escape(table_name)
+		schema.empty() ? std::string("DATABASE()") : fmt::format("'{}'", Escape(schema)), Escape(hs::db::PhysicalName(table_name))
 	), false);
 	if (!results.Success() || results.RowCount() != 1) return 0;
 	auto row = results.begin();

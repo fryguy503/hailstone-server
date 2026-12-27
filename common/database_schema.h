@@ -320,6 +320,12 @@ namespace DatabaseSchema {
 			"hs_quest_published",
 			"hs_quest_rule",
 			"quest_scripts",
+			"shroud_branches",
+			"shroud_progressions",
+			"shroud_task_templates",
+			"shroud_template_abilities",
+			"shroud_template_items",
+			"shroud_templates",
 		};
 	}
 

@@ -23,6 +23,36 @@ owner. Invoker views require privileges on the underlying tables. They support l
 Spire access, but DDL, bulk operations and discovery of keys through views need separate testing.
 After adding columns to moved tables, recreate the affected views with the new projection.
 
+## Physical names and compatibility
+
+The [C++ name registry](../../common/database/db_roles.cpp) supplies the same explicit mapping
+to the converter and native tools. The original SQL names stay available for older queries,
+Spire, quest scripts and dashboard routes. Use `SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'`
+to see the physical inventory. Column names such as `character_id` keep their existing meaning.
+
+| Original | Physical table | Reason |
+|---|---|---|
+| `character_data` | Character `characters` | Identity and durable state |
+| `character_buffs`, `character_skills` | Character `buffs`, `skills` | The schema already identifies the owner |
+| `character_alternate_abilities` | Character `alternate_abilities` | Earned ranks stay separate from AA definitions |
+| `character_spells`, `character_memmed_spells` | Character `spellbook`, `memorized_spells` | Learned spells and active slots have different keys |
+| `spells_new` | Content `spells` | Spell definitions have an old-name view in both schemas |
+| `character_tasks`, `character_achievements` | Character `task_progress`, `earned_achievements` | Keep authored task and achievement names available |
+| `character_inventory`, `inventory` | Character `legacy_inventory`, `inventory` | Both may be present. Never combine their rows implicitly |
+| `character_parcels`, `parcels` | Character `parcel_deliveries`, `parcels` | Disparate ownership and addressing |
+| `char_recipe_list` | Character `learned_recipes` | Tradeskill progression |
+
+The plan includes every installed rename. Unknown extensions retain their names. An occupied
+target or conflicting view stops the plan. Review the [table assessment](table-review.md)
+and [AA assessment](aa-table-review.md) before changing assignments or archiving any data.
+
+New conversions emit manifest format 2 and set `database.compact_names` in `hailstorm.json`.
+Leave this flag off on original installations. Use a matching World build. The flag controls
+native catalog checks, grants, selected write paths and named dumps. It does not rename tables.
+To replace a previous rehearsal, rerun conversion on a fresh monolithic restore. Format 1
+manifests remain verifiable. DDL for future versions must target the physical table and refresh
+affected views. Keep archived migrations on their original names for pre-conversion restores.
+
 ## Prepare a private rehearsal
 
 1. Stop writers for the backup, including the launcher, game, QueryServ, jobs and management tools.
@@ -58,7 +88,7 @@ python3 -m venv "$stage/venv"
 py="$stage/venv/bin/python"
 "$py" -m pip install -r utils/db/requirements.txt
 "$py" utils/db/hs_layout.py plan --runtime "$stage/input" --prefix hs_dev \
-    --export-triggers "$stage/review.json" > "$stage/plan.json"
+    --table-report "$stage/tables.tsv" --export-triggers "$stage/review.json" > "$stage/plan.json"
 ```
 
 ## Review before conversion
@@ -68,13 +98,20 @@ version tracks, engine changes, proposed SQL, missing repository columns and blo
 tables absent from the restore are excluded from column checks. A higher stock version can still
 lack columns expected by this fork. Never lower `db_version` or invent a migration history.
 
+The optional private TSV lists every base table, estimated rows and allocated space, likely
+native references, disposition and possible overlapping indexes. Row estimates can be inaccurate.
+The source scan matches literal SQL and repository names. It can miss generated queries, aliases,
+plugins and external clients or include incidental text. Neither an empty estimate nor a missing
+source match authorizes removal. Index hints are candidates to measure, never automatic drops.
+
 Resolve cross-role foreign keys, scheduled events, unsupported engines, unknown migration history
 and active legacy trader listings before retrying. Reconcile active listings in the original
 software, then take a fresh backup. String item IDs cannot safely be cast to inventory serials.
 If bot data is present, check the default ruleset enables any required bot migrations.
 
 MariaDB cannot move tables with triggers attached. For each exported trigger, check the destination
-schema and every table and procedure reference. Change only `replacement_body` and `approved`.
+schema, any `target_table` rename and every table and procedure reference. Same-schema renames
+also require review when a trigger is attached. Change only `replacement_body` and `approved`.
 For example, a trigger moving with `dynamic_zone_members` may need to call a procedure as
 `CALL peq.procedure_name(...)` because routines stay in Character. Review SQL as privileged code.
 Set `approved` to JSON `true` only after checking the body, definer privileges and call chain.
@@ -103,8 +140,8 @@ restore with the expected ledger and no pending repairs. This skips native binar
    checks for residual runtime rows, missing columns and incomplete migration tracks. It also stops
    on missing source tables, changed counts in protected character tables or a changed total across
    the two bucket tables.
-2. The converter re-inventories tables after World, adds a character timeline index to
-   `player_event_logs` when needed and records counts and extended checksums. A multi-table
+2. The converter re-inventories tables after World, adds missing character history indexes to
+   `player_event_logs` and `inventory_snapshots` and records counts and extended checksums. A multi-table
    rename preserves base tables, keys and auto-increment values. The converter restores the reviewed
    triggers and creates compatibility views.
 3. It verifies table ownership, row counts, checksums, InnoDB engines, foreign key endpoints,
@@ -120,6 +157,11 @@ restore with the expected ledger and no pending repairs. This skips native binar
 The tool never installs configs or starts services. The staged files contain migration credentials.
 Replace them with restricted game, Content and QueryServ accounts before installing them in a
 separate runtime. Use [the grants guide](hot-patch-ops.md) for audit and sealer separation.
+The management account needs `SHOW VIEW` on renamed Character views for repair checks. Confirm
+the Content reader can select both `spells_new` and `spells`, and cannot select `characters`.
+The game and control accounts need to read the static shroud definitions in Content through
+the Character views. Test character repair, AA loading, spell publication and shroud removal.
+Back up every schema explicitly. A named player dump alone cannot restore the converted server.
 Account for legacy log tables and underlying view access. Confirm original definers can execute
 the procedures they call. Test grants as the actual service accounts.
 

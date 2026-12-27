@@ -1,5 +1,6 @@
 #include "common/hs_currency.h"
 #include "common/database.h"
+#include "common/database/db_roles.h"
 #include "fmt/format.h"
 
 #include <charconv>
@@ -23,14 +24,18 @@ bool Transactional(Database& db)
 {
 	// Pin metadata before inspecting the engines. All five tables are on
 	// Player, even when Content and Logs have separate connections.
-	auto opened = db.QueryDatabase(std::string(
-		"SELECT 1 FROM hs_character_online CROSS JOIN hs_holders CROSS JOIN character_data "
-		"CROSS JOIN hs_currency_adjustments CROSS JOIN character_alt_currency WHERE 0"), false);
+	const auto characters = hs::db::PhysicalName("character_data");
+	const auto balances   = hs::db::PhysicalName("character_alt_currency");
+	auto opened = db.QueryDatabase(fmt::format(
+		"SELECT 1 FROM hs_character_online CROSS JOIN hs_holders CROSS JOIN `{}` "
+		"CROSS JOIN hs_currency_adjustments CROSS JOIN `{}` WHERE 0", characters, balances), false);
 	if (!opened.Success()) return false;
-	auto engines = db.QueryDatabase(std::string(
+	// Inspect and write the same base tables even if a legacy view is stale.
+	auto engines = db.QueryDatabase(fmt::format(
 		"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' "
-		"AND ENGINE='InnoDB' AND TABLE_NAME IN ('hs_character_online','hs_holders','character_data',"
-		"'hs_currency_adjustments','character_alt_currency')"), false);
+		"AND ENGINE='InnoDB' AND TABLE_NAME IN ('hs_character_online','hs_holders','{}',"
+		"'hs_currency_adjustments','{}')",
+		characters, balances), false);
 	return engines.Success() && engines.RowCount() == 5;
 }
 
@@ -43,8 +48,8 @@ bool LockOwner(Database& db, const lease::Holder& holder, const lease::AcquireRe
 		request.character_id, request.account_id, db.Escape(holder.holder_id), holder.epoch, request.token), false);
 	if (!owner.Success() || owner.RowCount() != 1) return false;
 	auto identity = db.QueryDatabase(fmt::format(
-		"SELECT id FROM character_data WHERE id={} AND account_id={} AND deleted_at IS NULL FOR UPDATE",
-		request.character_id, request.account_id), false);
+		"SELECT id FROM `{}` WHERE id={} AND account_id={} AND deleted_at IS NULL FOR UPDATE",
+		hs::db::PhysicalName("character_data"), request.character_id, request.account_id), false);
 	return identity.Success() && identity.RowCount() == 1;
 }
 
@@ -53,9 +58,11 @@ bool ApplyPending(Database& db, uint32_t character, const std::map<uint32_t, uin
 	auto pending = db.QueryDatabase(fmt::format(
 		"SELECT a.id,a.currency_id,a.item_id,a.expected,a.desired,a.expires<=UNIX_TIMESTAMP(),"
 		"(a.account_id=c.account_id AND BINARY a.character_name=BINARY c.name) "
-		"FROM hs_currency_adjustments a JOIN character_data c ON c.id=a.character_id "
-		"WHERE a.character_id={} AND a.state='pending' ORDER BY a.currency_id,a.id FOR UPDATE", character), false);
+		"FROM hs_currency_adjustments a JOIN `{}` c ON c.id=a.character_id "
+		"WHERE a.character_id={} AND a.state='pending' ORDER BY a.currency_id,a.id FOR UPDATE",
+		hs::db::PhysicalName("character_data"), character), false);
 	if (!pending.Success()) return false;
+	const auto balances = "`" + hs::db::PhysicalName("character_alt_currency") + "`";
 	for (auto row = pending.begin(); row != pending.end(); ++row) {
 		uint64_t receipt;
 		uint32_t currency, item, expected, desired;
@@ -68,18 +75,18 @@ bool ApplyPending(Database& db, uint32_t character, const std::map<uint32_t, uin
 			state = "expired";
 		} else if (*row[6] == '1' && definition != definitions.end() && definition->second == item) {
 			const auto selector = fmt::format(" WHERE char_id={} AND currency_id={}", character, currency);
-			const auto select = "SELECT amount FROM character_alt_currency" + selector + " FOR UPDATE";
+			const auto select = "SELECT amount FROM " + balances + selector + " FOR UPDATE";
 			auto balance = db.QueryDatabase(select, false);
 			uint32_t amount = 0;
 			if (!balance.Success() || balance.RowCount() > 1 ||
 			    (balance.RowCount() && !Number(balance.begin()[0], amount))) return false;
 			if (amount == expected && desired != expected) {
 				std::string sql;
-				if (!desired) sql = "DELETE FROM character_alt_currency" + selector;
-				else if (balance.RowCount()) sql = fmt::format("UPDATE character_alt_currency SET amount={}", desired) + selector;
+				if (!desired) sql = "DELETE FROM " + balances + selector;
+				else if (balance.RowCount()) sql = fmt::format("UPDATE {} SET amount={}", balances, desired) + selector;
 				else sql = fmt::format(
-					"INSERT INTO character_alt_currency(char_id,currency_id,amount) VALUES({},{},{})",
-					character, currency, desired);
+					"INSERT INTO {}(char_id,currency_id,amount) VALUES({},{},{})",
+					balances, character, currency, desired);
 				auto changed = db.QueryDatabase(sql, false);
 				if (!changed.Success() || changed.RowsAffected() != 1) return false;
 				auto saved = db.QueryDatabase(select, false);

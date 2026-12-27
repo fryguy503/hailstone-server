@@ -23,12 +23,25 @@ inline bool Transactional(Database& db, const std::string& table)
 		"SELECT 1 FROM `" + table + "` CROSS JOIN `" + hs::audit::kTable + "` WHERE 0", false);
 	if (!opened.Success()) return false;
 
+	// Repairs still write through the logical name. Refuse a leftover base table,
+	// a redirected or filtered view, or missing SHOW VIEW privileges. The converter
+	// creates only direct SELECT * views in the same schema for these names.
+	const auto physical = hs::db::PhysicalName(table);
+	if (physical != table) {
+		auto view = db.QueryDatabase(
+			"SELECT 1 FROM information_schema.VIEWS WHERE TABLE_SCHEMA=BINARY DATABASE() "
+			"AND TABLE_NAME=BINARY '" + table + "' AND IS_UPDATABLE='YES' AND SECURITY_TYPE='INVOKER' "
+			"AND ALGORITHM='MERGE' AND BINARY SUBSTRING_INDEX(REPLACE(VIEW_DEFINITION,'`',''),' from ',-1) "
+			"IN ('" + physical + "', CONCAT(DATABASE(), '." + physical + "'))", false);
+		if (!view.Success() || view.RowCount() != 1) return false;
+	}
+
 	// Names in string literals are not rewritten. Resolve each role separately
 	// so an old copy in the player schema cannot mask a split logs table.
 	const auto match = [&](const std::string& name) {
 		const auto& schema = hs::db::Schema(hs::db::TableRole(name));
 		const std::string target = schema.empty() ? "DATABASE()" : "'" + db.Escape(schema) + "'";
-		return "(TABLE_SCHEMA = BINARY " + target + " AND TABLE_NAME = BINARY '" + name + "')";
+		return "(TABLE_SCHEMA = BINARY " + target + " AND TABLE_NAME = BINARY '" + hs::db::PhysicalName(name) + "')";
 	};
 	auto result = db.QueryDatabase(
 		"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_TYPE='BASE TABLE' AND ENGINE='InnoDB' AND (" +

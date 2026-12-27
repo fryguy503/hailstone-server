@@ -137,9 +137,18 @@ std::string DatabaseDumpService::GetBaseMySQLDumpCommand()
 	);
 }
 
+// A named dump of a view contains its definition but none of the underlying rows.
+static std::string PhysicalDumpTables(std::vector<std::string> tables)
+{
+	for (auto& table : tables) {
+		table = hs::db::PhysicalName(table);
+	}
+	return Strings::Join(tables, " ");
+}
+
 std::string DatabaseDumpService::GetPlayerTablesList()
 {
-	return Strings::Join(DatabaseSchema::GetPlayerTables(), " ");
+	return PhysicalDumpTables(DatabaseSchema::GetPlayerTables());
 }
 
 std::string DatabaseDumpService::GetBotTablesList()
@@ -178,7 +187,7 @@ std::string DatabaseDumpService::GetStateTablesList()
 
 std::string DatabaseDumpService::GetContentTablesList()
 {
-	return Strings::Join(DatabaseSchema::GetContentTables(), " ");
+	return PhysicalDumpTables(DatabaseSchema::GetContentTables());
 }
 
 /**

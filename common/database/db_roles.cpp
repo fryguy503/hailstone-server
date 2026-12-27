@@ -1,6 +1,7 @@
 #include "common/database/db_roles.h"
 
 #include <algorithm>
+#include <map>
 
 namespace hs::db {
 
@@ -53,6 +54,90 @@ const std::vector<std::string> kLogs = {
 	"reports",
 };
 
+// The offline converter reads this literal map too (utils/db/hs_names.py). Keep targets unique
+// across all roles. A name may still be in use by a compatibility view in the Character schema.
+// In particular, inventory and character_inventory can both exist, as can tasks and character_tasks.
+const std::map<std::string, std::string, std::less<>> kCompactNames = {
+	{"char_recipe_list", "learned_recipes"},
+	{"character_achievement_pending_mutations", "achievement_pending_mutations"},
+	{"character_achievement_pending_updates", "achievement_pending_updates"},
+	{"character_achievement_progress", "achievement_progress"},
+	{"character_achievement_progress__pre_pr5119", "archive_achievement_progress__pre_pr5119"},
+	{"character_achievement_reward_selections", "achievement_reward_selections"},
+	{"character_achievement_reward_selections__pre_pr5119", "archive_achievement_reward_selections__pre_pr5119"},
+	{"character_achievement_rewards", "achievement_reward_claims"},
+	{"character_achievement_rewards__pre_pr5119", "archive_achievement_reward_claims__pre_pr5119"},
+	{"character_achievements", "earned_achievements"},
+	{"character_achievements__pre_pr5119", "archive_earned_achievements__pre_pr5119"},
+	{"character_activities", "task_activity_progress"},
+	{"character_alt_currency", "alt_currency"},
+	{"character_alternate_abilities", "alternate_abilities"},
+	{"character_auras", "active_auras"},
+	{"character_backup", "backups"},
+	{"character_bandolier", "bandolier"},
+	{"character_bind", "bind_points"},
+	{"character_buffs", "buffs"},
+	{"character_consent", "consent"},
+	{"character_corpse_items", "corpse_items"},
+	{"character_corpses", "corpses"},
+	{"character_currency", "currency"},
+	{"character_data", "characters"},
+	{"character_data_legacy", "legacy_characters"},
+	{"character_disciplines", "disciplines"},
+	{"character_dynamic_zone_resume", "dynamic_zone_resume_points"},
+	{"character_enabledtasks", "enabled_tasks"},
+	{"character_evolving_items", "evolving_items"},
+	{"character_exp_modifiers", "exp_modifiers"},
+	{"character_expedition_lockouts", "expedition_lockouts"},
+	{"character_faction_values", "legacy_faction_values"},
+	{"character_fellowship_vitality", "fellowship_vitality"},
+	{"character_inspect_messages", "inspect_messages"},
+	{"character_instance_safereturns", "instance_safe_returns"},
+	{"character_inventory", "legacy_inventory"},
+	{"character_item_recast", "item_recast"},
+	{"character_keyring", "legacy_keyring"},
+	{"character_languages", "languages"},
+	{"character_leadership_abilities", "leadership_abilities"},
+	{"character_legacy_items", "legacy_items"},
+	{"character_lookup", "name_lookup"},
+	{"character_material", "armor_tints"},
+	{"character_memmed_spells", "memorized_spells"},
+	{"character_offline_transactions", "offline_transactions"},
+	{"character_parcel_kinbound", "parcel_kinbound"},
+	{"character_parcels", "parcel_deliveries"},
+	{"character_parcels_containers", "parcel_contents"},
+	{"character_peqzone_flags", "peqzone_flags"},
+	{"character_pet_buffs", "pet_buffs"},
+	{"character_pet_info", "pet_info"},
+	{"character_pet_inventory", "pet_inventory"},
+	{"character_pet_inventory_items", "pet_inventory_items"},
+	{"character_pet_name", "pet_names"},
+	{"character_potionbelt", "potion_belt"},
+	{"character_shroud_bank", "shroud_bank"},
+	{"character_shroud_stash_aa", "shroud_stash_aa"},
+	{"character_shroud_stash_inventory", "shroud_stash_inventory"},
+	{"character_shroud_stash_skills", "shroud_stash_skills"},
+	{"character_shroud_state", "shroud_state"},
+	{"character_shroud_unlocks", "shroud_unlocks"},
+	{"character_skills", "skills"},
+	{"character_spells", "spellbook"},
+	{"character_stats_record", "stats_record"},
+	{"character_task_reward_instances", "task_reward_instances"},
+	{"character_task_reward_selections", "task_reward_selections"},
+	{"character_task_reward_selections__pre_pr5119", "archive_task_reward_selections__pre_pr5119"},
+	{"character_task_rewards", "task_reward_claims"},
+	{"character_task_rewards__pre_pr5119", "archive_task_reward_claims__pre_pr5119"},
+	{"character_task_timers", "task_timers"},
+	{"character_tasks", "task_progress"},
+	{"character_timers", "legacy_timers"},
+	{"character_tribute", "tribute"},
+	{"character_trophy_tribute", "trophy_tribute"},
+	{"character_trophy_tribute_slots", "trophy_tribute_slots"},
+	{"character_zone_flags", "legacy_zone_flags"},
+	{"spells_new", "spells"},
+};
+
+bool g_compact_names = false;
 const std::vector<std::string> kNone;
 
 std::string g_runtime_schema;
@@ -93,8 +178,18 @@ const std::vector<std::string>& RoleTables(Role role)
 	return kNone;
 }
 
-void Configure(std::string runtime_schema, std::string logs_schema)
+std::string PhysicalName(std::string_view logical)
 {
+	if (g_compact_names) {
+		const auto it = kCompactNames.find(logical);
+		if (it != kCompactNames.end()) return it->second;
+	}
+	return std::string(logical);
+}
+
+void Configure(std::string runtime_schema, std::string logs_schema, bool compact_names)
+{
+	g_compact_names   = compact_names;
 	g_runtime_schema = std::move(runtime_schema);
 	g_logs_schema    = std::move(logs_schema);
 }

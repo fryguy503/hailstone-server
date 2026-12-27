@@ -24,6 +24,7 @@
 #include "common/content_feed.h"
 #include "common/hailstone/client_policy.h"
 
+#include "common/database/db_roles.h"
 #include "common/dbcore.h"
 #include "common/emu_constants.h"
 #include "common/features.h"
@@ -1881,13 +1882,16 @@ bool LoadColumns(DBcore& db, std::string& error)
 		if (!t->from_schema) {
 			continue;
 		}
-		const std::string name = t->name;
-		auto              r    = db.QueryDatabase(
+		// Keep the logical name for journal entries, references and dashboard routes.
+		// Compatibility views do not expose the underlying primary or unique indexes.
+		const std::string name     = t->name;
+		const std::string physical = hs::db::PhysicalName(name);
+		auto              r        = db.QueryDatabase(
 			fmt::format(
 				"SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, IS_NULLABLE, CHARACTER_SET_NAME, CHARACTER_MAXIMUM_LENGTH, "
 				"CHARACTER_OCTET_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, COLUMN_DEFAULT, EXTRA FROM "
 				"information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{}' ORDER BY ORDINAL_POSITION",
-				name
+				physical
 			),
 			false
 		);
@@ -1912,7 +1916,7 @@ bool LoadColumns(DBcore& db, std::string& error)
 			fmt::format(
 				"SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND "
 				"TABLE_NAME = '{}' AND CONSTRAINT_NAME = 'PRIMARY' ORDER BY ORDINAL_POSITION",
-				name
+				physical
 			),
 			false
 		);
@@ -1934,7 +1938,7 @@ bool LoadColumns(DBcore& db, std::string& error)
 					"GROUP BY INDEX_NAME HAVING SUM(NULLABLE = 'YES') = 0 ORDER BY COUNT(*), INDEX_NAME LIMIT 1) i ON "
 					"i.INDEX_NAME = s.INDEX_NAME WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME = '{0}' ORDER BY "
 					"s.SEQ_IN_INDEX",
-					name
+					physical
 				),
 				false
 			);

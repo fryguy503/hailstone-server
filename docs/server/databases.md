@@ -3,6 +3,9 @@
 For a current single-database EQEmu or AkkStack server, start with the
 [offline conversion runbook](database-conversion.md). It covers all four roles together.
 The separate split and undo commands below apply to the older, incremental layout only.
+This page uses the logical SQL names. On a converted server, see the
+[physical names](database-conversion.md#physical-names-and-compatibility),
+[table review](table-review.md) and [AA review](aa-table-review.md).
 
 Hailstone Server groups its data by how the data behaves. The rule: **anything that holds items or money stays in the player
 database**, even if it changes all the time. That keeps trades, loot, bazaar sales and parcels all or nothing.

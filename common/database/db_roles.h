@@ -29,7 +29,11 @@ const char* RoleName(Role role);
 const std::vector<std::string>& RoleTables(Role role);
 
 // Where each role's tables live: an empty schema is the player schema (not split).
-void Configure(std::string runtime_schema, std::string logs_schema);
+void Configure(std::string runtime_schema, std::string logs_schema, bool compact_names = false);
+
+// Catalog queries and operations that require a real base table must use its physical name.
+// Existing SQL, migrations on unsplit restores, and API identifiers retain their logical names.
+std::string PhysicalName(std::string_view logical);
 const std::string& Schema(Role role);
 bool Split();
 

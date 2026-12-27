@@ -1,6 +1,7 @@
 #include "common/database/content_reads.h"
 
 #include "common/database.h"
+#include "common/database/db_roles.h"
 #include "common/database/gtid_pos.h"
 #include "common/database_schema.h"
 #include "common/eqemu_config.h"
@@ -422,7 +423,13 @@ std::vector<std::string> ReaderGrantSql(
 {
 	const std::set<std::string> have(existing.begin(), existing.end());
 	std::vector<std::string>    out, missing;
+	// SQL SECURITY INVOKER views require access to both the old name and
+	// its base table. Compute this at grant time, after loading the config.
+	std::set<std::string> targets(ReaderTables().begin(), ReaderTables().end());
 	for (const auto& t : ReaderTables()) {
+		targets.insert(PhysicalName(t));
+	}
+	for (const auto& t : targets) {
 		if (have.contains(t)) {
 			out.push_back(fmt::format("GRANT SELECT ON `{}`.`{}` TO {};", schema, t, account));
 		}

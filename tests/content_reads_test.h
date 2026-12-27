@@ -45,6 +45,7 @@ public:
 		TEST_ADD(ContentReadsTest::ShapeTest);
 		TEST_ADD(ContentReadsTest::ReaderTablesTest);
 		TEST_ADD(ContentReadsTest::GrantSqlTest);
+		TEST_ADD(ContentReadsTest::CompactGrantSqlTest);
 		TEST_ADD(ContentReadsTest::WaitStepTest);
 		TEST_ADD(ContentReadsTest::RouterCheckTest);
 		TEST_ADD(ContentReadsTest::RouterPinnedTest);
@@ -316,6 +317,26 @@ private:
 		}
 		TEST_ASSERT_EQUALS(grants, static_cast<size_t>(3));
 		TEST_ASSERT_EQUALS(missing, cr::ReaderTables().size() - 3);
+	}
+
+	void CompactGrantSqlTest()
+	{
+		namespace cr = hs::db::content_reads;
+		const auto grants = [] {
+			return cr::ReaderGrantSql("'reader'@'%'", "content", {"spells", "spells_new", "character_data", "characters"});
+		};
+		const auto on = [](const auto& sql, const std::string& table) {
+			const auto grant = "GRANT SELECT ON `content`.`" + table + "` TO 'reader'@'%';";
+			return std::count(sql.begin(), sql.end(), grant) == 1;
+		};
+		// A stock installation could have its own unrelated spells table.
+		const auto legacy = grants();
+		hs::db::Configure("peq_runtime", "peq_logs", true);
+		const auto compact = grants();
+		hs::db::Configure("", "");
+		TEST_ASSERT(on(legacy, "spells_new") && !on(legacy, "spells"));
+		TEST_ASSERT(on(compact, "spells_new") && on(compact, "spells"));
+		TEST_ASSERT(!on(compact, "character_data") && !on(compact, "characters"));
 	}
 
 	void WaitStepTest()

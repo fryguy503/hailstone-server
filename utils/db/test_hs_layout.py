@@ -1,8 +1,10 @@
 """Offline unit tests and optional MariaDB rehearsal of the four-schema converter."""
 import contextlib
+import csv
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +28,31 @@ class PlanTest(unittest.TestCase):
         expected = {t: role for role, tables in cases.items() for t in tables.split()}
         self.assertEqual(h.classify(expected), expected)
 
+    def test_renames(self):
+        registry = h.hs_names.registry()
+        # Cover native repositories, mandatory character tables and custom expansion tables.
+        expected = set()
+        for source in (h.ROOT / "common/database_schema.h",
+                       h.ROOT / "common/database/database_update_manifest_custom.h"):
+            expected.update(re.findall(r'(?:CREATE TABLE IF NOT EXISTS `|")(character_[a-z_]+)[`"]',
+                                       source.read_text(encoding="utf-8")))
+        for path in (h.ROOT / "common/repositories/base").glob("base_character_*_repository.h"):
+            expected.update(re.findall(r'TableName\(\)\s*\{\s*return std::string\("(character_[a-z_]+)"',
+                                       path.read_text(encoding="utf-8")))
+        expected.discard("character_id")
+        self.assertFalse(expected - registry.keys())
+        layout = h.classify(["inventory", "character_inventory", "character_spells", "spells_new",
+                             "character_tasks", "tasks", "character_custom"])
+        changes = h.hs_names.renames(layout)
+        self.assertEqual(changes, {"character_inventory": "legacy_inventory", "character_spells": "spellbook",
+                                   "character_tasks": "task_progress", "spells_new": "spells"})
+        self.assertIn(("content", "spells_new", "content", "spells"), list(h.hs_names.aliases(layout, changes)))
+        for target in ("Spellbook", "spellbook"):
+            with self.assertRaisesRegex(ValueError, "occupied"):
+                h.hs_names.renames(layout, [target])
+        with self.assertRaisesRegex(ValueError, "occupied"):
+            h.hs_names.renames(h.classify(["character_data", "characters"]))
+
     def test_schema_guards(self):
         for db, prefix in [("x_runtime", "x"), ("x_CONTENT", "x"), ("mysql", "x"),
                            ("db", "a" * 60), ("db", "x.y"), ("db", ""), ("db", "db`")]:
@@ -36,6 +63,14 @@ class PlanTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             h.check_unsplit({"server": {"database": {}}}, {"database": {"logs_schema": "old"}})
 
+    def test_index_review(self):
+        keys = {"PRIMARY": (0, ["id", "slot"]), "old": (1, ["id"]), "unique_id": (0, ["id"])}
+        notes = h.hs_review.index_review(keys)
+        self.assertIn("old prefix of PRIMARY", notes)
+        self.assertNotIn("unique_id prefix of", notes)
+        self.assertEqual(h.hs_review.index_review({"first": (1, ["a"]), "second": (1, ["a"])}),
+                         "second same columns as first")
+
     def test_config_preserves_existing_values(self):
         source = {"server": {"database": {"host": "localhost", "db": "player", "port": 3306}},
                   "spire": {"launcher_start": True}}
@@ -44,9 +79,24 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(cfg["server"]["content_database"]["db"], "new_content")
         self.assertFalse(cfg["spire"]["launcher_start"])
         self.assertFalse(hs["database"]["migrate_at_boot"])
+        self.assertTrue(hs["database"]["compact_names"])
         self.assertEqual(hs["database"]["runtime_schema"], "new_runtime")
         self.assertEqual(hs["database"]["logs_schema"], "new_logs")
         self.assertIn("testing", hs)
+
+    def test_manifest_layout_settings(self):
+        cfg = {"server": {"database": {"host": "db", "port": 3306, "db": "player"}}}
+        schemas = h.names("player", "new")
+        h.verify_runtime(cfg, {}, {"format": 1, "schemas": schemas})
+        staged, hs = h.config_for(cfg, {}, schemas)
+        manifest = {"format": 2, "schemas": schemas}
+        h.verify_runtime(staged, hs, manifest)
+        for key, value in (("compact_names", "true"), ("runtime_schema", "wrong"), ("logs_schema", "wrong")):
+            with mock.patch.dict(hs["database"], {key: value}), self.assertRaises(ValueError):
+                h.verify_runtime(staged, hs, manifest)
+        staged["server"]["content_database"]["db"] = "other"
+        with self.assertRaises(ValueError):
+            h.verify_runtime(staged, hs, manifest)
 
     def test_additive_repairs(self):
         cols = {"character_parcels": {"quantity": "int"},
@@ -125,7 +175,8 @@ class MariaDbTest(unittest.TestCase):
     def invoke(self, mode, *opts):
         args = h.parser().parse_args([mode, "--runtime", str(self.runtime), *opts])
         with contextlib.redirect_stdout(io.StringIO()) as output:
-            h.run(self.cur, args, self.cfg, {})
+            cfg, hs = h.read_runtime(self.out) if mode == "verify" else (self.cfg, {})
+            h.run(self.cur, args, cfg, hs)
         return output.getvalue()
 
     def simulated_world(self, *args, **kwargs):
@@ -158,12 +209,20 @@ class MariaDbTest(unittest.TestCase):
                 self.q(f"ALTER TABLE {h.ident(t)} ADD {h.ident(field)} INT DEFAULT NULL")
 
     def test_conversion(self):
-        plan = json.loads(self.invoke("plan", "--prefix", self.prefix, "--export-triggers", str(self.review)))
+        report = self.runtime / "tables.tsv"
+        plan = json.loads(self.invoke("plan", "--prefix", self.prefix, "--export-triggers", str(self.review),
+                                      "--table-report", str(report)))
+        with report.open(encoding="utf-8") as f:
+            inventory = {row["Source"]: row for row in csv.DictReader(f, delimiter="\t")}
+        self.assertEqual(set(inventory), set(plan["layout"]))
+        self.assertEqual(inventory["character_data"]["Base table"], "characters")
+        self.assertGreater(int(inventory["character_data"]["Likely native files"]), 0)
         self.assertEqual(plan["triggers_requiring_review"], 2)
         self.assertGreater(len(plan["repairs"]), 5)
         self.assertIn("faction_list", plan["myisam"])
         self.assertEqual(plan["blockers"], [])
-        self.assertEqual(len(plan["indexes"]), 1)
+        self.assertEqual(len(plan["indexes"]), 2)
+        self.assertEqual(plan["renames"]["character_data"], "characters")
         cmd = ["convert", "--prefix", self.prefix, "--out", str(self.out), "--offline-copy", self.player,
                "--review", str(self.review), "--world", __file__]
         with self.assertRaisesRegex(ValueError, "approved"):
@@ -178,6 +237,15 @@ class MariaDbTest(unittest.TestCase):
             self.invoke(*cmd)
             self.assertEqual(native.call_count, 3)
         self.assertEqual(self.q("SELECT guid, item_id FROM inventory"), ((0, 101),))
+        self.assertIn("characters", h.table_info(self.cur, self.player))
+        self.assertNotIn("character_data", h.table_info(self.cur, self.player))
+        self.assertEqual(self.q("SELECT id, spell_id FROM spellbook"), ((7, 80001),))
+        # Same-schema invoker view check used by the hs-control transaction guard.
+        self.assertEqual(self.q("""SELECT 1 FROM information_schema.VIEWS WHERE TABLE_SCHEMA=BINARY DATABASE()
+            AND TABLE_NAME=BINARY 'character_data' AND IS_UPDATABLE='YES' AND SECURITY_TYPE='INVOKER'
+            AND ALGORITHM='MERGE' AND BINARY SUBSTRING_INDEX(REPLACE(VIEW_DEFINITION,'`',''),' from ',-1)
+            IN ('characters',CONCAT(DATABASE(),'.characters'))"""), ((1,),))
+        self.assertFalse(h.snapshot_index(self.cur, self.player, h.columns(self.cur, self.player)))
         self.assertEqual(self.q("SELECT initialduration FROM character_buffs"), ((22,),))
         self.assertEqual(self.q("SELECT InitialDuration FROM merc_buffs"), ((45,),))
         self.assertEqual(self.q("SELECT character_id, slot_id, caster_name, melee_rune, initialduration "
@@ -209,6 +277,66 @@ class MariaDbTest(unittest.TestCase):
             self.invoke(*verify)
         with self.assertRaises(ValueError):
             self.invoke(*cmd)
+
+    def test_physical_names_and_triggers(self):
+        self.q("CREATE TABLE spells_new (id INT PRIMARY KEY, name VARCHAR(64))")
+        self.q("INSERT INTO spells_new VALUES (80001,'Test spell')")
+        self.q("CREATE TRIGGER spell_log AFTER INSERT ON spells_new FOR EACH ROW "
+               "INSERT INTO saved_events VALUES (NEW.id)")
+        self.q("CREATE TRIGGER character_log AFTER INSERT ON character_data FOR EACH ROW "
+               "INSERT INTO saved_events VALUES (NEW.id)")
+        self.q("CREATE TABLE character_consent (id INT PRIMARY KEY, "
+               "FOREIGN KEY(id) REFERENCES character_data(id))")
+        self.q("INSERT INTO character_consent VALUES (1)")
+        layout = h.classify(h.table_info(self.cur, self.player))
+        plan, records = h.audit(self.cur, self.schemas)
+        review = h.review_template(records)
+        for rec in review["triggers"]:
+            rec["approved"] = True
+            rec["replacement_body"] = rec["body"].replace("saved_events", self.player + ".saved_events")
+        self.assertEqual({r["target_table"] for r in records if "target_table" in r}, {"characters", "spells"})
+        self.q("ALTER TABLE faction_list ENGINE=InnoDB")
+        manifest = h.split(self.cur, plan, self.runtime, review)
+        h.verify(self.cur, manifest)
+        self.assertEqual(manifest["layout"], layout)
+        self.assertIn([self.player, "consent", self.player, "characters"], manifest["foreign_keys"])
+        content = self.schemas["content"]
+        self.assertIn("spells", h.table_info(self.cur, content))
+        self.assertEqual(self.q("SELECT s.name FROM character_spells b JOIN spells_new s ON b.spell_id=s.id"),
+                         (("Test spell",),))
+        self.q("INSERT INTO character_data VALUES (2)")
+        self.q(f"INSERT INTO {content}.spells_new VALUES (3,'Other')")
+        self.q("REPLACE INTO spells_new VALUES (4,'Another')")
+        self.q("UPDATE character_spells SET spell_id=4 WHERE id=7")
+        self.assertEqual(self.q("SELECT id FROM saved_events ORDER BY id"), ((2,), (3,), (4,)))
+        self.assertEqual(self.q(f"SELECT name FROM {content}.spells WHERE id=4"), (("Another",),))
+        self.assertEqual(self.q("SELECT spell_id FROM spellbook"), ((4,),))
+        self.q("DELETE FROM character_data WHERE id=2")
+        self.assertEqual(self.q("SELECT id FROM characters"), ((1,),))
+
+    def test_conflicting_name(self):
+        self.q("CREATE VIEW spellbook AS SELECT id FROM character_spells")
+        with self.assertRaisesRegex(ValueError, "occupied character.spellbook"):
+            self.invoke("convert", "--prefix", self.prefix, "--offline-copy", self.player,
+                        "--out", str(self.out), "--world", __file__)
+        self.assertFalse(self.out.exists())
+        self.assertIn("character_data", h.table_info(self.cur, self.player))
+
+    def test_snapshot_comparisons(self):
+        # Exercise both SQL strings used by the GM command, including other owners and timestamps.
+        source = (h.ROOT / "zone/zonedb.cpp").read_text(encoding="utf-8")
+        self.q("INSERT INTO inventory VALUES (7, 23, 102, 0),(7, 24, 103, 0),(8, 27, 107, 0)")
+        self.q("INSERT INTO inventory_snapshots VALUES (10,7,23,105,0),(10,7,27,107,0),"
+               "(11,7,24,103,0),(10,8,24,103,0)")
+        for method, expected in (
+            ("DivergeCharacterInvSnapshotFromInventory", ((23, 105), (27, 107))),
+            ("DivergeCharacterInventoryFromInvSnapshot", ((23, 102), (24, 103))),
+        ):
+            body = source.split("ZoneDatabase::" + method + "(", 1)[1].split("StringFormat(", 1)[1]
+            sql = "".join(re.findall(r'"([^"]*)"', body.split(");", 1)[0]))
+            self.assertEqual(self.q(sql % (7, 10)), expected)
+        self.q("CREATE INDEX other_name ON inventory_snapshots (charid)")
+        self.assertFalse(h.snapshot_index(self.cur, self.player, h.columns(self.cur, self.player)))
 
     def test_migration_loses_inventory(self):
         self.q("DROP TRIGGER keep_member")

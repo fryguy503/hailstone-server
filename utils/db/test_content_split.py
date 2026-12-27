@@ -13,7 +13,8 @@ class ContentSplit(unittest.TestCase):
     def test_role_boundaries(self):
         self.assertTrue({'find_locations', 'first_use_alerts', 'hs_content_feed', 'hs_quest_rule',
                          'hs_change_sets', 'quest_scripts', 'merc_types', 'bot_spells_entries',
-                         'bot_starting_items'} <= self.tables)
+                         'bot_starting_items', 'shroud_progressions', 'shroud_branches', 'shroud_templates',
+                         'shroud_template_abilities', 'shroud_template_items', 'shroud_task_templates'} <= self.tables)
         self.assertTrue(self.tables.isdisjoint({
             'account', 'character_data', 'inventory', 'object_contents', 'bot_data', 'bot_spell_settings',
             'mercs', 'merc_buffs', 'house_object', 'character_shroud_bank', 'trader', 'hs_currency_adjustments',

@@ -13,6 +13,7 @@ public:
 	DbRolesTest()
 	{
 		TEST_ADD(DbRolesTest::RolesTest);
+		TEST_ADD(DbRolesTest::PhysicalNamesTest);
 		TEST_ADD(DbRolesTest::NotSplitTest);
 		TEST_ADD(DbRolesTest::QualifyTest);
 		TEST_ADD(DbRolesTest::LeftAloneTest);
@@ -47,6 +48,24 @@ private:
 		TEST_ASSERT(hs::db::TableRole("object_contents") == hs::db::Role::Player);
 		TEST_ASSERT(hs::db::TableRole("zone_flags") == hs::db::Role::Player);
 		TEST_ASSERT(hs::db::TableRole("trader") == hs::db::Role::Player);
+	}
+
+	void PhysicalNamesTest()
+	{
+		using namespace hs::db;
+		Configure("runtime", "logs");
+		TEST_ASSERT_EQUALS(PhysicalName("character_data"), std::string("character_data"));
+		Configure("runtime", "logs", true);
+		TEST_ASSERT_EQUALS(PhysicalName("character_data"), std::string("characters"));
+		TEST_ASSERT_EQUALS(PhysicalName("character_alt_currency"), std::string("alt_currency"));
+		TEST_ASSERT_EQUALS(PhysicalName("character_spells"), std::string("spellbook"));
+		TEST_ASSERT_EQUALS(PhysicalName("spells_new"), std::string("spells"));
+		TEST_ASSERT_EQUALS(PhysicalName("character_inventory"), std::string("legacy_inventory"));
+		TEST_ASSERT_EQUALS(PhysicalName("inventory"), std::string("inventory"));
+		TEST_ASSERT_EQUALS(PhysicalName("character_extension"), std::string("character_extension"));
+		TEST_ASSERT_EQUALS(PhysicalName("character_id"), std::string("character_id"));
+		Configure("", "");
+		TEST_ASSERT_EQUALS(PhysicalName("spells_new"), std::string("spells_new"));
 	}
 
 	void NotSplitTest()

@@ -3,6 +3,7 @@
 #include "common/database.h"
 #include "common/database/content_reads.h"
 #include "common/database/db_grants.h"
+#include "common/database/db_roles.h"
 #include "common/eqemu_config.h"
 #include "common/path_manager.h"
 #include "world/worlddb.h"
@@ -76,12 +77,26 @@ void WorldserverCLI::DatabaseContentReader(int argc, char **argv, argh::parser &
 		check("SELECT 1 FROM `zone` LIMIT 1", true);
 		check("SELECT 1 FROM `npc_types` LIMIT 1", true);
 		// An unqualified probe on a split installation would only test for a missing table.
-		std::string player = c->DatabaseDB;
-		for (size_t pos = 0; (pos = player.find('`', pos)) != std::string::npos; pos += 2) {
-			player.insert(pos, 1, '`');
-		}
+		const auto escape_schema = [](std::string name) {
+			for (size_t pos = 0; (pos = name.find('`', pos)) != std::string::npos; pos += 2) {
+				name.insert(pos, 1, '`');
+			}
+			return name;
+		};
+		const auto player = escape_schema(c->DatabaseDB);
 		check("SELECT 1 FROM `" + player + "`.`account` LIMIT 1", false);
 		check("SELECT 1 FROM `" + player + "`.`character_data` LIMIT 1", false);
+		const auto characters = hs::db::PhysicalName("character_data");
+		if (characters != "character_data") {
+			check("SELECT 1 FROM `" + player + "`.`" + characters + "` LIMIT 1", false);
+		}
+		const auto spells = hs::db::PhysicalName("spells_new");
+		if (spells != "spells_new") {
+			// Qualify both names so the check exercises the invoker view as well as its base.
+			const auto content = escape_schema(db);
+			check("SELECT 1 FROM `" + content + "`.`spells_new` LIMIT 1", true);
+			check("SELECT 1 FROM `" + content + "`.`" + spells + "` LIMIT 1", true);
+		}
 		check("SELECT @@global.read_only", true); // a replica should say 1; the primary 0 (informational)
 		std::cout << "content reader " << creds.user << "@" << host << ":" << port << "/" << db << ": "
 		          << (rc ? "problems" : "ok") << std::endl;

@@ -1583,39 +1583,16 @@ void ZoneDatabase::ParseCharacterInvSnapshot(uint32 character_id, uint32 timesta
 }
 
 void ZoneDatabase::DivergeCharacterInvSnapshotFromInventory(uint32 character_id, uint32 timestamp, std::list<std::pair<int16, uint32>> &compare_list) {
-	std::string query = StringFormat(
-		"SELECT"
-		" slotid,"
-		" itemid "
-		"FROM"
-		" `inventory_snapshots` "
-		"WHERE"
-		" `time_index` = %u "
-		"AND"
-		" `charid` = %u "
-		"AND"
-		" `slotid` NOT IN "
-		"("
-		"SELECT"
-		" a.`slotid` "
-		"FROM"
-		" `inventory_snapshots` a "
-		"JOIN"
-		" `inventory` b "
-		"USING"
-		" (`slot_id`, `item_id`) "
-		"WHERE"
-		" a.`time_index` = %u "
-		"AND"
-		" a.`charid` = %u "
-		"AND"
-		" b.`character_id` = %u"
-		")",
-		timestamp,
+	// The GM command merges both lists in slot order. Compare only this character's
+	// slot/item pairs, even when another character has the same snapshot timestamp.
+	const std::string query = StringFormat(
+		"SELECT s.slotid, s.itemid FROM inventory_snapshots s "
+		"WHERE s.charid = %u AND s.time_index = %u "
+		"AND NOT EXISTS (SELECT 1 FROM inventory i WHERE i.character_id = s.charid "
+		"AND i.slot_id = s.slotid AND i.item_id = s.itemid) "
+		"ORDER BY s.slotid",
 		character_id,
-		timestamp,
-		character_id,
-		character_id
+		timestamp
 	);
 	auto results = QueryDatabase(query);
 
@@ -1627,36 +1604,14 @@ void ZoneDatabase::DivergeCharacterInvSnapshotFromInventory(uint32 character_id,
 }
 
 void ZoneDatabase::DivergeCharacterInventoryFromInvSnapshot(uint32 character_id, uint32 timestamp, std::list<std::pair<int16, uint32>> &compare_list) {
-	std::string query = StringFormat(
-		"SELECT"
-		" `slotid`,"
-		" `itemid` "
-		"FROM"
-		" `inventory` "
-		"WHERE"
-		" `character_id` = %u "
-		"AND"
-		" `slotid` NOT IN "
-		"("
-		"SELECT"
-		" a.`slotid` "
-		"FROM"
-		" `inventory` a "
-		"JOIN"
-		" `inventory_snapshots` b "
-		"USING"
-		" (`slotid`, `itemid`) "
-		"WHERE"
-		" b.`time_index` = %u "
-		"AND"
-		" b.`charid` = %u "
-		"AND"
-		" a.`character_id` = %u"
-		")",
+	const std::string query = StringFormat(
+		"SELECT i.slot_id, i.item_id FROM inventory i "
+		"WHERE i.character_id = %u "
+		"AND NOT EXISTS (SELECT 1 FROM inventory_snapshots s WHERE s.charid = i.character_id "
+		"AND s.time_index = %u AND s.slotid = i.slot_id AND s.itemid = i.item_id) "
+		"ORDER BY i.slot_id",
 		character_id,
-		timestamp,
-		character_id,
-		character_id
+		timestamp
 	);
 	auto results = QueryDatabase(query);
 

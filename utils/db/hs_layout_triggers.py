@@ -61,9 +61,15 @@ def _inventory(cursor, db_name, targets):
     return sorted(result, key=_order)
 
 
-def load_triggers(cursor, db_name: str, moved: dict[str, str]) -> list[dict]:
-    """Read only the definitions attached to tables crossing schema boundaries."""
-    return _inventory(cursor, db_name, {t: dest for t, dest in moved.items() if dest != db_name})
+def load_triggers(cursor, db_name: str, moved: dict[str, str], renames=None) -> list[dict]:
+    """Bind approval to both the destination schema and any changed base name."""
+    renames = renames or {}
+    targets = {t: dest for t, dest in moved.items() if dest != db_name or t in renames}
+    records = _inventory(cursor, db_name, targets)
+    for r in records:
+        if r["table"] in renames:
+            r["target_table"] = renames[r["table"]]
+    return records
 
 
 def _fingerprint(record):
@@ -127,7 +133,9 @@ def _read_back(cursor, records):
 
 def detach_triggers(cursor, records: list[dict]) -> None:
     """After validation, recheck for source drift immediately before the drops."""
-    if _read_back(cursor, records) != sorted(records, key=_order):
+    # target_table is a reviewed instruction, not a source metadata column.
+    originals = [{k: v for k, v in r.items() if k != "target_table"} for r in records]
+    if _read_back(cursor, records) != sorted(originals, key=_order):
         raise ValueError("Trigger definitions changed since the review")
     for r in records:
         try:
@@ -142,7 +150,7 @@ def _create_sql(r, body):
         raise ValueError("A trigger requires a supported user@host definer")
     schema = _ident(r["target"])
     ddl = (f"CREATE DEFINER={_ident(user)}@{_ident(host)} TRIGGER {schema}.{_ident(r['name'])} "
-           f"{r['timing']} {r['event']} ON {schema}.{_ident(r['table'])} FOR EACH ROW {body}")
+           f"{r['timing']} {r['event']} ON {schema}.{_ident(r.get('target_table', r['table']))} FOR EACH ROW {body}")
     # PyMySQL normally encodes SQL with the connection's initial encoding. We
     # change character_set_client per trigger, so supply non-ASCII SQL as bytes.
     if ddl.isascii():
@@ -176,7 +184,9 @@ def attach_triggers(cursor, records: list[dict], review: dict | None) -> None:
             ddl = _create_sql(r, body)
             cursor.execute(_SET_SESSION, (r["sql_mode"], r["charset"], r["collation"]))
             cursor.execute(ddl)
-            expected.append({**r, "schema": r["target"], "body": body})
+            actual = {**r, "schema": r["target"], "body": body}
+            actual["table"] = actual.pop("target_table", r["table"])
+            expected.append(actual)
     except Exception:
         # Server diagnostics can echo the body, literals and account names.
         raise ValueError("Trigger restore failed. Check reviewed SQL and definer privileges on the copy.") from None

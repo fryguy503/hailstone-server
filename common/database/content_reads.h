@@ -110,8 +110,8 @@ std::string QueryShape(std::string_view sql, size_t max = 240);
 // GetExtraContentTables(). Static mercenary definitions move to Content too, but the server
 // still queries them on the primary through the Player schema's compatibility views.
 const std::vector<std::string>& ReaderTables();
-// "GRANT SELECT ON `schema`.`t` TO <account>;" for each ReaderTables() entry in `existing` (MariaDB refuses a SELECT
-// grant on a table that does not exist), then "-- not granted (missing): t" for the others. `account` is already
+// "GRANT SELECT ON `schema`.`t` TO <account>;" for each ReaderTables() entry and its physical table in `existing`,
+// then "-- not granted (missing): t" for the others. `account` is already
 // quoted ('user'@'host', db_grants' Account()).
 std::vector<std::string> ReaderGrantSql(
 	std::string_view account, std::string_view schema, const std::vector<std::string>& existing

@@ -17,6 +17,8 @@ import tempfile
 from pathlib import Path
 
 import content_split
+import hs_names
+import hs_review
 from hs_fork_schema import repair_extras, repository_gaps
 from hs_legacy_schema import plan_legacy_schema, spell_bucket_key
 from hs_layout_triggers import (
@@ -153,6 +155,32 @@ def event_index(cur, db, fields):
     return ["CREATE INDEX idx_hs_character_timeline ON player_event_logs (character_id, created_at, id)"]
 
 
+def snapshot_index(cur, db, fields):
+    """Support per-character history without changing the time-first expiry key."""
+    table = "inventory_snapshots"
+    if table not in fields:
+        return []
+    # During plan these columns may still have their newer EQEmu spellings.
+    normalized = {"character_id": "charid", "slot_id": "slotid"}
+    key = ["charid", "time_index", "slotid"]
+    if not set(key) <= {normalized.get(c, c) for c in fields[table]}:
+        return []
+    indexes = {}
+    for name, col in rows(cur, """
+        SELECT INDEX_NAME, COLUMN_NAME FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s AND INDEX_TYPE='BTREE' ORDER BY INDEX_NAME, SEQ_IN_INDEX
+    """, (db, table)):
+        indexes.setdefault(name, []).append(normalized.get(col, col))
+    primary = indexes.get("PRIMARY", [])
+    for cols in indexes.values():
+        effective = cols + [c for c in primary if c not in cols]
+        if effective[:3] == key:
+            return []
+    if "idx_hs_snapshot_history" in indexes:
+        raise ValueError("Conflicting idx_hs_snapshot_history on inventory_snapshots")
+    return ["CREATE INDEX idx_hs_snapshot_history ON inventory_snapshots (charid, time_index, slotid)"]
+
+
 def versions(cur, fields):
     cols = fields["db_version"]
     fields = [ident(k) if k in cols else "0" for k in ("version", "bots_version", "custom_version")]
@@ -179,8 +207,10 @@ def audit(cur, schemas):
     if missing := CORE - tables.keys():
         raise ValueError(f"Missing base tables on the monolithic restore: {sorted(missing)}")
     layout = classify(tables)
-    moved = {t: schemas[r] for t, r in layout.items() if r != "character"}
-    triggers = load_triggers(cur, db, moved)
+    views = [v for v, in rows(cur, "SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA=%s", (db,))]
+    changes = hs_names.renames(layout, views)
+    moved = {t: schemas[r] for t, r in layout.items() if r != "character" or t in changes}
+    triggers = load_triggers(cur, db, moved, changes)
     fields = columns(cur, db)
     current = versions(cur, fields)
     target, custom = target_versions()
@@ -216,9 +246,10 @@ def audit(cur, schemas):
     return {
         "schemas": schemas, "versions": current, "target_server": target, "target_custom": custom,
         "layout": layout, "myisam": sorted(t for t in tables if tables[t] == "MyISAM"),
-        "repairs": repairs, "blockers": problems,
+        "repairs": repairs, "blockers": problems, "renames": changes,
         "repositories_checked": checked, "missing_columns_before_upgrade": gaps,
-        "triggers_requiring_review": len(triggers), "indexes": event_index(cur, db, fields),
+        "triggers_requiring_review": len(triggers),
+        "indexes": event_index(cur, db, fields) + snapshot_index(cur, db, fields),
     }, triggers
 
 
@@ -278,37 +309,40 @@ def config_for(cfg, hs, schemas):
     server["qsdatabase"] = dict(server["database"])
     server["auto_database_updates"] = False
     hs.setdefault("database", {}).update(runtime_schema=schemas["runtime"],
-                                         logs_schema=schemas["logs"], migrate_at_boot=False)
+                                         logs_schema=schemas["logs"], compact_names=True, migrate_at_boot=False)
     cfg.setdefault("spire", {}).update(launcher_start=False, disable_auto_updates=True)
     cfg.setdefault("web-admin", {}).setdefault("launcher", {}).update(isRunning=False, minZoneProcesses=0)
     return cfg, hs
 
 
-def view_receipt(cur, schemas, layout):
+def view_receipt(cur, schemas, layout, changes):
     """Detect changed targets, predicates or projections even on empty base tables."""
-    definitions = {name: (security, writable, algorithm, sql) for name, security, writable, algorithm, sql in rows(cur, """
-        SELECT TABLE_NAME, SECURITY_TYPE, IS_UPDATABLE, ALGORITHM, VIEW_DEFINITION
-        FROM information_schema.VIEWS WHERE TABLE_SCHEMA=%s
-    """, (schemas["character"],))}
+    definitions = {(db, name): (security, writable, algorithm, sql)
+                   for db, name, security, writable, algorithm, sql in rows(cur, """
+        SELECT TABLE_SCHEMA, TABLE_NAME, SECURITY_TYPE, IS_UPDATABLE, ALGORITHM, VIEW_DEFINITION
+        FROM information_schema.VIEWS WHERE TABLE_SCHEMA IN %s
+    """, (tuple(schemas.values()),))}
     receipt = {}
-    for table, role in layout.items():
-        if role == "character":
-            continue
-        view = definitions.get(table)
+    for role, table, _, _ in hs_names.aliases(layout, changes):
+        db = schemas[role]
+        view = definitions.get((db, table))
         if not view or view[:3] != ("INVOKER", "YES", "MERGE") or not view[3]:
-            raise ValueError(f"Missing or non-updatable invoker view for {table}")
-        receipt[table] = hashlib.sha256(view[3].encode("utf-8")).hexdigest()
+            raise ValueError(f"Missing or non-updatable invoker view for {role}.{table}")
+        cur.execute(f"SELECT * FROM {ident(db)}.{ident(table)} LIMIT 0")
+        key = table if role == "character" else f"{role}.{table}"
+        receipt[key] = hashlib.sha256(view[3].encode("utf-8")).hexdigest()
     return receipt
 
 
-def read_manifest(cur, schemas, layout):
+def read_manifest(cur, schemas, layout, changes):
     return {
-        "format": 1,
+        "format": 2,
         "schemas": schemas,
         "layout": layout,
+        "renames": changes,
         "data": {t: fingerprint(cur, schemas["character"], t) for t in layout},
         "foreign_keys": sorted([
-            [schemas[layout[t]], t, schemas[layout[p]], p]
+            [schemas[layout[t]], changes.get(t, t), schemas[layout[p]], changes.get(p, p)]
             for _, t, _, p in foreign_keys(cur, [schemas["character"]])
         ]),
     }
@@ -316,11 +350,14 @@ def read_manifest(cur, schemas, layout):
 
 def verify(cur, manifest):
     schemas, layout = manifest["schemas"], manifest["layout"]
-    if manifest["format"] != 1 or set(schemas) != set(ROLES) or not CORE <= layout.keys():
+    if manifest["format"] not in (1, 2) or set(schemas) != set(ROLES) or not CORE <= layout.keys():
         raise ValueError("Not a complete conversion manifest")
+    changes = manifest["renames"] if manifest["format"] == 2 else {}
+    if manifest["format"] == 2 and changes != hs_names.renames(layout):
+        raise ValueError("Unexpected physical names in the conversion manifest")
     for role in ROLES:
         actual = table_info(cur, schemas[role])
-        expected = {t for t, owner in layout.items() if owner == role}
+        expected = {changes.get(t, t) for t, owner in layout.items() if owner == role}
         if diff := sorted(actual.keys() ^ expected):
             raise ValueError(f"{role}: missing or unexpected base tables {diff}")
         if any(engine != "InnoDB" for engine in actual.values()):
@@ -330,14 +367,10 @@ def verify(cur, manifest):
         raise ValueError("Foreign key endpoints changed")
     if trigger_receipt(cur, list(schemas.values())) != manifest["trigger_receipt"]:
         raise ValueError("Trigger definitions or order changed")
-    player = schemas["character"]
-    if view_receipt(cur, schemas, layout) != manifest["view_receipt"]:
+    if view_receipt(cur, schemas, layout, changes) != manifest["view_receipt"]:
         raise ValueError("Compatibility view definition changed")
     for t, role in layout.items():
-        if role != "character":
-            # Resolve the view even for an empty table. This catches missing grants.
-            cur.execute(f"SELECT * FROM {ident(player)}.{ident(t)} LIMIT 0")
-        if fingerprint(cur, schemas[role], t) != manifest["data"][t]:
+        if fingerprint(cur, schemas[role], changes.get(t, t)) != manifest["data"][t]:
             raise ValueError(f"Count or checksum mismatch in {role}.{t}")
 
 
@@ -345,14 +378,17 @@ def split(cur, plan, output, review):
     schemas = plan["schemas"]
     db = schemas["character"]
     layout = plan["layout"]
-    moved = {t: schemas[r] for t, r in layout.items() if r != "character"}
-    triggers = load_triggers(cur, db, moved)
+    changes = hs_names.renames(layout)
+    if changes != plan.get("renames", changes):
+        raise ValueError("Physical names changed after preflight")
+    moved = {t: schemas[r] for t, r in layout.items() if r != "character" or t in changes}
+    triggers = load_triggers(cur, db, moved, changes)
     validate_triggers(triggers, review)
     charset, collation = one(cur, """
         SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
         FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=%s
     """, (db,))
-    manifest = read_manifest(cur, schemas, layout)
+    manifest = read_manifest(cur, schemas, layout, changes)
     write_private(output / "before-split.json", manifest)
     for role in ROLES[1:]:
         cur.execute(f"CREATE DATABASE {ident(schemas[role])} CHARACTER SET "
@@ -362,12 +398,12 @@ def split(cur, plan, output, review):
     # transactional on all supported MariaDB versions. Only run on a restore.
     detach_triggers(cur, triggers)
     cur.execute("RENAME TABLE " + ", ".join(
-        f"{ident(db)}.{ident(t)} TO {ident(dest)}.{ident(t)}" for t, dest in moved.items()))
-    for t, dest in moved.items():
-        cur.execute(f"CREATE ALGORITHM=MERGE SQL SECURITY INVOKER VIEW {ident(db)}.{ident(t)} "
-                    f"AS SELECT * FROM {ident(dest)}.{ident(t)}")
+        f"{ident(db)}.{ident(t)} TO {ident(dest)}.{ident(changes.get(t, t))}" for t, dest in moved.items()))
+    for role, table, owner, physical in hs_names.aliases(layout, changes):
+        cur.execute(f"CREATE ALGORITHM=MERGE SQL SECURITY INVOKER VIEW {ident(schemas[role])}.{ident(table)} "
+                    f"AS SELECT * FROM {ident(schemas[owner])}.{ident(physical)}")
     attach_triggers(cur, triggers, review)
-    manifest["view_receipt"] = view_receipt(cur, schemas, layout)
+    manifest["view_receipt"] = view_receipt(cur, schemas, layout, changes)
     manifest["trigger_receipt"] = trigger_receipt(cur, list(schemas.values()))
     write_private(output / "manifest.json", manifest)
     verify(cur, manifest)
@@ -385,7 +421,7 @@ def check_unsplit(cfg, hs):
     server = cfg["server"]
     if (server.get("content_database", {}).get("host") or
             any(d.get(k) for d in (server["database"], hs.get("database", {}))
-                for k in ("runtime_schema", "logs_schema"))):
+                for k in ("runtime_schema", "logs_schema", "compact_names"))):
         raise ValueError("This operation expects one unsplit database")
 
     qs = server.get("qsdatabase", {})
@@ -518,14 +554,27 @@ def convert(cur, schemas, args, cfg, hs):
     print(f"Verified {len(manifest['layout'])} base tables. Review the staged configuration before startup.")
 
 
+def verify_runtime(cfg, hs, manifest):
+    schemas = manifest["schemas"]
+    server = cfg["server"]
+    if server["database"]["db"] != schemas["character"]:
+        raise ValueError("Manifest belongs to another database")
+    if manifest["format"] == 2:
+        opts = hs.get("database", {})
+        content = server.get("content_database", {})
+        if (opts.get("compact_names") is not True or content.get("db") != schemas["content"]
+                or any(opts.get(r + "_schema") != schemas[r] for r in ("runtime", "logs"))
+                or any(str(content.get(k)) != str(server["database"].get(k)) for k in ("host", "port"))):
+            raise ValueError("Use the staged four-schema runtime and matching compact_names setting for verification")
+
+
 def run(cur, args, cfg, hs):
     db = content_split.name(cfg["server"]["database"]["db"])
     if one(cur, "SELECT DATABASE()")[0] != db:
         raise ValueError("Unexpected database connection")
     if args.mode == "verify":
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-        if db != manifest["schemas"]["character"]:
-            raise ValueError("Manifest belongs to another database")
+        verify_runtime(cfg, hs, manifest)
         verify(cur, manifest)
         print("Layout, checksums and foreign key endpoints match")
         return
@@ -536,6 +585,8 @@ def run(cur, args, cfg, hs):
         print(json.dumps(plan, sort_keys=True, indent=2))
         if args.export_triggers:
             write_private(args.export_triggers, review_template(triggers))
+        if args.table_report:
+            hs_review.write_report(args.table_report, plan, *hs_review.metadata(cur, db))
         if plan["blockers"]:
             raise ValueError("Resolve the listed blockers before converting")
         return
@@ -552,6 +603,7 @@ def parser():
             cmd.add_argument("--prefix", required=True, help="prefix for the three NEW schemas")
         if mode == "plan":
             cmd.add_argument("--export-triggers", type=Path)
+            cmd.add_argument("--table-report", type=Path, help="new private TSV with table and index review")
         elif mode == "convert":
             cmd.add_argument("--offline-copy", required=True, help="exact name of the disposable restored database")
             cmd.add_argument("--out", required=True, type=Path, help="new private output directory")
