@@ -106,11 +106,9 @@ std::string QueryShape(std::string_view sql, size_t max = 240);
 
 // --- The content reader's grants ---
 
-// The tables the content reader may SELECT, sorted: DatabaseSchema::GetContentTables(), Hailstorm's content tables
-// (docs/server/databases.md: quest_scripts, the quest data tables, hs_quest_published, the client policy, the
-// fellowship kit tables, the change sets, the content journal, hs_content_holds) and bot_spells_entries (static bot
-// spell lists that zone/bot_database.cpp reads through content_db). A table the check finds refused is either read
-// through `database` instead or added here.
+// The tables the content reader may SELECT, sorted: DatabaseSchema::GetContentTables() and
+// GetExtraContentTables(). Static mercenary definitions move to Content too, but the server
+// still queries them on the primary through the Player schema's compatibility views.
 const std::vector<std::string>& ReaderTables();
 // "GRANT SELECT ON `schema`.`t` TO <account>;" for each ReaderTables() entry in `existing` (MariaDB refuses a SELECT
 // grant on a table that does not exist), then "-- not granted (missing): t" for the others. `account` is already

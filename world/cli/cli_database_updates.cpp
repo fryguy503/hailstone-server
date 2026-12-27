@@ -17,6 +17,7 @@
 */
 #include "world/world_server_cli.h"
 
+#include "common/data_bucket.h"
 #include "common/database/database_update.h"
 #include "common/database/engine_ddl.h"
 #include "common/database/migration_runner.h"
@@ -87,6 +88,13 @@ void WorldserverCLI::DatabaseUpdates(int argc, char **argv, argh::parser &cmd, s
 		std::exit(2);
 	}
 	if (!update.RunUpdates(o)) {
+		std::exit(1);
+	}
+	// Only a complete update can assume all legacy columns and engine tables exist.
+	// Individual hot-patch phases must not move data outside their own phase.
+	const auto all = hs::migrations::kAllPhases;
+	if ((o.phases & all) == all && !DataBucket::PrepareTables(database)) {
+		LogError("Database updates could not finish the runtime bucket transfer");
 		std::exit(1);
 	}
 }

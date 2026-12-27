@@ -51,10 +51,10 @@ void FindBot(Client *c, const Seperator *sep)
 	const auto search_criteria = Strings::ToLower(sep->argplus[2]);
 
 	const auto& l = BotDataRepository::GetWhere(
-		content_db,
+		database,
 		fmt::format(
 			"LOWER(`name`) LIKE '%%{}%%' AND `name` NOT LIKE '%-deleted-%' ORDER BY `bot_id` ASC LIMIT 50",
-			search_criteria
+			Strings::Escape(search_criteria)
 		)
 	);
 

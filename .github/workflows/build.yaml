@@ -73,6 +73,7 @@ jobs:
           python3 utils/scripts/hs_offthread.py --check
           python3 utils/scripts/hs_globals.py --build build --check
           python3 -m unittest discover -s utils/scripts/tests -p 'test_hs_*.py'
+          python3 -m unittest discover -s utils/db -p 'test_*.py'
 
       # Migrations and DDL run by code (docs/server/hot-patch-ops.md 5.3-5.4, slice D5-3b): every custom migration
       # passes its phase's rules (utils/scripts/migration_lint_allow.txt excuses old ones), replaced_tables.txt is what

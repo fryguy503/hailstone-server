@@ -77,8 +77,7 @@ public:
 	static int DeleteWhereAll(Database &db, const std::string &where);
 	static std::vector<DataBucketsRepository::DataBuckets> GetWhereAll(Database &db, const std::string &where);
 	// Creates runtime_data_buckets (or, in check mode, finds it: hot-patch-ops.md 5.4) and moves global, zone and NPC
-	// rows left in data_buckets into it (world boot). False only when the table is not there: world stops its boot. A
-	// failed move is logged and tried again at the next boot.
+	// rows left in data_buckets into it (world boot). Stop boot if the table or the transfer cannot be verified.
 	static bool PrepareTables(Database &db);
 
 	// bucket repository versus key matching

@@ -408,15 +408,7 @@ const std::vector<std::string>& ReaderTables()
 		for (const auto& t : DatabaseSchema::GetContentTables()) {
 			s.insert(t);
 		}
-		for (const char* t : {
-			     // Hailstorm's content (docs/server/databases.md, the Content row)
-			     "quest_scripts", "hs_quest", "hs_quest_action", "hs_quest_cond", "hs_quest_handin", "hs_quest_keyword",
-			     "hs_quest_rule", "hs_quest_published", "hs_client_policy", "hs_fellowship_kit_categories",
-			     "hs_fellowship_kits", "hs_change_sets", "hs_change_set_rows", "hs_content_meta", "hs_content_feed",
-			     "hs_content_versions", "hs_content_history", "hs_content_holds",
-			     // static bot spell lists, read through content_db by zone/bot_database.cpp
-			     "bot_spells_entries",
-		     }) {
+		for (const auto& t : DatabaseSchema::GetExtraContentTables()) {
 			s.insert(t);
 		}
 		return std::vector<std::string>(s.begin(), s.end());

@@ -47,10 +47,10 @@ void command_delacct(Client *c, const Seperator *sep)
 	} else {
 		account_name = sep->arg[1];
 		auto a = AccountRepository::GetWhere(
-			content_db,
+			database,
 			fmt::format(
 				"`name` = '{}'",
-				account_name
+				Strings::Escape(account_name)
 			)
 		);
 

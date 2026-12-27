@@ -226,6 +226,10 @@ class RealTreeTest(unittest.TestCase):
 
 
 class EngineDdlTest(unittest.TestCase):
+    def test_allowlist_paths_use_repository_separators(self):
+        path = ROOT / "common" / "database" / "engine_ddl.cpp"
+        self.assertEqual(ML._rel(ROOT, path), "common/database/engine_ddl.cpp")
+
     def lint(self, allow_text=None):
         with tempfile.TemporaryDirectory() as d:
             allow = Path(d) / "allow.txt"

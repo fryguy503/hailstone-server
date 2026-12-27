@@ -1,5 +1,9 @@
 # The four databases
 
+For a current single-database EQEmu or AkkStack server, start with the
+[offline conversion runbook](database-conversion.md). It covers all four roles together.
+The separate split and undo commands below apply to the older, incremental layout only.
+
 Hailstone Server groups its data by how the data behaves. The rule: **anything that holds items or money stays in the player
 database**, even if it changes all the time. That keeps trades, loot, bazaar sales and parcels all or nothing.
 
@@ -62,7 +66,16 @@ A bucket's scope decides its table. The scope is the one `DataBucket::SetData` g
 
 `DataBucket` routes each read and write by the key's scope (`DataBucket::PlayerScoped`). Maintenance that does not know a scope, such as purging expired buckets, deleting an instance's buckets, or `#databuckets`, covers both tables. `runtime_data_buckets` numbers its rows from 10^12, so a row's id never names a row in the other table; the bucket cache relies on that.
 
-At boot, world creates `runtime_data_buckets` and moves any global, zone or NPC rows still in `data_buckets` into it.
+At boot, world prepares `runtime_data_buckets` and checks for global, zone or NPC rows still in
+`data_buckets`. A legacy NULL account ID counts as zero. Character and account IDs take precedence
+over NPC IDs, and NPC IDs take precedence over bot IDs.
+
+When rows need moving, both tables must be InnoDB base tables on the same server. World locks the
+source rows, copies them with new runtime IDs and removes them in one strict transaction. The locked,
+inserted and deleted counts must agree. A conflicting runtime key stops the transfer and leaves the
+existing runtime value intact. World stops startup on any transfer failure. Keep writers stopped,
+inspect both tables, resolve conflicting keys and retry. If the commit response was lost, check both
+tables before retrying. A completed move leaves no matching source rows, so the next boot skips it.
 
 Add-on `hs.state` is saved per zone and instance version, so `hailstone_addon_state` is Runtime too. An add-on that needs per-character data uses character-scoped buckets, which stay Player.
 
@@ -133,11 +146,13 @@ Use this procedure for MariaDB 11.8 with all roles on one server. The Runtime an
 Content in Player. Check both the active configuration and `information_schema.tables` before planning a move.
 Count `BASE TABLE` separately from `VIEW`. An empty Content host in `eqemu_config.json` selects Player.
 
-[content_split.py](../../utils/db/content_split.py) emits SQL for the installed subset of
-`DatabaseSchema::GetContentTables()`, static mercenary definitions, the extra tables in `ReaderTables()` and
-the two find and alert tables in the custom Content migration. The inventory excludes mutable mercenaries,
-character flags, currency, inventory, object contents, runtime buckets and audit records. Review any custom
-tables independently. The tool reads this checkout's C++ lists, so use the source matching the release.
+[content_split.py](../../utils/db/content_split.py) emits SQL for the installed subset of three lists in
+[database_schema.h](../../common/database_schema.h). `GetContentTables()` and `GetExtraContentTables()`
+also supply the content reader's grants. They include the static bot spell and starting item lists, Find
+locations and first-use alerts. `GetMercTables()` adds static mercenary definitions to the move. Player
+retains owned bots and their spell settings, mercenaries, character flags, currency, inventory and object
+contents. Runtime buckets and audit records keep their respective roles. Review custom tables independently.
+Use the source matching the release and preserve the original undo SQL for any earlier split.
 
 1. Rehearse on an isolated restore. Check for active players, stop game and management writers and pause backup
    jobs. Save the configuration, grants and a verified dump of all schemas. Keep the original manifest and both

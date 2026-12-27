@@ -17,8 +17,9 @@
 */
 #pragma once
 
-#include <vector>
 #include <map>
+#include <string>
+#include <vector>
 
 namespace DatabaseSchema {
 
@@ -287,6 +288,38 @@ namespace DatabaseSchema {
 			"veteran_reward_templates",
 			"zone",
 			"zone_points",
+		};
+	}
+
+	// Installed additions to Content. Some are absent on a stock server, so do not
+	// put them in the mandatory list used by database:dump. ReaderTables() and
+	// utils/db/content_split.py share these names. Keep character-owned bot
+	// settings and inventories in Player, even when static bot data moves.
+	static std::vector<std::string> GetExtraContentTables()
+	{
+		return {
+			"bot_spells_entries",
+			"bot_starting_items",
+			"find_locations",
+			"first_use_alerts",
+			"hs_change_set_rows",
+			"hs_change_sets",
+			"hs_client_policy",
+			"hs_content_feed",
+			"hs_content_history",
+			"hs_content_holds",
+			"hs_content_meta",
+			"hs_content_versions",
+			"hs_fellowship_kit_categories",
+			"hs_fellowship_kits",
+			"hs_quest",
+			"hs_quest_action",
+			"hs_quest_cond",
+			"hs_quest_handin",
+			"hs_quest_keyword",
+			"hs_quest_published",
+			"hs_quest_rule",
+			"quest_scripts",
 		};
 	}
 

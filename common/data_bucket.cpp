@@ -19,6 +19,7 @@
 
 #include "common/data_bucket.h"
 #include "common/database.h"
+#include "common/database/bucket_split.h"
 #include "common/database/engine_ddl.h"
 #include "common/repositories/runtime_data_buckets_repository.h"
 #include "common/json/json.hpp"
@@ -61,8 +62,7 @@ BucketRow BucketsInsert(Database& db, bool player, const BucketRow& row)
 
 bool DataBucket::PlayerScoped(const DataBucketKey& k)
 {
-	// the scope SetData gives a key: character, then account, NPC, bot, zone, else global
-	return k.character_id > 0 || k.account_id > 0 || (k.npc_id == 0 && k.bot_id > 0);
+	return hs::db::bucket_split::PlayerScoped(k.character_id, k.account_id, k.npc_id, k.bot_id);
 }
 
 int DataBucket::DeleteWhereAll(Database& db, const std::string& where)
@@ -87,32 +87,14 @@ bool DataBucket::PrepareTables(Database& db)
 		return false;
 	}
 
-	// global, zone and NPC buckets still in data_buckets (from before the split) move over, once
-	const std::string runtime_rows = "character_id = 0 AND account_id = 0 AND (npc_id > 0 OR bot_id = 0)";
-	auto n = db.QueryDatabase("SELECT COUNT(*) FROM data_buckets WHERE " + runtime_rows);
-	if (!n.Success() || n.RowCount() == 0 || std::stoull(n.begin()[0]) == 0) {
-		return true; // a failed count only skips the move
+	const auto result = hs::db::bucket_split::MoveRuntimeRows(db);
+	if (!result.error.empty()) {
+		LogError("Moving legacy data buckets to runtime_data_buckets failed: {}", result.error);
+		return false;
 	}
-	db.TransactionBegin();
-	auto moved = db.QueryDatabase(
-		"INSERT INTO runtime_data_buckets (`key`, `value`, `expires`, `account_id`, `character_id`, `npc_id`, `bot_id`, "
-		"`zone_id`, `instance_id`) SELECT `key`, `value`, `expires`, `account_id`, `character_id`, `npc_id`, `bot_id`, "
-		"`zone_id`, `instance_id` FROM data_buckets WHERE " + runtime_rows +
-		" ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), `expires` = VALUES(`expires`)"
-	);
-	if (!moved.Success()) {
-		db.TransactionRollback();
-		LogError("Moving global, zone and NPC buckets to runtime_data_buckets failed: {}", moved.ErrorMessage());
-		return true; // the table is there; the move is tried again at the next boot
+	if (result.moved) {
+		LogInfo("Moved [{}] global, zone and NPC data buckets to runtime_data_buckets", result.moved);
 	}
-	auto gone = db.QueryDatabase("DELETE FROM data_buckets WHERE " + runtime_rows);
-	if (!gone.Success()) {
-		db.TransactionRollback();
-		LogError("Moving global, zone and NPC buckets to runtime_data_buckets failed: {}", gone.ErrorMessage());
-		return true;
-	}
-	db.TransactionCommit();
-	LogInfo("Moved [{}] global, zone and NPC data buckets to runtime_data_buckets", moved.RowsAffected());
 	return true;
 }
 

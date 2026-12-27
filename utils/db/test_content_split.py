@@ -12,7 +12,13 @@ class ContentSplit(unittest.TestCase):
 
     def test_role_boundaries(self):
         self.assertTrue({'find_locations', 'first_use_alerts', 'hs_content_feed', 'hs_quest_rule',
-                         'hs_change_sets', 'quest_scripts', 'merc_types', 'bot_spells_entries'} <= self.tables)
+                         'hs_change_sets', 'quest_scripts', 'merc_types', 'bot_spells_entries',
+                         'bot_starting_items'} <= self.tables)
+        self.assertTrue(self.tables.isdisjoint({
+            'account', 'character_data', 'inventory', 'object_contents', 'bot_data', 'bot_spell_settings',
+            'mercs', 'merc_buffs', 'house_object', 'character_shroud_bank', 'trader', 'hs_currency_adjustments',
+            'hs_zone_owner', 'respawn_times', 'runtime_data_buckets', 'hs_audit_log', 'hs_migrations_applied',
+        }))
         sql = generate('apply', 'player', 'content', self.present)
         self.assertEqual(sql.count('RENAME TABLE'), 1)
         self.assertEqual(sql.count('SQL SECURITY INVOKER VIEW'), len(self.tables))
@@ -39,6 +45,10 @@ class ContentSplit(unittest.TestCase):
             generate('apply', 'p', 'c', self.present - {'items'})
         with self.assertRaises(ValueError):
             literals('"zone", other_list()')
+        with self.assertRaises(ValueError):
+            literals('"zone" "items"')
+        with self.assertRaises(ValueError):
+            generate('typo', 'p', 'c', self.present)
 
 
 if __name__ == '__main__':

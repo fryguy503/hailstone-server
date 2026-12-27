@@ -62,6 +62,8 @@
 #include "world/zoneserver.h"
 
 #include <chrono>
+#include <cstdlib>
+#include <iostream>
 #include <filesystem>
 
 extern WorldConfig Config;
@@ -191,8 +193,16 @@ bool WorldBoot::HandleCommandInput(int argc, char **argv)
 	if (argc > 1) {
 		EQEmuLogSys::Instance()->SilenceConsoleLogging();
 		PathManager::Instance()->Init();
-		WorldConfig::LoadConfig();
-		LoadDatabaseConnections();
+		// These commands must work before engine tables exist. A failed connection must
+		// never be mistaken for a successful migration or an empty schema.
+		const bool maintenance = !strcasecmp(argv[1], "database:updates") ||
+		                         !strcasecmp(argv[1], "database:engine-ddl") ||
+		                         !strcasecmp(argv[1], "database:version");
+		const bool connected = WorldConfig::LoadConfig() && LoadDatabaseConnections(maintenance);
+		if (maintenance && !connected) {
+			std::cerr << "Cannot load the configuration or connect for database maintenance" << std::endl;
+			std::exit(1);
+		}
 		RuleManager::Instance()->LoadRules(&database, "default", false);
 		EQEmuLogSys::Instance()->EnableConsoleLogging();
 		WorldserverCLI::CommandHandler(argc, argv);
@@ -230,7 +240,7 @@ bool WorldBoot::LoadServerConfig()
 }
 
 
-bool WorldBoot::LoadDatabaseConnections()
+bool WorldBoot::LoadDatabaseConnections(bool maintenance)
 {
 	const auto c = EQEmuConfig::get();
 
@@ -244,7 +254,17 @@ bool WorldBoot::LoadDatabaseConnections()
 	// hailstorm (W5-1b, world-ha.md 3.3, 13): 10 s read and write timeouts, so a hung DB is a failed query rather than
 	// a main thread blocked for ever. Liveness only: the leader fence never relies on them. The boot's migrations run
 	// on a connection of their own without them (DatabaseLoadRoutines), since a long ALTER may take more than 10 s.
-	database.SetOptions(DBcoreOptions::WorldMain());
+	if (maintenance) {
+		// CLI migrations may rebuild large tables. Never replay a statement after losing its session.
+		DBcoreOptions options;
+		options.connect_timeout_s = 10;
+		options.retry_once = false;
+		database.SetOptions(options);
+		content_db.SetOptions(options);
+	}
+	else {
+		database.SetOptions(DBcoreOptions::WorldMain());
+	}
 	if (!database.Connect(
 		c->DatabaseHost.c_str(),
 		c->DatabaseUsername.c_str(),
@@ -303,6 +323,12 @@ bool WorldBoot::LoadDatabaseConnections()
 		}
 		LogInfo("Databases split: runtime [{}] logs [{}]", hs::db::Schema(hs::db::Role::Runtime),
 		        hs::db::Schema(hs::db::Role::Logs));
+	}
+
+	// CLI inspection must not create tables or move data. A full CLI update prepares
+	// buckets after the migrations have supplied the columns and engine tables.
+	if (maintenance) {
+		return true;
 	}
 
 	// data buckets split by scope (docs/server/databases.md): global, zone and NPC buckets are runtime state

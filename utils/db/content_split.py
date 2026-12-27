@@ -9,23 +9,24 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def inventory():
     # Fail closed when the C++ inventory format changes. Only literal names are accepted.
-    schema = (ROOT / 'common/database_schema.h').read_text()
-    reader = (ROOT / 'common/database/content_reads.cpp').read_text()
+    schema = (ROOT / 'common/database_schema.h').read_text(encoding='utf-8')
     tables = set()
-    for method in ('GetContentTables', 'GetMercTables'):
-        block = schema.split(method + '()', 1)[1].split('return {', 1)[1].split('};', 1)[0]
-        tables.update(literals(block))
-    block = reader.split('ReaderTables()', 1)[1].split('for (const char* t : {', 1)[1].split('})', 1)[0]
-    tables.update(literals(block))
-    tables.update(['find_locations', 'first_use_alerts'])
-    if not {'items', 'zone', 'hs_content_meta', 'hs_quest', 'merc_types'} <= tables:
+    for method in ('GetContentTables', 'GetExtraContentTables', 'GetMercTables'):
+        block = re.search(r'\b' + method + r'\(\)\s*\{\s*return\s*\{([^{}]+)\};\s*\}', schema)
+        if not block:
+            raise ValueError(f'review changed C++ inventory in {method}')
+        names = literals(block.group(1))
+        if len(names) != len(set(names)) or tables.intersection(names):
+            raise ValueError(f'duplicate content table in {method}')
+        tables.update(names)
+    if not {'items', 'zone', 'hs_content_meta', 'hs_quest', 'merc_types', 'bot_starting_items'} <= tables:
         raise ValueError('incomplete content inventory')
     return tables
 
 
 def literals(block):
     block = re.sub(r'//[^\n]*', '', block)
-    if not re.fullmatch(r'(?:\s*"[a-z0-9_]+"\s*,?)+\s*', block):
+    if not re.fullmatch(r'\s*"[a-z0-9_]+"(?:\s*,\s*"[a-z0-9_]+")*\s*,?\s*', block):
         raise ValueError('review changed C++ table list')
     return re.findall(r'"([a-z0-9_]+)"', block)
 
@@ -37,6 +38,8 @@ def name(value):
 
 
 def generate(mode, player, content, present):
+    if mode not in ('apply', 'undo'):
+        raise ValueError('expected apply or undo')
     p, c = name(player), name(content)
     if p.lower() == c.lower():
         raise ValueError('schemas must be distinct')

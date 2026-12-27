@@ -274,13 +274,17 @@ private:
 		for (const auto& c : DatabaseSchema::GetContentTables()) {
 			TEST_ASSERT(has(c.c_str()));
 		}
+		for (const auto& c : DatabaseSchema::GetExtraContentTables()) {
+			TEST_ASSERT(has(c.c_str()));
+		}
 		for (const char* c : {"quest_scripts", "hs_quest", "hs_quest_published", "hs_client_policy", "hs_change_sets",
 		                      "hs_content_meta", "hs_content_feed", "hs_content_holds", "hs_fellowship_kits",
-		                      "bot_spells_entries"}) {
+		                      "bot_spells_entries", "bot_starting_items", "find_locations", "first_use_alerts"}) {
 			TEST_ASSERT(has(c));
 		}
 		// nothing a player owns, and no runtime or logs table (those are another schema's, and change all the time)
-		for (const char* c : {"account", "character_data", "inventory", "bot_data", "data_buckets", "hs_audit_log"}) {
+		for (const char* c : {"account", "character_data", "inventory", "bot_data", "bot_spell_settings", "mercs",
+		                      "merc_buffs", "data_buckets", "hs_audit_log"}) {
 			TEST_ASSERT(!has(c));
 		}
 		for (const auto& name : t) {

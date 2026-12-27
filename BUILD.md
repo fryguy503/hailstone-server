@@ -52,6 +52,7 @@ ctest --test-dir build-protocol -C Release --output-on-failure --no-tests=error
 
 ```sh
 python3 -m unittest discover -s utils/scripts/tests
+python3 -m unittest discover -s utils/db -p 'test_*.py'
 python3 utils/scripts/hs_offthread.py --check
 python3 utils/scripts/migration_lint.py replaced --check
 python3 utils/scripts/migration_lint.py --track all

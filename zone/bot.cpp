@@ -8355,7 +8355,7 @@ bool Bot::DeleteBotSpellSetting(int32 spell_id)
 	}
 
 	BotSpellSettingsRepository::DeleteWhere(
-		content_db,
+		database,
 		fmt::format(
 			"bot_id = {} AND spell_id = {}",
 			GetBotID(),

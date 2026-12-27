@@ -121,7 +121,8 @@ class Entry:
 
 def _rel(root: Path, p: Path) -> str:
     try:
-        return str(p.resolve().relative_to(root.resolve()))
+        # The DDL allowlist and manifest paths use repository separators on every host.
+        return p.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return str(p)
 

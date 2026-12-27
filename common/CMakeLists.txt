@@ -746,6 +746,7 @@ set(common_headers
 	database/database_dump_service.h
 	database/content_reads.h
 	database/db_grants.h
+	database/bucket_split.h
 	database/db_roles.h
 	zone_state/companion_records.h
 	zone_state/player_records.h

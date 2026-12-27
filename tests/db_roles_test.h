@@ -2,6 +2,7 @@
 
 // The four databases' table roles and the SQL qualifier (common/database/db_roles.h).
 
+#include "common/database/bucket_split.h"
 #include "common/database/db_roles.h"
 #include "cppunit/cpptest.h"
 
@@ -15,6 +16,9 @@ public:
 		TEST_ADD(DbRolesTest::NotSplitTest);
 		TEST_ADD(DbRolesTest::QualifyTest);
 		TEST_ADD(DbRolesTest::LeftAloneTest);
+		TEST_ADD(DbRolesTest::BucketScopeTest);
+		TEST_ADD(DbRolesTest::BucketMoveTest);
+		TEST_ADD(DbRolesTest::BucketFailuresTest);
 	}
 
 	~DbRolesTest() override { hs::db::Configure("", ""); }
@@ -100,5 +104,106 @@ private:
 		// A logs table with no logs schema stays bare.
 		TEST_ASSERT(!hs::db::QualifyTables("SELECT * FROM petitions", out));
 		hs::db::Configure("", "");
+	}
+
+	void BucketScopeTest()
+	{
+		using hs::db::bucket_split::PlayerScoped;
+		TEST_ASSERT(PlayerScoped(1, 0, 2, 0));
+		TEST_ASSERT(PlayerScoped(0, 1, 2, 0));
+		TEST_ASSERT(PlayerScoped(0, 0, 0, 1));
+		TEST_ASSERT(!PlayerScoped(0, 0, 1, 1));
+		TEST_ASSERT(!PlayerScoped(0, 0, 1, 0));
+		TEST_ASSERT(!PlayerScoped(0, 0, 0, 0));
+	}
+
+	// Faults can be injected at every step, including success with the wrong affected-row count.
+	struct BucketDb {
+		struct Result {
+			bool     ok;
+			uint32_t rows;
+			bool Success() const { return ok; }
+			uint32_t RowCount() const { return rows; }
+			uint32_t RowsAffected() const { return rows; }
+		};
+		std::string              fail;
+		std::vector<std::string> sent;
+		uint32_t                 pending = 1;
+		uint32_t                 engines = 2;
+		uint32_t                 copied = 3;
+		uint32_t                 removed = 3;
+
+		std::string Escape(const std::string& name) { return name; }
+		Result TransactionBeginStrict() { return Send("BEGIN", 0); }
+		Result TransactionCommitStrict() { return Send("COMMIT", 0); }
+		void TransactionRollbackStrict() { Send("ROLLBACK", 0); }
+
+		Result Send(const std::string& sql, uint32_t rows)
+		{
+			sent.push_back(Q(sql));
+			return {fail.empty() || sql.find(fail) == std::string::npos, rows};
+		}
+
+		Result QueryDatabase(const std::string& sql, bool retry)
+		{
+			if (retry) return {false, 0};
+			if (sql.ends_with("LIMIT 1")) return Send(sql, pending);
+			if (sql.find("information_schema") != std::string::npos) return Send(sql, engines);
+			if (sql.ends_with("FOR UPDATE")) return Send(sql, 3);
+			if (sql.starts_with("INSERT")) return Send(sql, copied);
+			if (sql.starts_with("DELETE")) return Send(sql, removed);
+			return Send(sql, 0);
+		}
+	};
+
+	void BucketMoveTest()
+	{
+		using namespace hs::db::bucket_split;
+		for (const std::string schema : {"", "peq_runtime"}) {
+			hs::db::Configure(schema, "peq_logs");
+			BucketDb db;
+			auto result = MoveRuntimeRows(db);
+			TEST_ASSERT(result.error.empty());
+			TEST_ASSERT_EQUALS(result.moved, 3u);
+			TEST_ASSERT_EQUALS(db.sent.size(), size_t(8));
+			if (db.sent.size() != 8) continue;
+			TEST_ASSERT_EQUALS(db.sent[1], std::string("BEGIN"));
+			TEST_ASSERT(db.sent[3].find(schema.empty() ? "TABLE_SCHEMA=DATABASE() AND TABLE_NAME='runtime_data_buckets'"
+			                                         : "TABLE_SCHEMA='peq_runtime' AND TABLE_NAME='runtime_data_buckets'") != std::string::npos);
+			TEST_ASSERT(db.sent[4].ends_with("FOR UPDATE"));
+			TEST_ASSERT(db.sent[5].starts_with(schema.empty() ? "INSERT INTO runtime_data_buckets" :
+			                                                   "INSERT INTO `peq_runtime`.`runtime_data_buckets`"));
+			TEST_ASSERT(db.sent[5].find("ON DUPLICATE KEY") == std::string::npos);
+			TEST_ASSERT(db.sent[5].ends_with(RuntimeRows));
+			TEST_ASSERT_EQUALS(db.sent[6], std::string("DELETE FROM data_buckets WHERE ") + RuntimeRows);
+			TEST_ASSERT_EQUALS(db.sent[7], std::string("COMMIT"));
+
+			db.pending = 0;
+			db.sent.clear();
+			TEST_ASSERT(MoveRuntimeRows(db).error.empty());
+			TEST_ASSERT_EQUALS(db.sent.size(), size_t(1));
+		}
+		hs::db::Configure("", "");
+	}
+
+	void BucketFailuresTest()
+	{
+		using hs::db::bucket_split::MoveRuntimeRows;
+		for (const std::string failure : {"LIMIT 1", "BEGIN", "CROSS JOIN", "information_schema", "FOR UPDATE",
+		                                  "INSERT", "DELETE", "COMMIT", "engine", "copy count", "removal count"}) {
+			BucketDb db;
+			db.fail = failure;
+			if (failure == "engine") db.engines = 1;
+			if (failure == "copy count") db.copied = 2;
+			if (failure == "removal count") db.removed = 4;
+			auto result = MoveRuntimeRows(db);
+			TEST_ASSERT(!result.error.empty());
+			TEST_ASSERT_EQUALS(result.moved, 0u);
+			if (failure == "LIMIT 1" || failure == "BEGIN" || failure == "COMMIT") {
+				TEST_ASSERT(db.sent.back().ends_with(failure));
+			} else {
+				TEST_ASSERT_EQUALS(db.sent.back(), std::string("ROLLBACK"));
+			}
+		}
 	}
 };
