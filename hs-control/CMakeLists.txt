@@ -140,7 +140,7 @@ set(hs_control_headers
 
 # Everything but main.cpp, shared with the unit tests (tests/CMakeLists.txt links it).
 add_library(hs_control_lib STATIC ${hs_control_sources} ${hs_control_headers})
-target_link_libraries(hs_control_lib PUBLIC common lua)
+target_link_libraries(hs_control_lib PUBLIC common lua PRIVATE ICU::i18n)
 set_property(TARGET hs_control_lib PROPERTY FOLDER libraries)
 
 add_executable(hs-control main.cpp)

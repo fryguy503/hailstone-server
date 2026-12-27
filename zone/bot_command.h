@@ -1030,7 +1030,8 @@ typedef struct {
 } BotCommandRecord;
 
 // per zone thread (bot_command.cpp, zone-hosts.md 3.10, H5-3d)
-extern thread_local constinit int (*bot_command_dispatch)(Client *,char const*);
+using BotCommandDispatch = int (*)(Client *, const char *);
+extern thread_local constinit BotCommandDispatch bot_command_dispatch;
 extern thread_local constinit int bot_command_count;	// number of bot commands loaded
 
 // Bot Command System:

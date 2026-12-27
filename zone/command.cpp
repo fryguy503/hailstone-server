@@ -58,7 +58,7 @@ thread_local constinit int command_count = 0; // how many commands we have
 
 // this is the pointer to the dispatch function, updated once
 // init has been performed to point at the real function
-thread_local constinit int (*command_dispatch)(Client *, std::string, bool) = command_notavail;
+thread_local constinit CommandDispatch command_dispatch = command_notavail;
 
 thread_local std::map<std::string, CommandRecord *>                        commandlist;
 thread_local std::map<std::string, std::string>                            commandaliases;

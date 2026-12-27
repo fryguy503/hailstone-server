@@ -21,6 +21,7 @@ int main()
 
 	check(ValidZone("UTC") && ValidZone("America/New_York"), "IANA zone lookup");
 	check(!ValidZone("") && !ValidZone("Local") && !ValidZone("Missing/City"), "invalid zones");
+	check(!ValidZone("Etc/Unknown") && !ValidZone("GMT+05:30"), "reject fallback and custom offset zones");
 	check(!ValidZone(std::string("UTC\0extra", 9)), "embedded null");
 	check(!NextOccurrence("Missing/City", "01:00", {1}, 0), "unknown zone does not use system local time");
 	for (const auto* bad : {"", "9:30", "24:00", "00:60", "11:0:", "09000", "2a:00", "12:30:00"}) {
@@ -46,5 +47,10 @@ int main()
 	      utc(2026y/November/8, 6, 30), "do not repeat during fall transition");
 	check(NextOccurrence(ny, "01:30", {0}, utc(2026y/November/1, 6, 10)) ==
 	      utc(2026y/November/8, 6, 30), "recovery during second fall hour");
+	check(NextOccurrence("Australia/Lord_Howe", "01:45", {0}, utc(2026y/April/4, 14, 44)) ==
+	      utc(2026y/April/4, 14, 45), "first occurrence during a half-hour rollback");
+	check(NextOccurrence("Pacific/Apia", "12:00", {5}, utc(2011y/December/29, 12, 0)) ==
+	      utc(2012y/January/5, 22, 0), "skip a missing local calendar day");
+	check(!NextOccurrence("UTC", "00:00", {6}, utc(9999y/December/31, 23, 59)), "end of calendar range");
 	return failures ? 1 : 0;
 }

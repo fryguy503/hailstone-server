@@ -59,7 +59,7 @@
 // per zone thread, as the command tables (command.cpp; zone-hosts.md 3.10, slice H5-3d)
 thread_local constinit int bot_command_count = 0;
 
-thread_local constinit int (*bot_command_dispatch)(Client *,char const *) = bot_command_not_avail;
+thread_local constinit BotCommandDispatch bot_command_dispatch = bot_command_not_avail;
 
 thread_local std::map<std::string, BotCommandRecord *> bot_command_list;
 thread_local std::map<std::string, std::string> bot_command_aliases;

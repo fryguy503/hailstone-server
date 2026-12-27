@@ -2,22 +2,30 @@
 
 #include <array>
 #include <chrono>
-#include <stdexcept>
+#include <memory>
+
+#include <unicode/gregocal.h>
+#include <unicode/timezone.h>
 
 namespace hs::control::restarts {
 
 namespace {
 
-const std::chrono::time_zone* FindZone(const std::string& timezone)
+std::unique_ptr<icu::TimeZone> FindZone(const std::string& timezone)
 {
-	if (timezone.empty() || timezone == "Local" || timezone.find('\0') != std::string::npos) {
+	if (timezone.empty() || timezone.size() > 100 || timezone == "Local" || timezone == "Etc/Unknown" ||
+	    timezone.find('\0') != std::string::npos) {
 		return nullptr;
 	}
-	try {
-		return std::chrono::locate_zone(timezone);
-	} catch (const std::runtime_error&) {
+	// ICU can silently fall back to GMT or accept a custom fixed offset. Require a named zone.
+	UErrorCode status = U_ZERO_ERROR;
+	UBool system_id = false;
+	icu::UnicodeString canonical;
+	icu::TimeZone::getCanonicalID(icu::UnicodeString::fromUTF8(timezone), canonical, system_id, status);
+	if (U_FAILURE(status) || !system_id) {
 		return nullptr;
 	}
+	return std::unique_ptr<icu::TimeZone>(icu::TimeZone::createTimeZone(canonical));
 }
 
 } // namespace
@@ -56,31 +64,43 @@ std::optional<int64_t> NextOccurrence(
 		selected[d] = true;
 	}
 
-	const auto* zone = FindZone(timezone);
+	const auto zone = FindZone(timezone);
 	if (!zone) {
 		return std::nullopt;
 	}
-	try {
-		const auto today = floor<std::chrono::days>(zone->to_local(start));
-		// A weekly restart may miss the first selected day during spring forward.
-		for (int offset = 0; offset <= 14; ++offset) {
-			const auto day = today + std::chrono::days{offset};
-			if (!selected[weekday{day}.c_encoding()]) {
-				continue;
-			}
-			const auto local = day + hours{hh} + minutes{mm};
-			const auto info = zone->get_info(local);
-			if (info.result == local_info::nonexistent) {
-				continue;
-			}
-			// Use the pre-transition offset even if the first occurrence has passed.
-			const auto candidate = sys_seconds{local.time_since_epoch() - info.first.offset};
-			if (candidate > start && candidate < sys_days{year{10000}/January/1}) {
-				return candidate.time_since_epoch().count();
-			}
-		}
-	} catch (const std::runtime_error&) {
+	UErrorCode status = U_ZERO_ERROR;
+	icu::GregorianCalendar calendar(*zone, status);
+	calendar.setLenient(false);
+	calendar.setRepeatedWallTimeOption(UCAL_WALLTIME_FIRST);
+	calendar.setTime(static_cast<UDate>(after) * 1000, status);
+	// Count local calendar days, not elapsed 24-hour intervals across a transition.
+	const int today = calendar.get(UCAL_JULIAN_DAY, status);
+	const int weekday = calendar.get(UCAL_DAY_OF_WEEK, status) - UCAL_SUNDAY;
+	if (U_FAILURE(status)) {
 		return std::nullopt;
+	}
+
+	// A weekly restart may miss the first selected day during spring forward.
+	for (int offset = 0; offset <= 14; ++offset) {
+		if (!selected[(weekday + offset) % 7]) {
+			continue;
+		}
+		calendar.clear();
+		calendar.set(UCAL_JULIAN_DAY, today + offset);
+		calendar.set(UCAL_HOUR_OF_DAY, hh);
+		calendar.set(UCAL_MINUTE, mm);
+		status = U_ZERO_ERROR;
+		const UDate when = calendar.getTime(status);
+		if (status == U_ILLEGAL_ARGUMENT_ERROR) {
+			continue; // Nonexistent wall time in strict mode.
+		}
+		if (U_FAILURE(status)) {
+			return std::nullopt;
+		}
+		const auto candidate = sys_seconds{seconds{static_cast<int64_t>(when / 1000)}};
+		if (candidate > start && candidate < sys_days{year{10000}/January/1}) {
+			return candidate.time_since_epoch().count();
+		}
 	}
 	return std::nullopt;
 }

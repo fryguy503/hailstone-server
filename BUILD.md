@@ -6,6 +6,11 @@ standard vcpkg prerequisites. Node.js 22.12 or newer and npm build the dashboard
 The first vcpkg install may download packages. The dashboard uses vendored npm
 packages for Linux x64 with glibc. Other host platforms default to building without the
 dashboard. The server runtime requires Linux facilities including eventfd and pthreads.
+The restart scheduler uses the ICU time zone data bundled by vcpkg. GCC 12 works
+with the existing C++20 setting. If the system Node.js is older than 22.12, pass
+`-DHS_NODE=/path/to/bin/node -DHS_NPM=/path/to/bin/npm` when configuring CMake
+to select a newer installation for just the dashboard build.
+
 Use the pinned static libuv for zone hosts. The retained-loop cleanup uses its Linux
 platform cleanup routine, so rerun the descriptor regression on an io_uring-enabled
 kernel when changing libuv.

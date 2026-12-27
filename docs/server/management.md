@@ -3255,9 +3255,10 @@ path, and hsctl works the same through a tunnel from an admin's own machine.
 In **Cluster → Scheduled restarts**, select **New restart schedule**. Choose
 one running, linked zone host or **Whole game server**. For a one-time restart,
 enter a local date and time and choose an IANA zone such as `America/Chicago`.
-Nonexistent daylight-saving times are refused; a repeated fall-back time uses
-its first occurrence. For recurring restarts, select local weekdays, a time
-and an IANA zone. A new schedule starts paused. Check the saved UTC occurrence and target after
+A one-time restart in a daylight-saving gap is refused. For recurring restarts,
+select local weekdays, a time and an IANA zone. The scheduler uses ICU time zone
+data and skips any date when the chosen local time does not exist. A clock rollback
+triggers only the first occurrence. A new schedule starts paused. Check the saved UTC occurrence and target after
 enabling. Schedule names accept up to 80 Unicode characters. Turn off any
 corresponding Spire schedule before enabling this one.
 There is no automatic import. Keep one scheduler responsible for each restart.

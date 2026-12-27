@@ -36,7 +36,8 @@ struct CommandRecord {
 };
 
 // per zone thread (command.cpp, zone-hosts.md 3.10, H5-3d)
-extern thread_local constinit int (*command_dispatch)(Client *, std::string, bool);
+using CommandDispatch = int (*)(Client *, std::string, bool);
+extern thread_local constinit CommandDispatch command_dispatch;
 extern thread_local constinit int command_count; // Commands Loaded Count
 
 // Command Utilities
